@@ -25,7 +25,7 @@ const BOOTSTRAP_LOCK_KEY = 7_340_211;
  */
 export async function bootstrapFirstAdmin(
   db: Database,
-  input: { email: string; displayName: string; password?: string | undefined },
+  input: { email: string; displayName: string; password?: string | undefined; source?: 'cli' | 'preview_setup_page' },
 ): Promise<BootstrapResult> {
   const generated = input.password === undefined ? generateTemporaryPassword() : null;
   const password = input.password ?? generated!;
@@ -54,7 +54,7 @@ export async function bootstrapFirstAdmin(
       action: 'admin.bootstrapped',
       entityType: 'user',
       entityId: admin!.id,
-      metadata: { email: input.email, passwordGenerated: generated !== null },
+      metadata: { email: input.email, passwordGenerated: generated !== null, source: input.source ?? 'cli' },
     });
     return { created: true as const, email: input.email, temporaryPassword: generated };
   });

@@ -38,6 +38,8 @@ interface EndpointDef<S extends z.ZodType | undefined, P extends Policy> {
   policy: P;
   /** Zod schema for the JSON request body. Unknown keys are stripped. */
   body?: S;
+  /** Runs first - before CSRF, authentication, body parsing or any database access. May throw an HttpError. */
+  precheck?: () => void;
   /** Let a user who still holds a temporary password call this endpoint (me, logout, change-password only). */
   allowPasswordChangeRequired?: boolean;
   handler: (
@@ -52,6 +54,7 @@ export interface Endpoint {
   policy: Policy;
   body?: z.ZodType;
   allowPasswordChangeRequired?: boolean;
+  precheck?: () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler: (ctx: any) => Promise<Response | Record<string, unknown> | unknown[]>;
 }
@@ -151,6 +154,7 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): R
       if (!def) {
         return json(405, { error: { code: 'method_not_allowed', message: 'Method not allowed', requestId } }, { Allow: methods.join(', ') });
       }
+      def.precheck?.();
       if (UNSAFE_METHODS.has(method)) assertSameOrigin(request);
 
       const url = new URL(request.url);

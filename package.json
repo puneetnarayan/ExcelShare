@@ -19,7 +19,8 @@
     "db:migrate": "tsx scripts/guard-migration-url.ts && drizzle-kit migrate",
     "db:check": "tsx scripts/db-check.ts",
     "db:bootstrap-admin": "tsx scripts/bootstrap-admin.ts",
-    "check:secrets": "tsx scripts/check-secrets.ts"
+    "check:secrets": "tsx scripts/check-secrets.ts",
+    "db:migrate:ci": "tsx scripts/ci-migrate.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

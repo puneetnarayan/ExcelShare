@@ -182,3 +182,10 @@ Real Admin screens (dashboard, vendors, vendor users, procurement categories, re
 - **First Admin**: one-time `npm run db:bootstrap-admin` run by someone holding the database credentials. There is no signup or bootstrap HTTP endpoint; it refuses to run if any Admin exists.
 - **Vendor users** are created only by the Admin, get a server-generated one-time temporary password (shown once, never emailed/stored/logged) and must change it at first sign-in. Email features are postponed.
 - **API**: `/api/admin/*` is served by one catch-all function (`api/admin/[...path].ts`) to keep the function count low; `/api/auth/change-password`, `/api/vendor/me` are separate functions.
+
+
+## Cloud-only operations (no local Node.js)
+
+See [`docs/cloud-setup.md`](docs/cloud-setup.md): separating Preview/Production databases, the manual
+GitHub Actions migration workflow (`DATABASE_URL_DIRECT` secret, `plan`/`apply`, target safeguards) and the
+Preview-only `/setup` page for the first Admin (`ADMIN_SETUP_SECRET`).

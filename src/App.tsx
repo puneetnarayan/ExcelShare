@@ -16,6 +16,9 @@ import { LiveVendorsPage } from '@/live/LiveVendorsPage';
 
 // Compile-time gate: when demo mode is not allowed for this build (e.g. Production) the
 // condition folds to `null` and the bundler drops the demo module entirely.
+// Same idea for the first-Admin setup page: present only in Preview/dev builds (the API also refuses elsewhere).
+const SetupPage = __SETUP_PAGE_ENABLED__ ? lazy(() => import('@/live/SetupPage')) : null;
+
 const DemoApp = __DEMO_ENABLED__ ? lazy(() => import('@/demo/DemoApp')) : null;
 
 function HomeRedirect() {
@@ -29,6 +32,16 @@ export function App() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
+      {SetupPage && (
+        <Route
+          path="/setup"
+          element={
+            <Suspense fallback={<Spinner label="Loading" fullScreen />}>
+              <SetupPage />
+            </Suspense>
+          }
+        />
+      )}
       <Route path="/change-password" element={<ChangePasswordPage />} />
 
       <Route element={<RequireRole roles={['ADMIN']} />}>
