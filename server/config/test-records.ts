@@ -25,7 +25,7 @@ const modify = (what: string) =>
   new HttpError(403, 'test_records_only', `This ${what} is not a test record. Preview deployments share the live database and may only change TEST_ records.`);
 
 /** New records: must be recognisably test data. */
-export function assertTestCodeForCreate(code: string, what: 'vendor' | 'category'): void {
+export function assertTestCodeForCreate(code: string, what: 'vendor' | 'category' | 'workbook'): void {
   if (testRecordsOnly() && !isTestCode(code)) {
     throw create(`Preview deployments share the live database. Use a ${what} code starting with ${TEST_CODE_PREFIX} (for example ${TEST_CODE_PREFIX}ABB).`);
   }
@@ -37,7 +37,7 @@ export function assertTestEmailForCreate(email: string): void {
 }
 
 /** Existing records: Preview may not modify anything that is not test data. */
-export function assertTestCodeForChange(code: string, what: 'vendor' | 'category'): void {
+export function assertTestCodeForChange(code: string, what: 'vendor' | 'category' | 'workbook'): void {
   if (testRecordsOnly() && !isTestCode(code)) throw modify(what);
 }
 export function assertTestEmailForChange(email: string): void {

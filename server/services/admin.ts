@@ -2,7 +2,6 @@ import { and, asc, desc, eq, ilike, ne, or, sql } from 'drizzle-orm';
 import type {
   AdminCategory,
   AdminDashboard,
-  AdminMasterWorkbook,
   AdminUser,
   AdminVendor,
   CreateCategoryInput,
@@ -452,25 +451,3 @@ export async function updateCategory(db: Database, id: string, input: UpdateCate
   });
   return getCategory(db, id);
 }
-
-// ---------------------------------------------------------------- master workbooks (read-only in 2A)
-export async function listMasterWorkbooks(db: Database): Promise<AdminMasterWorkbook[]> {
-  const rows = await db
-    .select({
-      id: masterWorkbooks.id,
-      code: masterWorkbooks.code,
-      name: masterWorkbooks.name,
-      status: masterWorkbooks.status,
-      currentVersion: masterWorkbooks.currentVersion,
-      createdAt: masterWorkbooks.createdAt,
-      categoryId: procurementCategories.id,
-      categoryCode: procurementCategories.code,
-      categoryName: procurementCategories.name,
-    })
-    .from(masterWorkbooks)
-    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
-    .orderBy(desc(masterWorkbooks.createdAt))
-    .limit(500);
-  return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
-}
-

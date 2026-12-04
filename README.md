@@ -189,3 +189,9 @@ Real Admin screens (dashboard, vendors, vendor users, procurement categories, re
 See [`docs/cloud-setup.md`](docs/cloud-setup.md): separating Preview/Production databases, the manual
 GitHub Actions migration workflow (`DATABASE_URL_DIRECT` secret, `plan`/`apply`, target safeguards) and the
 Preview-only `/setup` page for the first Admin (`ADMIN_SETUP_SECRET`).
+
+## Phase 4: Master Workbook Engine
+
+Admin-only creation and editing of Excel-style master workbooks (worksheets, typed columns, rows, cells) with stable
+ids, archive instead of delete, audit trail and cell history. See [docs/phase-4-master-workbooks.md](docs/phase-4-master-workbooks.md)
+for the data model, API and how migration `0003` is applied through the guarded workflows.
