@@ -2,13 +2,15 @@ import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SampleDataBanner } from '@/components/ui/SampleDataBanner';
 import { SheetShell } from '@/components/spreadsheet/SheetShell';
+import { useViewMode } from '@/lib/view-mode';
 import { SAMPLE_MASTER_WORKBOOKS, SAMPLE_VENDOR_WORKBOOKS } from '@/sample-data';
 
 export function WorkbookEditorPage({ mode }: { mode: 'admin' | 'vendor' }) {
   const { id } = useParams();
+  const { base } = useViewMode();
   const title =
     (mode === 'admin' ? SAMPLE_MASTER_WORKBOOKS.find((w) => w.id === id)?.code : SAMPLE_VENDOR_WORKBOOKS.find((w) => w.id === id)?.code) ?? 'Workbook';
-  const back = mode === 'admin' ? '/admin/workbooks' : '/vendor';
+  const back = mode === 'admin' ? `${base}/admin/workbooks` : `${base}/vendor`;
   return (
     <>
       <p className="mb-2 text-sm">

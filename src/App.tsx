@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { RequireRole, homePathFor } from '@/auth/RequireRole';
@@ -11,6 +12,10 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { VendorDashboard } from '@/pages/VendorDashboard';
 import { VendorsPage } from '@/pages/VendorsPage';
 import { WorkbookEditorPage } from '@/pages/WorkbookEditorPage';
+
+// Compile-time gate: when demo mode is not allowed for this build (e.g. Production) the
+// condition folds to `null` and the bundler drops the demo module entirely.
+const DemoApp = __DEMO_ENABLED__ ? lazy(() => import('@/demo/DemoApp')) : null;
 
 function HomeRedirect() {
   const { state } = useAuth();
@@ -40,6 +45,17 @@ export function App() {
           <Route path="/vendor/workbooks/:id" element={<WorkbookEditorPage mode="vendor" />} />
         </Route>
       </Route>
+
+      {DemoApp && (
+        <Route
+          path="/demo/*"
+          element={
+            <Suspense fallback={<Spinner label="Loading demo" fullScreen />}>
+              <DemoApp />
+            </Suspense>
+          }
+        />
+      )}
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

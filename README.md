@@ -102,11 +102,30 @@ npm run dev        # UI on http://localhost:5173, proxies /api to the API
 Open http://localhost:5173 and sign in with the account you seeded. (`vercel dev` should
 also work but was **not** tested here.)
 
+## Explore Demo (preview environments only)
+The login page shows an **Explore Demo** button that opens a read-only tour of the UI at
+`/demo/*`, so the interface can be reviewed without an account or email verification.
+
+* **It is not an authentication bypass.** It creates no session, no cookie, no user and no
+  permissions; the server has no knowledge of it. All `/api` protection is unchanged, so
+  protected endpoints still answer `401` from inside the demo.
+* **Frontend sample data only.** Demo pages make no network requests and show only
+  `src/sample-data`, never database records or the signed-in user.
+* **Never in Production.** Availability is decided at **build time** (`shared/demo-mode.ts`
+  via `vite.config.ts`) and fails closed: on for Vercel `preview`/`development` and the local
+  dev server; off for `production`, for any unrecognised `VERCEL_ENV`, and by default.
+  `VITE_DEMO_MODE=false` turns it off anywhere; `VITE_DEMO_MODE=true` opts in a non-Vercel
+  build. In a disabled build the button, routes and demo code are removed from the bundle
+  (`/demo` is then a 404 page), and `DemoApp` re-checks at runtime and redirects to `/login`.
+* If the Vercel project's "Automatically expose System Environment Variables" setting is off,
+  `VERCEL_ENV` is invisible to the build and the demo stays **off** (fail closed). Either enable
+  that setting or set `VITE_DEMO_MODE=true` for the **Preview** scope only.
+
 ## Quality checks
 ```bash
 npm run typecheck      # tsc -b (app, server and tooling projects)
 npm run lint           # ESLint
-npm test               # Vitest: 35 tests on in-memory PostgreSQL (PGlite) - not Neon
+npm test               # Vitest: 58 tests on in-memory PostgreSQL (PGlite) - not Neon
 npm run build          # type-check + production build to dist/
 npm run check:secrets  # scan tracked files and dist/ for credential leaks
 ```
@@ -147,6 +166,7 @@ See `docs/security.md` for the authentication and authorization design.
 
 ## Known limitations
 * No spreadsheet engine, sync, submissions, comparison, export or email yet (later phases).
+* The demo (see above) is a UI preview only; nothing in it is saved.
 * UI pages other than Login show **sample data**; only `/api/auth/*` and `/api/vendors` exist.
 * No password reset/change, no vendor-user creation UI/API, no MFA, no per-IP rate limiting.
 * One database connection is opened per API request (lazy; see `server/db/client.ts`);

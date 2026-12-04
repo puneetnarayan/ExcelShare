@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { loginSchema } from '@shared/schemas/auth';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/auth/AuthContext';
@@ -7,6 +7,7 @@ import { homePathFor } from '@/auth/RequireRole';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Spinner } from '@/components/ui/Spinner';
+import { DEMO_ENABLED } from '@/demo/availability';
 
 function messageFor(error: unknown): string {
   if (error instanceof ApiError) {
@@ -73,6 +74,17 @@ export function LoginPage() {
             {busy ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
+        {DEMO_ENABLED && (
+          <div className="mt-4 rounded-lg border border-dashed border-navy-200 bg-white p-4 text-center">
+            <Link
+              to="/demo"
+              className="inline-flex h-9 w-full items-center justify-center rounded-md border border-navy-200 bg-white px-3.5 text-sm font-medium text-navy-900 transition-colors hover:bg-navy-50"
+            >
+              Explore Demo
+            </Link>
+            <p className="mt-2 text-xs text-navy-500">Preview environments only. Sample data, no sign-in, nothing is saved.</p>
+          </div>
+        )}
         <p className="mt-4 text-center text-xs text-navy-500">Accounts are created by the BHQ administrator. Contact them if you need access.</p>
       </div>
     </div>
