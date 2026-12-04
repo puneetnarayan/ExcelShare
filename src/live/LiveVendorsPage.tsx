@@ -1,0 +1,122 @@
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { Badge, statusTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { DataTable } from '@/components/ui/DataTable';
+import { Field } from '@/components/ui/Field';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { adminApi } from '@/lib/admin-api';
+import { errorMessage, useLoad } from '@/lib/use-load';
+import { ErrorNote, FormRow, SelectField, TextAreaField } from './ui';
+
+export function LiveVendorsPage() {
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const [applied, setApplied] = useState({ q: '', status: '' });
+  const { data, error, loading, reload } = useLoad(() => adminApi.listVendors(applied.q, applied.status), [applied]);
+  const [showForm, setShowForm] = useState(false);
+
+  return (
+    <>
+      <PageHeader
+        title="Vendors"
+        description="Companies invited to respond to master workbooks, and the user accounts that belong to each."
+        actions={<Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add vendor'}</Button>}
+      />
+      {showForm && (
+        <CreateVendorForm
+          onCreated={() => {
+            setShowForm(false);
+            reload();
+          }}
+        />
+      )}
+      <form
+        className="mb-4 flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setApplied({ q: q.trim(), status });
+        }}
+      >
+        <Field label="Search" placeholder="Name, code or contact email" value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
+        <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="w-40">
+          <option value="">All</option>
+          <option value="ACTIVE">Active</option>
+          <option value="SUSPENDED">Suspended</option>
+          <option value="ARCHIVED">Archived</option>
+        </SelectField>
+        <Button type="submit" variant="secondary">
+          Apply
+        </Button>
+      </form>
+      <ErrorNote message={error} />
+      <Card>
+        <DataTable
+          rows={data?.vendors ?? []}
+          rowKey={(v) => v.id}
+          empty={loading ? 'Loading…' : applied.q || applied.status ? 'No vendors match your filters.' : 'No vendors yet. Use “Add vendor” to create the first one.'}
+          columns={[
+            { header: 'Code', cell: (v) => <span className="font-mono text-xs">{v.code}</span> },
+            {
+              header: 'Vendor',
+              cell: (v) => (
+                <Link className="font-medium text-navy-800 underline-offset-2 hover:underline" to={`/admin/vendors/${v.id}`}>
+                  {v.name}
+                </Link>
+              ),
+            },
+            { header: 'Contact', cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
+            { header: 'Users', cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
+            { header: 'Status', cell: (v) => <Badge tone={statusTone(v.status)}>{v.status}</Badge> },
+          ]}
+        />
+      </Card>
+    </>
+  );
+}
+
+function CreateVendorForm({ onCreated }: { onCreated: () => void }) {
+  const [form, setForm] = useState({ code: '', name: '', contactEmail: '', phone: '', notes: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await adminApi.createVendor({
+        code: form.code,
+        name: form.name,
+        ...(form.contactEmail ? { contactEmail: form.contactEmail } : {}),
+        ...(form.phone ? { phone: form.phone } : {}),
+        ...(form.notes ? { notes: form.notes } : {}),
+      });
+      onCreated();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="New vendor" className="mb-6">
+      <form onSubmit={submit} className="space-y-4 p-5">
+        <ErrorNote message={error} />
+        <FormRow>
+          <Field label="Code" hint="Short code used in workbook names, e.g. ABB" value={form.code} onChange={set('code')} required />
+          <Field label="Name" value={form.name} onChange={set('name')} required />
+          <Field label="Contact email" type="email" value={form.contactEmail} onChange={set('contactEmail')} />
+          <Field label="Phone" value={form.phone} onChange={set('phone')} />
+        </FormRow>
+        <TextAreaField label="Notes" value={form.notes} onChange={set('notes')} />
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Creating…' : 'Create vendor'}
+        </Button>
+      </form>
+    </Card>
+  );
+}
