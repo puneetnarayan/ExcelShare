@@ -1,0 +1,80 @@
+import { useState, type FormEvent } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
+import { loginSchema } from '@shared/schemas/auth';
+import { ApiError } from '@/lib/api';
+import { useAuth } from '@/auth/AuthContext';
+import { homePathFor } from '@/auth/RequireRole';
+import { Button } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Field';
+import { Spinner } from '@/components/ui/Spinner';
+
+function messageFor(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return 'Invalid email or password.';
+    if (error.status === 429) return 'Too many failed attempts. Please wait a few minutes and try again.';
+    if (error.status === 503) return 'The service is not available right now. Please contact the administrator.';
+    return error.message;
+  }
+  return 'Something went wrong. Please try again.';
+}
+
+export function LoginPage() {
+  const { state, login } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (state.status === 'loading') return <Spinner label="Checking session" fullScreen />;
+  if (state.status === 'authenticated') return <Navigate to={homePathFor(state.user.role)} replace />;
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    const parsed = loginSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      const errors: Record<string, string> = {};
+      for (const issue of parsed.error.issues) errors[String(issue.path[0])] ??= issue.message;
+      setFieldErrors(errors);
+      return;
+    }
+    setFieldErrors({});
+    setBusy(true);
+    try {
+      const user = await login(parsed.data.email, parsed.data.password);
+      navigate(homePathFor(user.role), { replace: true });
+    } catch (err) {
+      setFormError(messageFor(err));
+      setPassword('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid min-h-screen place-items-center bg-navy-50/60 px-4">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 text-center">
+          <span className="mx-auto mb-3 grid size-10 place-items-center rounded-lg bg-navy-900 text-base font-bold text-white">B</span>
+          <h1 className="text-xl font-semibold text-navy-900">BHQ Vendor Management</h1>
+          <p className="mt-1 text-sm text-navy-600">JSW Steel · Sign in to continue</p>
+        </div>
+        <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
+          {formError && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              {formError}
+            </p>
+          )}
+          <Field label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} error={fieldErrors.email} disabled={busy} />
+          <Field label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fieldErrors.password} disabled={busy} />
+          <Button type="submit" className="w-full" disabled={busy}>
+            {busy ? 'Signing in…' : 'Sign in'}
+          </Button>
+        </form>
+        <p className="mt-4 text-center text-xs text-navy-500">Accounts are created by the BHQ administrator. Contact them if you need access.</p>
+      </div>
+    </div>
+  );
+}
