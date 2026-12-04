@@ -28,7 +28,8 @@ export async function recordActivity(db: Database, entry: ActivityEntry): Promis
     vendorId: entry.vendorId ?? null,
     masterWorkbookId: entry.masterWorkbookId ?? null,
     vendorWorkbookId: entry.vendorWorkbookId ?? null,
-    metadata: entry.metadata ?? {},
+    // Which deployment wrote this record (Preview and Production share one database).
+    metadata: { ...(entry.metadata ?? {}), deployEnv: process.env.VERCEL_ENV ?? 'local' },
     ipAddress: entry.ipAddress ?? null,
     userAgent: entry.userAgent?.slice(0, 400) ?? null,
     requestId: entry.requestId ?? null,

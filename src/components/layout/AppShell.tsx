@@ -57,6 +57,11 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {__PREVIEW_BUILD__ && (
+          <p role="note" className="bg-amber-100 px-4 py-1.5 text-center text-xs font-medium text-amber-900">
+            Preview deployment · connected to the shared live database · create and change only TEST_ records
+          </p>
+        )}
         <header className="flex h-14 items-center justify-between gap-3 border-b border-navy-100 bg-white px-4 md:px-8">
           <div className="text-sm font-semibold text-navy-900 md:hidden">BHQ Vendor Management</div>
           <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>

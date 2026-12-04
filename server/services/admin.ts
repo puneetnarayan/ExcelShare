@@ -26,6 +26,12 @@ import {
   vendorMembers,
   vendors,
 } from '../db/schema/index.js';
+import {
+  assertTestCodeForChange,
+  assertTestCodeForCreate,
+  assertTestEmailForChange,
+  assertTestEmailForCreate,
+} from '../config/test-records.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { recordActivity } from './audit.js';
 import { isUniqueViolation } from './vendors.js';
@@ -85,6 +91,13 @@ export async function getDashboard(db: Database): Promise<AdminDashboard> {
 }
 
 // ---------------------------------------------------------------- vendors
+/** In Preview (shared live database) only TEST_ vendors may be changed. 404 first, so ids do not leak. */
+async function assertVendorIsTestRecord(db: Database, id: string): Promise<void> {
+  const [v] = await db.select({ code: vendors.code }).from(vendors).where(eq(vendors.id, id)).limit(1);
+  if (!v) throw notFound('Vendor not found');
+  assertTestCodeForChange(v.code, 'vendor');
+}
+
 const vendorColumns = {
   id: vendors.id,
   code: vendors.code,
@@ -136,6 +149,7 @@ export async function getAdminVendor(db: Database, id: string): Promise<{ vendor
 }
 
 export async function createAdminVendor(db: Database, input: CreateVendorInput, actor: SessionUser, meta: AuditMeta) {
+  assertTestCodeForCreate(input.code, 'vendor');
   try {
     const [row] = await db
       .insert(vendors)
@@ -164,6 +178,7 @@ export async function createAdminVendor(db: Database, input: CreateVendorInput, 
 }
 
 export async function updateAdminVendor(db: Database, id: string, input: UpdateVendorInput, actor: SessionUser, meta: AuditMeta) {
+  await assertVendorIsTestRecord(db, id);
   const patch: Partial<typeof vendors.$inferInsert> = { updatedAt: new Date() };
   if (input.name !== undefined) patch.name = input.name;
   if (input.legalName !== undefined) patch.legalName = input.legalName;
@@ -251,6 +266,8 @@ export async function createVendorUser(
   actor: SessionUser,
   meta: AuditMeta,
 ): Promise<{ user: AdminUser; temporaryPassword: string }> {
+  assertTestEmailForCreate(input.email);
+  await assertVendorIsTestRecord(db, vendorId);
   const [vendor] = await db.select({ id: vendors.id, status: vendors.status }).from(vendors).where(eq(vendors.id, vendorId)).limit(1);
   if (!vendor) throw notFound('Vendor not found');
   if (vendor.status === 'ARCHIVED') throw conflict('Cannot add users to an archived vendor');
@@ -289,10 +306,13 @@ export async function createVendorUser(
 
 export async function updateVendorUser(db: Database, userId: string, input: UpdateUserInput, actor: SessionUser, meta: AuditMeta) {
   const current = await getVendorUser(db, userId);
+  assertTestEmailForChange(current.email);
+  if (current.vendorId) await assertVendorIsTestRecord(db, current.vendorId);
 
   if (input.vendorId !== undefined && input.vendorId !== current.vendorId) {
-    const [target] = await db.select({ status: vendors.status }).from(vendors).where(eq(vendors.id, input.vendorId)).limit(1);
+    const [target] = await db.select({ status: vendors.status, code: vendors.code }).from(vendors).where(eq(vendors.id, input.vendorId)).limit(1);
     if (!target) throw badRequest('Target vendor does not exist');
+    assertTestCodeForChange(target.code, 'vendor');
     if (target.status === 'ARCHIVED') throw conflict('Cannot move a user to an archived vendor');
   }
 
@@ -323,6 +343,8 @@ export async function updateVendorUser(db: Database, userId: string, input: Upda
 /** Issues a fresh one-time temporary password, ends all of the user's sessions and clears any lockout. */
 export async function resetVendorUserPassword(db: Database, userId: string, actor: SessionUser, meta: AuditMeta) {
   const current = await getVendorUser(db, userId);
+  assertTestEmailForChange(current.email);
+  if (current.vendorId) await assertVendorIsTestRecord(db, current.vendorId);
   const temporaryPassword = generateTemporaryPassword();
   await db
     .update(users)
@@ -385,6 +407,7 @@ async function getCategory(db: Database, id: string): Promise<AdminCategory> {
 }
 
 export async function createCategory(db: Database, input: CreateCategoryInput, actor: SessionUser, meta: AuditMeta) {
+  assertTestCodeForCreate(input.code, 'category');
   const departmentId = await bhqDepartmentId(db);
   try {
     const [row] = await db
@@ -405,6 +428,9 @@ export async function createCategory(db: Database, input: CreateCategoryInput, a
 }
 
 export async function updateCategory(db: Database, id: string, input: UpdateCategoryInput, actor: SessionUser, meta: AuditMeta) {
+  const [existing] = await db.select({ code: procurementCategories.code }).from(procurementCategories).where(eq(procurementCategories.id, id)).limit(1);
+  if (!existing) throw notFound('Category not found');
+  assertTestCodeForChange(existing.code, 'category');
   const patch: Partial<typeof procurementCategories.$inferInsert> = { updatedAt: new Date() };
   if (input.name !== undefined) patch.name = input.name;
   if (input.description !== undefined) patch.description = input.description;

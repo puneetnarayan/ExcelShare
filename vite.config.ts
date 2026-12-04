@@ -21,6 +21,8 @@ export default defineConfig(({ command }) => {
     define: {
       // Compile-time constant. When false, the bundler removes all demo code.
       __DEMO_ENABLED__: JSON.stringify(demo.enabled),
+      // Compile-time constant: Preview builds show a "shared live database" warning banner.
+      __PREVIEW_BUILD__: JSON.stringify(process.env.VERCEL_ENV?.trim().toLowerCase() === 'preview'),
       // Compile-time constant: the first-Admin setup page exists only in Preview/dev builds.
       __SETUP_PAGE_ENABLED__: JSON.stringify(
         resolveSetupPage({ vercelEnv: process.env.VERCEL_ENV, onVercel: Boolean(process.env.VERCEL), isDevServer: command === 'serve' }),

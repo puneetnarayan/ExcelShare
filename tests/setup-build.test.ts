@@ -45,3 +45,11 @@ describe('the setup page is absent from every non-Preview bundle', () => {
     expect(bundleFor({ VERCEL: '1', VERCEL_ENV: 'preview' }).includes(MARKER)).toBe(true);
   });
 });
+
+describe('the Preview warning banner', () => {
+  it('is in Preview bundles and never in Production bundles', () => {
+    const BANNER = 'shared live database';
+    expect(bundleFor({ VERCEL: '1', VERCEL_ENV: 'preview' }).includes(BANNER)).toBe(true);
+    expect(bundleFor({ VERCEL: '1', VERCEL_ENV: 'production' }).includes(BANNER)).toBe(false);
+  });
+});
