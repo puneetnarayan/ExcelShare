@@ -1,5 +1,6 @@
 /**
- * Manually-triggered migration runner, used by .github/workflows/db-migrate.yml.
+ * Manually-triggered migration runner, used by .github/workflows/db-migration-apply.yml (mode is fixed to apply there).
+ * The read-only report lives in scripts/ci-migration-plan.ts / db-migration-plan.yml.
  * Inputs come from environment variables (never interpolated into shell commands):
  *   DATABASE_URL_DIRECT  GitHub secret - the DIRECT Neon connection string
  *   MIGRATION_MODE       plan (read-only, default) | apply
@@ -99,6 +100,8 @@ async function main(): Promise<number> {
     }
 
     out('');
+    out(`About to apply ${before.pendingTags.length} migration(s), in this order, in ONE transaction (all or nothing):`);
+    before.pendingTags.forEach((t, i) => out(`  ${i + 1}. ${t}`));
     out('Applying migrations...');
     await migrate(db as never, { migrationsFolder: './drizzle' });
 
@@ -107,6 +110,7 @@ async function main(): Promise<number> {
     out(`Applied:  ${after.appliedCount} of ${tags.length} migrations`);
     out(`Tables in "public": ${after.publicTables.length}`);
     out('');
+    out(`Tables in "public" now: ${after.publicTables.join(', ')}`);
     out(`RESULT: SUCCESS - applied ${before.pendingTags.join(', ')}.`);
     writeSummary('Database migration: SUCCESS');
     return 0;

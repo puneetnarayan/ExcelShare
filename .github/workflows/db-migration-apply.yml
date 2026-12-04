@@ -1,0 +1,67 @@
+name: Database migration APPLY (writes to the database)
+
+# APPLIES pending Drizzle migrations to the Neon database that DATABASE_URL_DIRECT points to.
+# Manual only (workflow_dispatch): it never runs on push, pull_request, deployment or a schedule.
+# The read-only report is a separate workflow: "Database migration PLAN (read-only)". Run that first.
+#
+# Nothing is changed unless ALL of these hold (checked before any connection is opened):
+#   - the connection is a DIRECT Neon host (a "-pooler" host is refused),
+#   - expected_endpoint and expected_database equal the endpoint and database in the secret,
+#   - confirm is exactly: apply-migrations
+# The apply step also refuses a database that already has tables this project did not create.
+on:
+  workflow_dispatch:
+    inputs:
+      expected_endpoint:
+        description: 'Neon endpoint id you approved, e.g. ep-cool-darkness-123456 (first part of the DIRECT host, without "-pooler")'
+        type: string
+        required: true
+      expected_database:
+        description: 'Database name you approved, e.g. neondb'
+        type: string
+        required: true
+      confirm:
+        description: 'Type exactly: apply-migrations'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Never run two migrations at once, and never cancel one that is in progress.
+concurrency:
+  group: db-migration-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: apply migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # GitHub Environment protection: add "Required reviewers" (and a deployment-branch rule) to the
+    # environment named below under Settings -> Environments, so a person must approve every run.
+    environment: database-migration
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show which code is running
+        run: |
+          echo "Ref:    $GITHUB_REF"
+          echo "Commit: $GITHUB_SHA"
+          echo "Actor:  $GITHUB_ACTOR"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Apply pending migrations
+        # Inputs are passed as environment variables, never interpolated into the shell command.
+        # MIGRATION_MODE is fixed here; ALLOW_EXISTING_TABLES is deliberately not offered.
+        env:
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+          MIGRATION_MODE: apply
+          EXPECTED_ENDPOINT: ${{ inputs.expected_endpoint }}
+          EXPECTED_DATABASE: ${{ inputs.expected_database }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: npm run db:migrate:ci
