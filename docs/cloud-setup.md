@@ -37,9 +37,9 @@ Safeguards built into the code to make a shared database safe:
 4. **GitHub** -> Settings -> Secrets and variables -> Actions -> New repository secret `DATABASE_URL_DIRECT` = the **direct** string.
 5. **Verify the connection (read-only, no migration needed)**: open `https://<preview-url>/api/health/db`.
    Expect `{"status":"ok","database":"connected"}`. `503 ... "unavailable"` means the URL/password is wrong or Neon is unreachable.
-6. **Dry run**: GitHub Actions -> *Database migration (manual)* -> `mode=plan`, `expected_endpoint`, `expected_database` as noted in step 1.
+6. **Dry run**: GitHub Actions -> *Database migration PLAN (read-only)* -> `expected_endpoint`, `expected_database` as noted in step 1.
    It makes a **read-only** connection and prints the target, which migrations are pending and which tables already exist. Send me that output.
-7. Only after you approve the plan: run `mode=apply`, `confirm=apply-migrations`. Then verify with `plan` again (expect "Pending: none"),
+7. Only after you approve the plan, and after the separate apply workflow has been made available (see section 2): run `mode=apply`, `confirm=apply-migrations`. Then verify with the plan again (expect "Pending: none"),
    open `https://<preview-url>/setup`, create the Admin, sign in, check the dashboard.
 
 ## 1c. Impact of each migration (read before approving)
@@ -59,35 +59,36 @@ Not reversible by this project: there are no down-migrations. Roll back by resto
 
 ## 2. Run migrations from GitHub
 
-Workflow: **Actions -> "Database migration (manual)" -> Run workflow**. It never runs on push.
+### 2a. Plan-only workflow (this branch)
+
+**Actions -> "Database migration PLAN (read-only)" -> Run workflow.** Manual only (`workflow_dispatch`); it never runs on push.
+It has **no apply option and no code path that writes**: the code does not import the Drizzle migrator, and every
+query runs inside one `READ ONLY` PostgreSQL transaction (the database itself rejects writes). Tests enforce this.
 
 One-time: **Settings -> Secrets and variables -> Actions -> New repository secret**
-`DATABASE_URL_DIRECT` = the **direct** (non-pooled, no `-pooler`) Neon connection string of the branch you
-want to migrate. Never paste it anywhere else.
-
-Inputs:
+`DATABASE_URL_DIRECT` = the **direct** (non-pooled, no `-pooler`) Neon connection string. Never paste it anywhere else.
 
 | Input | Meaning |
 |---|---|
-| `mode` | `plan` (default, read-only) or `apply` |
 | `expected_endpoint` | the endpoint id you approved, e.g. `ep-cool-darkness-123456` (first part of the direct host) |
 | `expected_database` | the database name you approved |
-| `confirm` | for `apply` only: type `apply-migrations` |
-| `allow_existing_tables` | leave unchecked; only for a database that already has foreign tables |
 
-Safeguards (checked **before** any connection is opened): the URL must be a direct Neon host; the
-endpoint and database in the secret must equal what you typed; `apply` needs the confirmation phrase.
-At apply time it also refuses a database that already contains tables not created by these migrations.
-The log shows target host, database, applied/pending migrations and a final
-`RESULT: SUCCESS | FAILED | REFUSED | PLAN ONLY`, repeated in the run summary. The password is masked and never printed.
+Before any connection is opened it checks: direct Neon host (not `-pooler`), and that the endpoint and database in the
+secret equal what you typed. It then prints the endpoint, database, whether the migration history table exists, applied vs
+pending migrations and the existing tables in `public` (names only, no row data), and ends with
+`RESULT: PLAN ONLY | REFUSED | FAILED`, repeated in the run summary. The password is masked and never printed.
 
-Always run `plan` first and read the target it prints. If you ever point the secret at a different database,
-the endpoint/database check stops you from migrating one you did not approve.
+### 2b. Apply workflow (not on this branch)
 
-Caveats: (a) GitHub lists a manual workflow in the Actions tab only once the file is on the repository's
-**default branch**; if it does not appear, ask me and we will decide how to get it there (I will not touch `main`).
-(b) Anyone who can push a branch to this repository can edit a workflow and read repository secrets;
-keep repository write access tight. Optionally add required reviewers to the `database-migration` environment.
+The apply-capable workflow (`db-migrate.yml`, mode plan/apply with a confirmation phrase) lives on the PR #4 / #5 branches only.
+This branch deliberately does not contain it, so that making this branch the repository default branch exposes **only** the
+read-only workflow in the Actions tab. Apply stays unavailable until you explicitly approve a plan and we decide how to expose it.
+
+### 2c. Getting a workflow listed
+
+GitHub lists a manual workflow in the Actions tab only once the file is on the repository's **default branch**.
+Choose how to expose it deliberately; do not merge anything into `main` or `master-vendor-management` for this.
+Anyone who can push a branch to this repository can edit a workflow and read repository secrets; keep write access tight.
 
 ## 3. Create the first Admin (Vercel Preview only)
 

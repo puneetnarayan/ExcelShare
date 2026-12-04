@@ -71,19 +71,73 @@ describe('inspectMigrationState (read-only)', () => {
   });
 });
 
-describe('workflow file', () => {
-  const yml = readFileSync('.github/workflows/db-migrate.yml', 'utf8');
-  it('is manual-only and never triggers on push or pull_request', () => {
+describe('plan-only workflow', () => {
+  const yml = readFileSync('.github/workflows/db-migration-plan.yml', 'utf8');
+  // Comments are stripped so that explanatory text cannot trip (or hide from) the code checks.
+  const code = (f: string) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const script = code('scripts/ci-migration-plan.ts');
+  const lib = code('server/db/migration-plan.ts');
+  it('is manual-only and never triggers on push, pull_request or a schedule', () => {
     expect(yml).toMatch(/^on:\s*\n\s+workflow_dispatch:/m);
     expect(yml).not.toMatch(/^\s+(push|pull_request|pull_request_target|schedule):/m);
+  });
+  it('offers only the endpoint and database inputs: no mode, confirm or apply option', () => {
+    const inputs = [...yml.matchAll(/^ {6}([a-z_]+):\s*$/gm)].map((m) => m[1]);
+    expect(inputs).toEqual(['expected_endpoint', 'expected_database']);
+    expect(yml.replace(/^\s*#.*$/gm, '')).not.toMatch(/apply|confirm|allow_existing|migrate:ci/i);
   });
   it('reads the direct URL from the DATABASE_URL_DIRECT secret and passes inputs only via env', () => {
     expect(yml).toContain('secrets.DATABASE_URL_DIRECT');
     expect(yml).not.toMatch(/run:.*\$\{\{\s*inputs\./);
     expect(yml).not.toMatch(/\bsecrets\.DATABASE_URL\b(?!_DIRECT)/);
+    expect(yml).toContain('run: npm run db:migration:plan');
   });
   it('has least-privilege permissions and serialises runs', () => {
     expect(yml).toMatch(/permissions:\s*\n\s+contents: read/);
     expect(yml).toMatch(/concurrency:/);
+  });
+  it('contains no code path that can write: no migrator, no write SQL, read-only transaction', () => {
+    for (const src of [script, lib]) {
+      expect(src).not.toMatch(/migrator|\bmigrate\s*\(/);
+      expect(src).not.toMatch(/\b(insert|update|delete|truncate|drop|alter|create)\s+(into|table|from|schema|type|function|trigger|index)\b/i);
+      expect(src).not.toMatch(/\.(insert|update|delete)\(/);
+    }
+    expect(lib).toContain("accessMode: 'read only'");
+    expect(script).toContain('inspectReadOnly');
+    expect(script).not.toMatch(/MIGRATION_MODE|CONFIRM|ALLOW_EXISTING/);
+  });
+  it('does not print the connection string, only a redacted error', () => {
+    expect(script).not.toMatch(/console\.log\(\s*(url|process\.env\.DATABASE_URL_DIRECT)/);
+    expect(script).not.toMatch(/out\(.*\burl\b/);
+    expect(script).toContain('[redacted-url]');
+  });
+});
+
+describe('inspectReadOnly', () => {
+  const tags = (JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }).entries.map((e) => e.tag);
+  it('reports the state without changing anything, and PostgreSQL rejects writes in that transaction', async () => {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const { drizzle } = await import('drizzle-orm/pglite');
+    const { inspectReadOnly } = await import('../server/db/migration-plan.js');
+    const client = new PGlite();
+    await client.exec('create table somebody_elses_data (id int)');
+    const db = drizzle(client) as never;
+    const state = await inspectReadOnly(db, tags);
+    expect(state.pendingTags).toEqual(tags);
+    expect(state.publicTables).toEqual(['somebody_elses_data']);
+    // Nothing was created by the inspection (no drizzle schema, no migration table).
+    const after = await client.query<{ n: number }>(`select count(*)::int as n from information_schema.schemata where schema_name = 'drizzle'`);
+    expect(after.rows[0]!.n).toBe(0);
+    // The same read-only transaction mode really does block a write.
+    const { sql } = await import('drizzle-orm');
+    await expect(
+      (db as { transaction: (fn: (tx: { execute: (q: unknown) => Promise<unknown> }) => Promise<unknown>, cfg: unknown) => Promise<unknown> }).transaction(
+        (tx) => tx.execute(sql`create table should_not_exist (id int)`),
+        { accessMode: 'read only' },
+      ),
+    ).rejects.toThrow();
+    const exists = await client.query<{ n: number }>(`select count(*)::int as n from information_schema.tables where table_name = 'should_not_exist'`);
+    expect(exists.rows[0]!.n).toBe(0);
+    await client.close();
   });
 });
