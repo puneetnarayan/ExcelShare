@@ -38,6 +38,8 @@ interface EndpointDef<S extends z.ZodType | undefined, P extends Policy> {
   policy: P;
   /** Zod schema for the JSON request body. Unknown keys are stripped. */
   body?: S;
+  /** Larger body allowance for the few endpoints that carry a whole worksheet (default 1 MB). */
+  maxBodyBytes?: number;
   /** Runs first - before CSRF, authentication, body parsing or any database access. May throw an HttpError. */
   precheck?: () => void;
   /** Let a user who still holds a temporary password call this endpoint (me, logout, change-password only). */
@@ -53,6 +55,7 @@ interface EndpointDef<S extends z.ZodType | undefined, P extends Policy> {
 export interface Endpoint {
   policy: Policy;
   body?: z.ZodType;
+  maxBodyBytes?: number;
   allowPasswordChangeRequired?: boolean;
   precheck?: () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -117,13 +120,13 @@ function assertSameOrigin(request: Request): void {
   throw forbidden('Missing Origin header');
 }
 
-async function readJsonBody(request: Request): Promise<unknown> {
+async function readJsonBody(request: Request, limit = MAX_BODY_BYTES): Promise<unknown> {
   const type = request.headers.get('content-type') ?? '';
   if (!type.toLowerCase().startsWith('application/json')) throw unsupportedMediaType();
   const declared = Number(request.headers.get('content-length') ?? 0);
-  if (declared > MAX_BODY_BYTES) throw payloadTooLarge();
+  if (declared > limit) throw payloadTooLarge();
   const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) throw payloadTooLarge();
+  if (text.length > limit) throw payloadTooLarge();
   try {
     return JSON.parse(text);
   } catch {
@@ -174,7 +177,7 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): R
 
       let body: unknown;
       if (def.body) {
-        const parsed = def.body.safeParse(await readJsonBody(request));
+        const parsed = def.body.safeParse(await readJsonBody(request, def.maxBodyBytes));
         if (!parsed.success) throw validationFailed(formatZodIssues(parsed.error));
         body = parsed.data;
       }

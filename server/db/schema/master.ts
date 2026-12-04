@@ -81,6 +81,10 @@ export const masterSheets = pgTable(
     /** Display name only - identity is the UUID, so renaming never breaks references. */
     name: text('name').notNull(),
     position: integer('position').notNull(),
+    /** Layout settings that are not per-cell: merges (by row/column id), freeze panes, tab colour. */
+    config: jsonb('config').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    /** Incremented on every successful grid save; used for optimistic concurrency. */
+    revision: integer('revision').notNull().default(0),
     introducedVersion: integer('introduced_version').notNull(),
     archivedVersion: integer('archived_version'),
     createdAt: createdAt(),
@@ -111,6 +115,8 @@ export const masterColumns = pgTable(
     owner: columnOwner('owner').notNull().default('MASTER'),
     isRequired: boolean('is_required').notNull().default(false),
     width: integer('width').notNull().default(160),
+    /** When false, vendors never see this column (hidden also blocks API reads/writes). */
+    visibleToVendors: boolean('visible_to_vendors').notNull().default(true),
     /** Validation / dropdown options, e.g. { "choices": ["Yes", "No"] }. */
     options: jsonb('options').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
     introducedVersion: integer('introduced_version').notNull(),
@@ -135,6 +141,13 @@ export const masterRows = pgTable(
       .notNull()
       .references(() => masterSheets.id, { onDelete: 'restrict' }),
     position: integer('position').notNull(),
+    height: integer('height'),
+    /** null = inherit from the column owner; true/false overrides it for the whole row. */
+    vendorEditable: boolean('vendor_editable'),
+    isRequired: boolean('is_required').notNull().default(false),
+    allowVendorDelete: boolean('allow_vendor_delete').notNull().default(false),
+    /** A locked row can never be edited by a vendor, regardless of cell/column settings. */
+    isLocked: boolean('is_locked').notNull().default(false),
     introducedVersion: integer('introduced_version').notNull(),
     archivedVersion: integer('archived_version'),
     createdAt: createdAt(),
@@ -144,6 +157,7 @@ export const masterRows = pgTable(
   (t) => [
     unique('master_rows_id_sheet_uq').on(t.id, t.sheetId),
     index('master_rows_sheet_pos_idx').on(t.sheetId, t.position),
+    check('master_rows_height_chk', sql`${t.height} is null or ${t.height} between 10 and 1000`),
     check('master_rows_archive_chk', sql`(${t.archivedAt} is null) = (${t.archivedVersion} is null)`),
   ],
 );
@@ -162,6 +176,8 @@ export const masterCells = pgTable(
     value: cellValue('value'),
     formula: text('formula'),
     style: jsonb('style').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    /** Per-cell overrides: vendorEditable, required, defaultValue, validation, visible. */
+    settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
     /** Incremented on every write; used for optimistic concurrency. */
     version: integer('version').notNull().default(1),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'restrict' }),

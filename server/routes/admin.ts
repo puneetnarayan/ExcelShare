@@ -21,6 +21,7 @@ import {
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
 import { createVendorSchema } from '../../shared/schemas/vendor.js';
+import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
 import { notFound, validationFailed } from '../http/errors.js';
 import { createRouter } from '../http/router.js';
 import { defineRoute, endpoint, json } from '../http/route.js';
@@ -54,6 +55,7 @@ import {
   updateSheet,
   updateWorkbook,
 } from '../services/master-workbooks.js';
+import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 
 const idSchema = z.uuid();
 /** Path ids are validated before touching the database; malformed ids are plain 404s. */
@@ -207,6 +209,23 @@ const sheetItem = defineRoute({
   }),
 });
 
+const sheetDocument = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'masterWorkbooks:read' },
+    handler: async ({ db, params }) => ({ document: await getSheetDocument(db, idParam(params)) }),
+  }),
+  PUT: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: saveSheetDocumentSchema,
+    maxBodyBytes: MAX_SHEET_DOCUMENT_BYTES,
+    handler: async (c) => ({
+      result: await saveSheetDocument(c.db, idParam(c.params), c.body, c.auth.user, meta(c), {
+        source: c.url.searchParams.get('import') === '1' ? 'IMPORT' : 'UI',
+      }),
+    }),
+  }),
+});
+
 const sheetColumns = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
@@ -274,6 +293,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },
   { pattern: '/api/admin/sheets/:id', route: sheetItem },
+  { pattern: '/api/admin/sheets/:id/document', route: sheetDocument },
   { pattern: '/api/admin/sheets/:id/columns', route: sheetColumns },
   { pattern: '/api/admin/sheets/:id/columns/reorder', route: sheetColumnsReorder },
   { pattern: '/api/admin/sheets/:id/rows', route: sheetRows },

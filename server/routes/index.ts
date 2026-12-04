@@ -5,6 +5,7 @@ import { healthDbRoute, healthRoute } from './health.js';
 import { setupRoute } from './setup.js';
 import { vendorsRoute } from './vendors.js';
 import { vendorMeRoute } from './vendor-self.js';
+import { vendorSheetsRouter } from './vendor-sheets.js';
 
 /**
  * Route manifest: exact URL path -> route. Each entry has a one-line wrapper in /api so
@@ -29,5 +30,5 @@ export const routes: Record<string, Route> = {
 export function resolveRoute(pathname: string): { route: Route; params: Record<string, string> } | null {
   const exact = routes[pathname];
   if (exact) return { route: exact, params: {} };
-  return adminRouter.match(pathname);
+  return adminRouter.match(pathname) ?? vendorSheetsRouter.match(pathname);
 }

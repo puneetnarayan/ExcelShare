@@ -1,0 +1,648 @@
+import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Database, OpenDatabase } from "../server/db/client.js";
+import * as s from "../server/db/schema/index.js";
+import { resolveRoute } from "../server/routes/index.js";
+import {
+  ADMIN_PASSWORD,
+  VENDOR_PASSWORD,
+  createTestDb,
+  seedBasics,
+} from "./helpers/test-db.js";
+
+const ORIGIN = "https://bhq.example.test";
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let db: Database;
+let openDb: OpenDatabase;
+let adminCookie: string;
+let vendorCookie: string;
+let categoryId: string;
+let siemensCookie: string;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function call(
+  path: string,
+  init: { method?: string; body?: unknown; cookie?: string } = {},
+) {
+  const method = init.method ?? "GET";
+  const headers = new Headers({
+    host: "bhq.example.test",
+    "x-forwarded-proto": "https",
+  });
+  if (init.cookie) headers.set("cookie", init.cookie);
+  if (method !== "GET") headers.set("origin", ORIGIN);
+  if (init.body !== undefined) headers.set("content-type", "application/json");
+  const hit = resolveRoute(new URL(ORIGIN + path).pathname);
+  if (!hit) throw new Error(`no route for ${path}`);
+  return hit.route.handle(
+    new Request(ORIGIN + path, {
+      method,
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    }),
+    openDb,
+    hit.params,
+  );
+}
+async function login(email: string, password: string) {
+  const res = await call("/api/auth/login", {
+    method: "POST",
+    body: { email, password },
+  });
+  return (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+}
+/** Admin call: returns { status, body }. */
+async function admin(path: string, method = "GET", body?: unknown) {
+  const res = await call(path, {
+    method,
+    ...(body === undefined ? {} : { body }),
+    cookie: adminCookie,
+  });
+  return { status: res.status, body: (await res.json()) as any };
+}
+const ok = async (p: ReturnType<typeof admin>, status = 200) => {
+  const r = await p;
+  expect(r.status, JSON.stringify(r.body)).toBe(status);
+  return r.body;
+};
+
+let abbId: string;
+let siemensId: string;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  openDb = t.openDb;
+  const basics = await seedBasics(db);
+  abbId = basics.abb.id;
+  siemensId = basics.siemens.id;
+  adminCookie = await login("admin@example.test", ADMIN_PASSWORD);
+  vendorCookie = await login("user@abb.example.test", VENDOR_PASSWORD);
+  siemensCookie = await login("user@siemens.example.test", VENDOR_PASSWORD);
+  categoryId = (
+    await ok(
+      admin("/api/admin/categories", "POST", { code: "BHQ_PLC", name: "PLC" }),
+      201,
+    )
+  ).category.id;
+});
+afterAll(() => t.close());
+
+const col = (over: Record<string, unknown> = {}) => ({
+  id: randomUUID(),
+  header: "Col",
+  dataType: "TEXT",
+  owner: "MASTER",
+  isRequired: false,
+  visibleToVendors: true,
+  width: 120,
+  choices: [] as string[],
+  defaultValue: null,
+  currency: null,
+  validation: null,
+  ...over,
+});
+const row = (over: Record<string, unknown> = {}) => ({
+  id: randomUUID(),
+  height: null,
+  vendorEditable: null,
+  isRequired: false,
+  allowVendorDelete: false,
+  isLocked: false,
+  ...over,
+});
+const config = { merges: [], freezeRows: 0, freezeColumns: 0 };
+const save = (sheetId: string, doc: Record<string, unknown>) =>
+  admin(`/api/admin/sheets/${sheetId}/document`, "PUT", doc);
+
+const as = async (
+  cookie: string,
+  path: string,
+  method = "GET",
+  body?: unknown,
+) => {
+  const res = await call(path, {
+    method,
+    cookie,
+    ...(body === undefined ? {} : { body }),
+  });
+  return { status: res.status, body: (await res.json()) as any };
+};
+
+/** One master sheet that exercises every permission rule, plus ABB and Siemens vendor workbooks on it. */
+async function fixture() {
+  const b = await ok(
+    admin("/api/admin/master-workbooks", "POST", {
+      name: `Perm ${randomUUID().slice(0, 6)}`,
+      categoryId,
+    }),
+    201,
+  );
+  const sheetId = b.sheets[0].id as string;
+  const masterWorkbookId = b.workbook.id as string;
+  const cItem = col({ header: "Item", owner: "MASTER" });
+  const cPrice = col({
+    header: "Price",
+    owner: "VENDOR",
+    dataType: "NUMBER",
+    isRequired: true,
+  });
+  const cMake = col({
+    header: "Make",
+    owner: "VENDOR",
+    dataType: "SELECT",
+    choices: ["ABB", "Siemens"],
+  });
+  const cSecret = col({
+    header: "Internal margin",
+    owner: "MASTER",
+    visibleToVendors: false,
+  });
+  const cNote = col({ header: "Note", owner: "VENDOR", dataType: "TEXT" });
+  const rOpen = row();
+  const rLocked = row({ isLocked: true });
+  const rForced = row({ vendorEditable: true }); // editable even in the master-owned column
+  const rReq = row({ isRequired: true });
+  const doc = {
+    baseRevision: 0,
+    columns: [cItem, cPrice, cMake, cSecret, cNote],
+    rows: [rOpen, rLocked, rForced, rReq],
+    cells: [
+      { r: 0, c: 0, v: "Cable", s: "s1" },
+      { r: 1, c: 0, v: "Lamp" },
+      { r: 0, c: 3, v: "TOP SECRET MARGIN 42%", f: "=B1*0.42" },
+      { r: 0, c: 1, v: 99, f: "=A9*3" }, // master formula in an editable cell
+      { r: 0, c: 4, v: "hidden note", p: { visible: false } }, // hidden single cell
+      { r: 1, c: 1, v: null, p: { vendorEditable: true } }, // cell override, but the ROW is locked -> still locked
+      { r: 2, c: 0, v: "Switch" },
+      {
+        r: 0,
+        c: 2,
+        v: null,
+        p: { validation: { type: "list", options: ["ABB"] } },
+      }, // cell rule beats the column list
+      { r: 3, c: 1, v: null, p: { required: false } }, // cell says not required although row+column are
+      { r: 3, c: 4, v: null, p: { defaultValue: "n/a" } },
+    ],
+    styles: { s1: { bl: 1 } },
+    config: {
+      merges: [{ r1: 0, r2: 0, c1: 3, c2: 4 }],
+      freezeRows: 1,
+      freezeColumns: 4,
+    },
+  };
+  await ok(save(sheetId, doc));
+  const mk = async (vendorId: string, vendorCode: string) => {
+    const [assignment] = await db
+      .insert(s.vendorAssignments)
+      .values({ masterWorkbookId, vendorId })
+      .returning();
+    const [vwb] = await db
+      .insert(s.vendorWorkbooks)
+      .values({
+        assignmentId: assignment!.id,
+        masterWorkbookId,
+        vendorId,
+        code: `BHQ_PLC_${vendorCode}_${randomUUID().slice(0, 4).toUpperCase()}`,
+        name: `BHQ PLC ${vendorCode}`,
+      })
+      .returning();
+    await db
+      .insert(s.vendorSheets)
+      .values({
+        vendorWorkbookId: vwb!.id,
+        masterWorkbookId,
+        masterSheetId: sheetId,
+      });
+    return vwb!.id;
+  };
+  return {
+    sheetId,
+    masterWorkbookId,
+    abbWb: await mk(abbId, "ABB"),
+    siemensWb: await mk(siemensId, "SIEMENS"),
+    ids: {
+      cItem,
+      cPrice,
+      cMake,
+      cSecret,
+      cNote,
+      rOpen,
+      rLocked,
+      rForced,
+      rReq,
+    },
+  };
+}
+const edit = (
+  rowId: string,
+  columnId: string,
+  value: unknown,
+  extra: Record<string, unknown> = {},
+) => ({ rowId, columnId, value, ...extra });
+const put = (cookie: string, wb: string, sheet: string, edits: unknown[]) =>
+  as(cookie, `/api/vendor/workbooks/${wb}/sheets/${sheet}/responses`, "PUT", {
+    edits,
+  });
+
+describe("vendor view: what a vendor may see", () => {
+  it("removes hidden columns and hidden cells entirely, and never sends master formulas", async () => {
+    const f = await fixture();
+    const res = await as(
+      vendorCookie,
+      `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`,
+    );
+    expect(res.status).toBe(200);
+    const text = JSON.stringify(res.body);
+    expect(text).not.toContain("TOP SECRET");
+    expect(text).not.toContain("Internal margin");
+    expect(text).not.toContain("hidden note");
+    expect(text).not.toContain("0.42");
+    expect(text).not.toContain("=A9*3"); // master formula in an editable cell is replaced by its value
+    const d = res.body.document;
+    expect(d.columns.map((c: any) => c.header)).toEqual([
+      "Item",
+      "Price",
+      "Make",
+      "Note",
+    ]);
+    expect(d.config.merges).toEqual([]); // the merge touched a hidden column
+    expect(d.config.freezeColumns).toBe(3);
+    expect(d.canEdit).toBe(true);
+    const price = d.cells.find((c: any) => c.r === 0 && c.c === 1);
+    expect(price.v).toBe(99); // master value is the starting point for an editable cell
+    expect(price.f).toBeUndefined();
+  });
+
+  it("pre-fills a configured default value and keeps vendor data separate from the master", async () => {
+    const f = await fixture();
+    const d = (
+      await as(
+        vendorCookie,
+        `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`,
+      )
+    ).body.document;
+    expect(d.cells.find((c: any) => c.r === 3 && c.c === 3).v).toBe("n/a");
+  });
+
+  it("lists only the signed-in vendor’s own workbooks, with the BHQ_PLC_VENDOR.xlsx file name", async () => {
+    const f = await fixture();
+    const mine = (await as(vendorCookie, "/api/vendor/workbooks")).body
+      .workbooks as any[];
+    expect(mine.some((w) => w.id === f.abbWb)).toBe(true);
+    expect(mine.some((w) => w.id === f.siemensWb)).toBe(false);
+    const w = mine.find((x) => x.id === f.abbWb);
+    expect(w.fileName).toBe(`${w.code}.xlsx`);
+    expect(w.packageCode).toBe("BHQ_PLC");
+    expect(w.sheets).toHaveLength(1);
+  });
+});
+
+describe("vendor isolation", () => {
+  it("hides other vendors’ workbooks completely (404) on every endpoint", async () => {
+    const f = await fixture();
+    const base = `/api/vendor/workbooks/${f.siemensWb}`;
+    expect((await as(vendorCookie, base)).status).toBe(404);
+    expect(
+      (await as(vendorCookie, `${base}/sheets/${f.sheetId}/document`)).status,
+    ).toBe(404);
+    expect((await as(vendorCookie, `${base}/missing-required`)).status).toBe(
+      404,
+    );
+    expect(
+      (
+        await put(vendorCookie, f.siemensWb, f.sheetId, [
+          edit(f.ids.rOpen.id, f.ids.cNote.id, "x"),
+        ])
+      ).status,
+    ).toBe(404);
+    expect((await as(vendorCookie, `${base}/submit`, "POST")).status).toBe(404);
+  });
+
+  it("rejects anonymous callers, rejects admins on vendor writes, and rejects vendors on admin APIs", async () => {
+    const f = await fixture();
+    const url = `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}`;
+    expect((await call(`${url}/document`)).status).toBe(401);
+    expect(
+      (await call(`${url}/responses`, { method: "PUT", body: { edits: [] } }))
+        .status,
+    ).toBe(401);
+    expect(
+      (
+        await as(adminCookie, `${url}/responses`, "PUT", {
+          edits: [edit(f.ids.rOpen.id, f.ids.cNote.id, "x")],
+        })
+      ).status,
+    ).toBe(403);
+    expect((await as(adminCookie, `${url}/document`)).status).toBe(200); // an Admin may look (read-only)
+    expect(
+      (await as(vendorCookie, `/api/admin/sheets/${f.sheetId}/document`))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await as(
+          vendorCookie,
+          `/api/admin/sheets/${f.sheetId}/document`,
+          "PUT",
+          {
+            baseRevision: 1,
+            columns: [],
+            rows: [],
+            cells: [],
+            styles: {},
+            config,
+          },
+        )
+      ).status,
+    ).toBe(403);
+  });
+});
+
+describe("vendor writes are enforced by the server", () => {
+  it("accepts an allowed edit into vendor_responses only, leaving master_cells untouched", async () => {
+    const f = await fixture();
+    const before = await db
+      .select()
+      .from(s.masterCells)
+      .where(eq(s.masterCells.sheetId, f.sheetId));
+    const res = await put(vendorCookie, f.abbWb, f.sheetId, [
+      edit(f.ids.rOpen.id, f.ids.cPrice.id, 120.5),
+      edit(f.ids.rOpen.id, f.ids.cMake.id, "ABB"),
+    ]);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.result.saved).toBe(2);
+    const after = await db
+      .select()
+      .from(s.masterCells)
+      .where(eq(s.masterCells.sheetId, f.sheetId));
+    expect(JSON.stringify(after)).toBe(JSON.stringify(before));
+    const stored = await db.select().from(s.vendorResponses);
+    expect(stored.filter((x) => x.masterSheetId === f.sheetId)).toHaveLength(2);
+    // ABB's answers never show up for Siemens
+    const siemens = (
+      await as(
+        siemensCookie,
+        `/api/vendor/workbooks/${f.siemensWb}/sheets/${f.sheetId}/document`,
+      )
+    ).body.document;
+    expect(siemens.cells.find((c: any) => c.r === 0 && c.c === 1).v).toBe(99);
+    const mine = (
+      await as(
+        vendorCookie,
+        `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`,
+      )
+    ).body.document;
+    expect(mine.cells.find((c: any) => c.r === 0 && c.c === 1)).toMatchObject({
+      v: 120.5,
+      ver: 1,
+    });
+    const wb = await db
+      .select()
+      .from(s.vendorWorkbooks)
+      .where(eq(s.vendorWorkbooks.id, f.abbWb));
+    expect(wb[0]?.status).toBe("IN_PROGRESS");
+  });
+
+  it("refuses locked and master-owned cells (403) and writes nothing from a rejected batch", async () => {
+    const f = await fixture();
+    const { cItem, cPrice, cNote, cMake, rOpen, rLocked, rForced } = f.ids;
+    // master-owned column
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cItem.id, "hacked"),
+        ])
+      ).status,
+    ).toBe(403);
+    // locked row beats a cell-level override and a vendor-owned column
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rLocked.id, cPrice.id, 1),
+        ])
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rLocked.id, cNote.id, "x"),
+        ])
+      ).status,
+    ).toBe(403);
+    // a row forced editable opens the master-owned column
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rForced.id, cItem.id, "Switch X"),
+        ])
+      ).status,
+    ).toBe(200);
+    // batch with one bad cell -> nothing applied
+    const mixed = await put(vendorCookie, f.abbWb, f.sheetId, [
+      edit(rOpen.id, cMake.id, "ABB"),
+      edit(rOpen.id, cItem.id, "nope"),
+    ]);
+    expect(mixed.status).toBe(403);
+    const rows = (await db.select().from(s.vendorResponses)).filter(
+      (x) => x.masterSheetId === f.sheetId,
+    );
+    expect(rows.map((x) => x.value)).toEqual(["Switch X"]);
+  });
+
+  it("treats hidden columns, hidden cells and foreign ids as not found", async () => {
+    const f = await fixture();
+    const { cSecret, cNote, rOpen } = f.ids;
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cSecret.id, "x"),
+        ])
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cNote.id, "x"),
+        ])
+      ).status,
+    ).toBe(404); // hidden cell (0,4)
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(randomUUID(), cNote.id, "x"),
+        ])
+      ).status,
+    ).toBe(404);
+    const other = await fixture();
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(other.ids.rOpen.id, other.ids.cPrice.id, 1),
+        ])
+      ).status,
+    ).toBe(404);
+  });
+
+  it("validates types, dropdown options and cell-level rules on the server", async () => {
+    const f = await fixture();
+    const { cPrice, cMake, rOpen, rForced } = f.ids;
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cPrice.id, "abc"),
+        ])
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rForced.id, cMake.id, "Schneider"),
+        ])
+      ).status,
+    ).toBe(422); // not in the dropdown
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rForced.id, cMake.id, "Siemens"),
+        ])
+      ).status,
+    ).toBe(200);
+    // cell (0, Make) has its own list rule ['ABB'] which overrides the column list
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cMake.id, "Siemens"),
+        ])
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cMake.id, "ABB"),
+        ])
+      ).status,
+    ).toBe(200);
+  });
+
+  it("detects concurrent edits with expectedVersion and rejects duplicate cells in one request", async () => {
+    const f = await fixture();
+    const { cPrice, rOpen } = f.ids;
+    await put(vendorCookie, f.abbWb, f.sheetId, [edit(rOpen.id, cPrice.id, 1)]);
+    const stale = await put(vendorCookie, f.abbWb, f.sheetId, [
+      edit(rOpen.id, cPrice.id, 2, { expectedVersion: 0 }),
+    ]);
+    expect(stale.status).toBe(409);
+    const fresh = await put(vendorCookie, f.abbWb, f.sheetId, [
+      edit(rOpen.id, cPrice.id, 2, { expectedVersion: 1 }),
+    ]);
+    expect(fresh.status).toBe(200);
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cPrice.id, 3),
+          edit(rOpen.id, cPrice.id, 4),
+        ])
+      ).status,
+    ).toBe(422);
+    const hist = await db
+      .select()
+      .from(s.cellChangeHistory)
+      .where(eq(s.cellChangeHistory.vendorWorkbookId, f.abbWb));
+    expect(hist.every((h) => h.scope === "VENDOR")).toBe(true);
+    expect(hist).toHaveLength(2);
+  });
+});
+
+describe("required cells and submission", () => {
+  it("blocks submission until required cells are filled, then locks the workbook", async () => {
+    const f = await fixture();
+    const { cPrice, cMake, rOpen, rForced, rReq, cNote } = f.ids;
+    const missing = await as(
+      vendorCookie,
+      `/api/vendor/workbooks/${f.abbWb}/missing-required`,
+    );
+    // Price is required (column); cell (3,Price) is explicitly not required; the master value 99 in (0,Price) counts as filled.
+    const keys = missing.body.missing.map((m: any) => `${m.row}:${m.column}`);
+    expect(keys).toContain("3:2"); // forced-editable row, Price column, empty
+    expect(keys).not.toContain("1:2");
+    expect(keys).not.toContain("4:2");
+    const blocked = await as(
+      vendorCookie,
+      `/api/vendor/workbooks/${f.abbWb}/submit`,
+      "POST",
+    );
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.details.missingCount).toBeGreaterThan(0);
+
+    // a REQUIRED ROW makes every editable cell in it required (Make here); Price is excused by its cell setting
+    expect(keys).toContain("4:3");
+    await put(vendorCookie, f.abbWb, f.sheetId, [
+      edit(rForced.id, cPrice.id, 5),
+      edit(rReq.id, cMake.id, "ABB"),
+    ]);
+    const ready = await as(
+      vendorCookie,
+      `/api/vendor/workbooks/${f.abbWb}/missing-required`,
+    );
+    expect(ready.body.missingCount).toBe(0);
+    const done = await as(
+      vendorCookie,
+      `/api/vendor/workbooks/${f.abbWb}/submit`,
+      "POST",
+    );
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body.status).toBe("SUBMITTED");
+    // no more edits after submission, and no second submission
+    expect(
+      (
+        await put(vendorCookie, f.abbWb, f.sheetId, [
+          edit(rOpen.id, cNote.id, "late"),
+        ])
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await as(
+          vendorCookie,
+          `/api/vendor/workbooks/${f.abbWb}/submit`,
+          "POST",
+        )
+      ).status,
+    ).toBe(409);
+    const doc = (
+      await as(
+        vendorCookie,
+        `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`,
+      )
+    ).body.document;
+    expect(doc.canEdit).toBe(false);
+  });
+
+  it("does not let an Admin submit on a vendor’s behalf", async () => {
+    const f = await fixture();
+    expect(
+      (await as(adminCookie, `/api/vendor/workbooks/${f.abbWb}/submit`, "POST"))
+        .status,
+    ).toBe(403);
+  });
+});
+
+describe("workbook naming", () => {
+  it("builds BHQ_PLC_<VENDOR>.xlsx from the shared package code and each vendor code", async () => {
+    const { buildVendorWorkbookCode, buildVendorWorkbookName } =
+      await import("../shared/naming.js");
+    expect(
+      ["ABB", "Siemens", "SCHNEIDER"].map((v) =>
+        buildVendorWorkbookName("BHQ_PLC", v),
+      ),
+    ).toEqual([
+      "BHQ_PLC_ABB.xlsx",
+      "BHQ_PLC_SIEMENS.xlsx",
+      "BHQ_PLC_SCHNEIDER.xlsx",
+    ]);
+    expect(buildVendorWorkbookCode(" bhq plc ", "a-b-b")).toBe("BHQ_PLC_A_B_B");
+    expect(() => buildVendorWorkbookCode("", "ABB")).toThrow();
+  });
+});

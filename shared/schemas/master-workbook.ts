@@ -5,8 +5,8 @@ import type { ColumnDataType, ColumnOwner, WorkbookStatus } from '../constants.j
 
 /** Size limits keep a whole sheet loadable in one request and the editor responsive. */
 export const MAX_SHEETS_PER_WORKBOOK = 50;
-export const MAX_COLUMNS_PER_SHEET = 100;
-export const MAX_ROWS_PER_SHEET = 2000;
+export const MAX_COLUMNS_PER_SHEET = 200;
+export const MAX_ROWS_PER_SHEET = 5000;
 export const MAX_ROWS_PER_REQUEST = 100;
 export const MAX_CHOICES = 100;
 
