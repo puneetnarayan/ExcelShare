@@ -105,12 +105,16 @@ export interface AdminMasterWorkbook {
   id: string;
   code: string;
   name: string;
+  description: string | null;
   status: string;
   currentVersion: number;
   categoryId: string;
   categoryCode: string;
   categoryName: string;
+  sheetCount: number;
   createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
 }
 export interface AdminDashboard {
   vendors: { total: number; active: number };

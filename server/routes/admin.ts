@@ -7,6 +7,19 @@ import {
   updateVendorSchema,
   vendorListQuerySchema,
 } from '../../shared/schemas/admin.js';
+import {
+  createColumnSchema,
+  createRowsSchema,
+  createSheetSchema,
+  createWorkbookSchema,
+  reorderSchema,
+  setCellSchema,
+  updateColumnSchema,
+  updateRowSchema,
+  updateSheetSchema,
+  updateWorkbookSchema,
+  workbookListQuerySchema,
+} from '../../shared/schemas/master-workbook.js';
 import { createVendorSchema } from '../../shared/schemas/vendor.js';
 import { notFound, validationFailed } from '../http/errors.js';
 import { createRouter } from '../http/router.js';
@@ -19,12 +32,28 @@ import {
   getDashboard,
   listAdminVendors,
   listCategories,
-  listMasterWorkbooks,
   resetVendorUserPassword,
   updateAdminVendor,
   updateCategory,
   updateVendorUser,
 } from '../services/admin.js';
+import {
+  createColumn,
+  createRows,
+  createSheet,
+  createWorkbook,
+  getSheetGrid,
+  getWorkbook,
+  listMasterWorkbooks,
+  reorderColumns,
+  reorderRows,
+  reorderSheets,
+  setCell,
+  updateColumn,
+  updateRow,
+  updateSheet,
+  updateWorkbook,
+} from '../services/master-workbooks.js';
 
 const idSchema = z.uuid();
 /** Path ids are validated before touching the database; malformed ids are plain 404s. */
@@ -122,7 +151,111 @@ const categoryItem = defineRoute({
 const masterWorkbooksCollection = defineRoute({
   GET: endpoint({
     policy: { permission: 'masterWorkbooks:read' },
-    handler: async ({ db }) => ({ workbooks: await listMasterWorkbooks(db) }),
+    handler: async ({ db, url }) => {
+      const parsed = workbookListQuerySchema.safeParse({
+        q: url.searchParams.get('q') || undefined,
+        status: url.searchParams.get('status') || undefined,
+        categoryId: url.searchParams.get('categoryId') || undefined,
+      });
+      if (!parsed.success) throw validationFailed(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+      return { workbooks: await listMasterWorkbooks(db, parsed.data) };
+    },
+  }),
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: createWorkbookSchema,
+    handler: async (c) => json(201, { ...(await createWorkbook(c.db, c.body, c.auth.user, meta(c))) }),
+  }),
+});
+
+const masterWorkbookItem = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'masterWorkbooks:read' },
+    handler: async ({ db, params }) => ({ ...(await getWorkbook(db, idParam(params))) }),
+  }),
+  PATCH: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: updateWorkbookSchema,
+    handler: async (c) => ({ ...(await updateWorkbook(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+});
+
+const workbookSheets = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: createSheetSchema,
+    handler: async (c) => json(201, { ...(await createSheet(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+});
+const workbookSheetsReorder = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: reorderSchema,
+    handler: async (c) => ({ ...(await reorderSheets(c.db, idParam(c.params), c.body.ids, c.auth.user, meta(c))) }),
+  }),
+});
+
+const sheetItem = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'masterWorkbooks:read' },
+    handler: async ({ db, params, url }) => ({ ...(await getSheetGrid(db, idParam(params), { includeArchived: url.searchParams.get('includeArchived') === 'true' })) }),
+  }),
+  PATCH: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: updateSheetSchema,
+    handler: async (c) => ({ ...(await updateSheet(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+});
+
+const sheetColumns = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: createColumnSchema,
+    handler: async (c) => json(201, { column: await createColumn(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
+  }),
+});
+const sheetColumnsReorder = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: reorderSchema,
+    handler: async (c) => ({ ...(await reorderColumns(c.db, idParam(c.params), c.body.ids, c.auth.user, meta(c))) }),
+  }),
+});
+const columnItem = defineRoute({
+  PATCH: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: updateColumnSchema,
+    handler: async (c) => ({ column: await updateColumn(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
+  }),
+});
+
+const sheetRows = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: createRowsSchema,
+    handler: async (c) => json(201, { ...(await createRows(c.db, idParam(c.params), c.body.count, c.auth.user, meta(c))) }),
+  }),
+});
+const sheetRowsReorder = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: reorderSchema,
+    handler: async (c) => ({ ...(await reorderRows(c.db, idParam(c.params), c.body.ids, c.auth.user, meta(c))) }),
+  }),
+});
+const rowItem = defineRoute({
+  PATCH: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: updateRowSchema,
+    handler: async (c) => ({ ...(await updateRow(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+});
+
+const cellItem = defineRoute({
+  PUT: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: setCellSchema,
+    handler: async (c) => ({ cell: await setCell(c.db, idParam(c.params, 'rowId'), idParam(c.params, 'columnId'), c.body, c.auth.user) }),
   }),
 });
 
@@ -137,4 +270,15 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/categories', route: categoriesCollection },
   { pattern: '/api/admin/categories/:id', route: categoryItem },
   { pattern: '/api/admin/master-workbooks', route: masterWorkbooksCollection },
+  { pattern: '/api/admin/master-workbooks/:id', route: masterWorkbookItem },
+  { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
+  { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },
+  { pattern: '/api/admin/sheets/:id', route: sheetItem },
+  { pattern: '/api/admin/sheets/:id/columns', route: sheetColumns },
+  { pattern: '/api/admin/sheets/:id/columns/reorder', route: sheetColumnsReorder },
+  { pattern: '/api/admin/sheets/:id/rows', route: sheetRows },
+  { pattern: '/api/admin/sheets/:id/rows/reorder', route: sheetRowsReorder },
+  { pattern: '/api/admin/columns/:id', route: columnItem },
+  { pattern: '/api/admin/rows/:id', route: rowItem },
+  { pattern: '/api/admin/rows/:rowId/cells/:columnId', route: cellItem },
 ]);

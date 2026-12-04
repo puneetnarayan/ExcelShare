@@ -10,6 +10,7 @@ import { ChangePasswordPage } from '@/live/ChangePasswordPage';
 import { LiveAdminDashboard } from '@/live/LiveAdminDashboard';
 import { LiveCategoriesPage } from '@/live/LiveCategoriesPage';
 import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
+import { WorkbookEditorPage } from '@/live/WorkbookEditorPage';
 import { LiveVendorDetailPage } from '@/live/LiveVendorDetailPage';
 import { LiveVendorHome } from '@/live/LiveVendorHome';
 import { LiveVendorsPage } from '@/live/LiveVendorsPage';
@@ -51,6 +52,7 @@ export function App() {
           <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
           <Route path="/admin/categories" element={<LiveCategoriesPage />} />
           <Route path="/admin/workbooks" element={<LiveMasterWorkbooksPage />} />
+          <Route path="/admin/workbooks/:id" element={<WorkbookEditorPage />} />
         </Route>
       </Route>
 

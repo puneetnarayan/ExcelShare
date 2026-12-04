@@ -5,7 +5,13 @@ import type {
   AdminUser,
   AdminVendor,
 } from '@shared/schemas/admin';
+import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@shared/schemas/master-workbook';
 import { api } from '@/lib/api';
+
+export interface WorkbookDetail {
+  workbook: AdminMasterWorkbook;
+  sheets: MasterSheetSummary[];
+}
 
 /** Typed client for the Admin-only endpoints. The server enforces every permission. */
 export const adminApi = {
@@ -32,5 +38,30 @@ export const adminApi = {
   createCategory: (body: Record<string, unknown>) => api.post<{ category: AdminCategory }>('/api/admin/categories', body),
   updateCategory: (id: string, body: Record<string, unknown>) => api.patch<{ category: AdminCategory }>(`/api/admin/categories/${id}`, body),
 
-  listMasterWorkbooks: () => api.get<{ workbooks: AdminMasterWorkbook[] }>('/api/admin/master-workbooks'),
+  // ---- master workbooks (Phase 4)
+  listMasterWorkbooks: (filter: { q?: string; status?: string; categoryId?: string } = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v) p.set(k, v);
+    const qs = p.toString();
+    return api.get<{ workbooks: AdminMasterWorkbook[] }>(`/api/admin/master-workbooks${qs ? `?${qs}` : ''}`);
+  },
+  createWorkbook: (body: Record<string, unknown>) => api.post<WorkbookDetail>('/api/admin/master-workbooks', body),
+  getWorkbook: (id: string) => api.get<WorkbookDetail>(`/api/admin/master-workbooks/${id}`),
+  updateWorkbook: (id: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/master-workbooks/${id}`, body),
+
+  createSheet: (workbookId: string, name: string) => api.post<WorkbookDetail & { sheetId: string }>(`/api/admin/master-workbooks/${workbookId}/sheets`, { name }),
+  updateSheet: (sheetId: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/sheets/${sheetId}`, body),
+  reorderSheets: (workbookId: string, ids: string[]) => api.post<WorkbookDetail>(`/api/admin/master-workbooks/${workbookId}/sheets/reorder`, { ids }),
+  getSheet: (sheetId: string, includeArchived = false) => api.get<SheetGrid>(`/api/admin/sheets/${sheetId}${includeArchived ? '?includeArchived=true' : ''}`),
+
+  createColumn: (sheetId: string, body: Record<string, unknown>) => api.post<{ column: MasterColumn }>(`/api/admin/sheets/${sheetId}/columns`, body),
+  updateColumn: (columnId: string, body: Record<string, unknown>) => api.patch<{ column: MasterColumn }>(`/api/admin/columns/${columnId}`, body),
+  reorderColumns: (sheetId: string, ids: string[]) => api.post<SheetGrid>(`/api/admin/sheets/${sheetId}/columns/reorder`, { ids }),
+
+  createRows: (sheetId: string, count = 1) => api.post<{ rowIds: string[]; grid: SheetGrid }>(`/api/admin/sheets/${sheetId}/rows`, { count }),
+  updateRow: (rowId: string, archived: boolean) => api.patch<SheetGrid>(`/api/admin/rows/${rowId}`, { archived }),
+  reorderRows: (sheetId: string, ids: string[]) => api.post<SheetGrid>(`/api/admin/sheets/${sheetId}/rows/reorder`, { ids }),
+
+  setCell: (rowId: string, columnId: string, value: MasterCell['value'], expectedVersion: number) =>
+    api.put<{ cell: { value: MasterCell['value']; version: number; changed: boolean } }>(`/api/admin/rows/${rowId}/cells/${columnId}`, { value, expectedVersion }),
 };

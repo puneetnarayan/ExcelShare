@@ -262,7 +262,7 @@ describe('categories', () => {
   });
 });
 
-describe('master workbooks (schema ready, read-only)', () => {
+describe('master workbooks (list; editing is covered in master-workbooks.test.ts)', () => {
   it('lists real rows with their category; empty when none exist', async () => {
     expect((await j(await call('/api/admin/master-workbooks', { cookie: adminCookie }))).workbooks).toEqual([]);
     const [cat] = await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'PLC'));
@@ -271,8 +271,11 @@ describe('master workbooks (schema ready, read-only)', () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ code: 'BHQ_PLC_MASTER', categoryCode: 'PLC', status: 'DRAFT', currentVersion: 0 });
   });
-  it('has no write endpoint in this phase', async () => {
-    expect((await call('/api/admin/master-workbooks', { method: 'POST', cookie: adminCookie, body: { code: 'X' } })).status).toBe(405);
+  it('creation is Phase 4: the endpoint exists, validates its body, and other write methods stay unsupported', async () => {
+    // Phase 2A had no write endpoint (405). Phase 4 adds POST (validated) but no DELETE/PUT on the collection.
+    expect((await call('/api/admin/master-workbooks', { method: 'POST', cookie: adminCookie, body: { code: 'X' } })).status).toBe(422);
+    expect((await call('/api/admin/master-workbooks', { method: 'DELETE', cookie: adminCookie })).status).toBe(405);
+    expect((await call('/api/admin/master-workbooks', { method: 'PUT', cookie: adminCookie, body: {} })).status).toBe(405);
   });
 });
 

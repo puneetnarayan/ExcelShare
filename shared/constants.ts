@@ -16,7 +16,8 @@ export type RecordStatus = (typeof RECORD_STATUSES)[number];
 export const WORKBOOK_STATUSES = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const;
 export type WorkbookStatus = (typeof WORKBOOK_STATUSES)[number];
 
-export const COLUMN_DATA_TYPES = ['TEXT', 'NUMBER', 'DATE', 'BOOLEAN', 'SELECT'] as const;
+/** CURRENCY and LONG_TEXT were added in migration 0003 (additive enum values). */
+export const COLUMN_DATA_TYPES = ['TEXT', 'NUMBER', 'DATE', 'BOOLEAN', 'SELECT', 'CURRENCY', 'LONG_TEXT'] as const;
 export type ColumnDataType = (typeof COLUMN_DATA_TYPES)[number];
 
 /** Who may enter data in a column: the Admin (master content) or the vendor (response). */
