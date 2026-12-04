@@ -81,3 +81,38 @@ tables, rows and the Phase 1/2 Production code are unaffected (they never use th
 
 Until 0003 is applied, creating **Currency** or **Long text** columns fails with a database error; every other
 Phase 4 feature works on the schema that is already live.
+
+## Phase 4B - Excel-style editor, XLSX import, vendor editor, status bar
+
+### Editor (Univer, Apache-2.0)
+The grid is [Univer](https://github.com/dream-num/univer) (`@univerjs/presets`, sheets core, data validation, find/replace), loaded lazily
+so only people who open a worksheet download it. Its own XLSX import/export is a paid "Pro" feature and is **not** used; import is done
+with ExcelJS (MIT) in the browser. See `docs/spreadsheet-evaluation.md` for the library comparison and licensing.
+
+### Where things live
+- `shared/sheet-document.ts` - the document model, permission precedence (`effectiveCellAccess`) and validation rules. Used by the browser **and** the server.
+- `server/services/sheet-document.ts` - Admin load/save of a whole sheet in one transaction (row-locked, optimistic `baseRevision`, 409 on conflict). Rows/columns that disappear are archived, never deleted.
+- `server/services/vendor-sheets.ts` + `server/routes/vendor-sheets.ts` - vendor read/write/submit (`/api/vendor/workbooks/...`). Hidden columns/cells are removed server-side, master formulas are not sent, every write is re-checked cell by cell, vendor data goes only to `vendor_responses`.
+- `src/live/sheet/*` - adapter (document <-> Univer), controller (autosave, vendor guard, config), config panel, XLSX import.
+- `src/components/layout/StatusBar.tsx` + `GET /api/health/db` - the persistent status bar.
+
+### Permissions (selection-based, stored in the database)
+Cell > Row > Column. Hidden always wins; a locked row is never editable; otherwise
+`cell.vendorEditable ?? row.vendorEditable ?? (column.owner === 'VENDOR')`. Required = editable and (`cell.required ?? (row.isRequired || column.isRequired)`).
+Validation: cell rule, else column rule, else the column's dropdown choices. All of this is enforced by the API as well as the UI.
+
+### Saving
+Edits are debounced (1.5 s) and only changed cells are sent. States: *Unsaved changes*, *Saving…*, *All changes saved*, *Not saved* (retry) and *Reload needed* (another editor saved first).
+Leaving the page with unsaved changes prompts (in-app navigation and tab close; the browser Back button is not intercepted).
+
+### XLSX import
+Admin > Master workbooks > **Upload .xlsx** (drag and drop or file picker). The file is parsed locally, a preview lists each sheet's size, formulas, merges, formatted cells and dropdowns,
+plus *unsupported* features (charts, pivots, images, comments, macros, external links, conditional formatting, sheet protection, named ranges...) and *approximate* items. Nothing is saved until
+**Import workbook** is pressed. Files over 10 MB or over the row/column/cell limits are refused, never truncated. Imported columns start Master-owned (vendors cannot edit anything until opened up).
+
+### Migrations
+`0003` (CURRENCY / LONG_TEXT enum values) and `0004` (additive columns for the engine) are **not** applied by anything automatically. Use the guarded plan -> apply workflows.
+
+### Known limits
+Vendor row deletion (`allowVendorDelete`) is stored but there is no vendor delete endpoint yet. Univer's own Data Validation dialog rules are not persisted (use the config panel).
+Rich-text runs are flattened to plain text. Date validation rules are not imported. Merges/freeze are stored as indexes within an atomic save.

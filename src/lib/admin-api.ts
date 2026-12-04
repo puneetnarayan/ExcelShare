@@ -6,6 +6,7 @@ import type {
   AdminVendor,
 } from '@shared/schemas/admin';
 import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@shared/schemas/master-workbook';
+import type { SaveSheetDocumentInput, SheetDocument } from '@shared/sheet-document';
 import { api } from '@/lib/api';
 
 export interface WorkbookDetail {
@@ -53,6 +54,11 @@ export const adminApi = {
   updateSheet: (sheetId: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/sheets/${sheetId}`, body),
   reorderSheets: (workbookId: string, ids: string[]) => api.post<WorkbookDetail>(`/api/admin/master-workbooks/${workbookId}/sheets/reorder`, { ids }),
   getSheet: (sheetId: string, includeArchived = false) => api.get<SheetGrid>(`/api/admin/sheets/${sheetId}${includeArchived ? '?includeArchived=true' : ''}`),
+
+  // ---- spreadsheet engine (Phase 4B): whole-sheet documents
+  getSheetDocument: (sheetId: string) => api.get<{ document: SheetDocument }>(`/api/admin/sheets/${sheetId}/document`),
+  saveSheetDocument: (sheetId: string, body: SaveSheetDocumentInput, opts: { importing?: boolean } = {}) =>
+    api.put<{ result: { revision: number } }>(`/api/admin/sheets/${sheetId}/document${opts.importing ? '?import=1' : ''}`, body),
 
   createColumn: (sheetId: string, body: Record<string, unknown>) => api.post<{ column: MasterColumn }>(`/api/admin/sheets/${sheetId}/columns`, body),
   updateColumn: (columnId: string, body: Record<string, unknown>) => api.patch<{ column: MasterColumn }>(`/api/admin/columns/${columnId}`, body),

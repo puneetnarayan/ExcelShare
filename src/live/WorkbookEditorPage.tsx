@@ -1,48 +1,54 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import type { MasterSheetSummary } from '@shared/schemas/master-workbook';
+import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi, type WorkbookDetail } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
-import { SheetEditor } from './editor/SheetEditor';
 import { ToastRegion, useToasts } from './editor/toasts';
-import { UNSAVED_MESSAGE } from './editor/use-unsaved-guard';
 import { WorkbookForm } from './editor/WorkbookForm';
 import { ErrorNote, formatDate } from './ui';
-
-const tabBtn = 'inline-flex size-6 items-center justify-center rounded text-xs hover:bg-navy-200 disabled:cursor-not-allowed disabled:text-navy-300 disabled:hover:bg-transparent';
+import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
 
 /** /admin/workbooks/:id - workbook details, worksheet tabs and the spreadsheet editor. */
 export function WorkbookEditorPage() {
   const { id = '' } = useParams();
-  const [search, setSearch] = useSearchParams();
+  const [reloadKey, setReloadKey] = useState(0);
   const wb = useLoad<WorkbookDetail>(() => adminApi.getWorkbook(id), [id]);
   const categories = useLoad(() => adminApi.listCategories(), []);
   const { toasts, push, dismiss } = useToasts();
-  const dirtyRef = useRef(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
-  const [confirmSheet, setConfirmSheet] = useState<MasterSheetSummary | null>(null);
-  const [newSheet, setNewSheet] = useState<string | null>(null);
-  const [renameSheet, setRenameSheet] = useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const workbook = wb.data?.workbook;
   const sheets = wb.data?.sheets ?? [];
-  const activeSheets = sheets.filter((s) => !s.archived);
   const archivedSheets = sheets.filter((s) => s.archived);
-  const requested = search.get('sheet');
-  const current = activeSheets.find((s) => s.id === requested) ?? activeSheets[0];
   const archivedWorkbook = workbook?.status === 'ARCHIVED';
 
-  const leaveOk = () => !dirtyRef.current || window.confirm(UNSAVED_MESSAGE);
-  const select = (sheetId: string) => {
-    if (sheetId === current?.id || !leaveOk()) return;
-    setSearch({ sheet: sheetId }, { replace: true });
-  };
+  // Every active worksheet is loaded once and handed to the spreadsheet engine; the engine then owns the data.
+  const docs = useLoad<LoadedDocument[]>(async () => {
+    const detail = await adminApi.getWorkbook(id);
+    const active = detail.sheets.filter((s) => !s.archived);
+    const loaded = await Promise.all(active.map((s) => adminApi.getSheetDocument(s.id)));
+    return loaded.map((r) => r.document);
+  }, [id, reloadKey]);
+
+  const engineApi = useMemo<EngineApi>(
+    () => ({
+      saveSheet: async (sheetId, input) => ({ revision: (await adminApi.saveSheetDocument(sheetId, input)).result.revision }),
+      createSheet: async (name) => ({ id: (await adminApi.createSheet(id, name)).sheetId }),
+      renameSheet: async (sheetId, name) => void (await adminApi.updateSheet(sheetId, { name })),
+      archiveSheet: async (sheetId) => void (await adminApi.updateSheet(sheetId, { archived: true })),
+      reorderSheets: async (ids) => void (await adminApi.reorderSheets(id, ids)),
+    }),
+    [id],
+  );
+  const reloadEngine = useCallback(() => {
+    setReloadKey((k) => k + 1);
+    wb.reload();
+  }, [wb]);
 
   async function act(fn: () => Promise<unknown>, success: string): Promise<boolean> {
     setBusy(true);
@@ -58,41 +64,6 @@ export function WorkbookEditorPage() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function addSheet(e: FormEvent) {
-    e.preventDefault();
-    const name = (newSheet ?? '').trim();
-    if (!name) return push('error', 'Enter a worksheet name.');
-    setBusy(true);
-    try {
-      const res = await adminApi.createSheet(id, name);
-      setNewSheet(null);
-      push('success', `Worksheet “${name}” added`);
-      setSearch({ sheet: res.sheetId }, { replace: true });
-      wb.reload();
-    } catch (err) {
-      push('error', errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submitRename(e: FormEvent) {
-    e.preventDefault();
-    if (!renameSheet) return;
-    const name = renameSheet.name.trim();
-    if (!name) return push('error', 'Enter a worksheet name.');
-    if (await act(() => adminApi.updateSheet(renameSheet.id, { name }), 'Worksheet renamed')) setRenameSheet(null);
-  }
-
-  function moveSheet(sheetId: string, delta: -1 | 1) {
-    const ids = activeSheets.map((s) => s.id);
-    const i = ids.indexOf(sheetId);
-    const j = i + delta;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
-    void act(() => adminApi.reorderSheets(id, ids), 'Worksheet order saved');
   }
 
   if (wb.error && !wb.data) {
@@ -151,88 +122,6 @@ export function WorkbookEditorPage() {
       )}
       <ErrorNote message={wb.error} />
 
-      <div role="tablist" aria-label="Worksheets" className="mb-3 flex flex-wrap items-end gap-1 border-b border-navy-200">
-        {activeSheets.map((s, i) => {
-          const isCurrent = s.id === current?.id;
-          return (
-            <div key={s.id} className={`flex items-center rounded-t-md border border-b-0 ${isCurrent ? 'border-navy-300 bg-white' : 'border-transparent bg-navy-50'}`}>
-              {renameSheet?.id === s.id ? (
-                <form onSubmit={submitRename} className="flex items-center gap-1 p-1">
-                  <input
-                    aria-label="Worksheet name"
-                    autoFocus
-                    value={renameSheet.name}
-                    onChange={(e) => setRenameSheet({ id: s.id, name: e.target.value })}
-                    onKeyDown={(e) => e.key === 'Escape' && setRenameSheet(null)}
-                    maxLength={100}
-                    className="h-8 w-40 rounded border border-navy-300 px-2 text-sm"
-                  />
-                  <Button type="submit" disabled={busy} className="h-8">
-                    Save
-                  </Button>
-                  <Button variant="ghost" onClick={() => setRenameSheet(null)} className="h-8">
-                    Cancel
-                  </Button>
-                </form>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={isCurrent}
-                    onClick={() => select(s.id)}
-                    className={`px-3 py-2 text-sm ${isCurrent ? 'font-semibold text-navy-900' : 'text-navy-700 hover:text-navy-900'}`}
-                  >
-                    {s.name}
-                  </button>
-                  {isCurrent && !archivedWorkbook && (
-                    <span className="flex items-center pr-1">
-                      <button type="button" aria-label={`Move worksheet ${s.name} left`} className={tabBtn} disabled={busy || i === 0} onClick={() => moveSheet(s.id, -1)}>
-                        ◀
-                      </button>
-                      <button type="button" aria-label={`Move worksheet ${s.name} right`} className={tabBtn} disabled={busy || i === activeSheets.length - 1} onClick={() => moveSheet(s.id, 1)}>
-                        ▶
-                      </button>
-                      <button type="button" aria-label={`Rename worksheet ${s.name}`} className={tabBtn} onClick={() => setRenameSheet({ id: s.id, name: s.name })}>
-                        ✎
-                      </button>
-                      <button type="button" aria-label={`Archive worksheet ${s.name}`} className={tabBtn} onClick={() => setConfirmSheet(s)}>
-                        ✕
-                      </button>
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-          );
-        })}
-        {!archivedWorkbook &&
-          (newSheet === null ? (
-            <button type="button" onClick={() => setNewSheet('')} className="mb-1 rounded px-2 py-1 text-sm text-navy-700 hover:bg-navy-100">
-              + Add worksheet
-            </button>
-          ) : (
-            <form onSubmit={addSheet} className="mb-1 flex items-center gap-1">
-              <input
-                aria-label="New worksheet name"
-                autoFocus
-                value={newSheet}
-                onChange={(e) => setNewSheet(e.target.value)}
-                onKeyDown={(e) => e.key === 'Escape' && setNewSheet(null)}
-                maxLength={100}
-                placeholder="Worksheet name"
-                className="h-8 w-44 rounded border border-navy-300 px-2 text-sm"
-              />
-              <Button type="submit" disabled={busy} className="h-8">
-                Add
-              </Button>
-              <Button variant="ghost" onClick={() => setNewSheet(null)} className="h-8">
-                Cancel
-              </Button>
-            </form>
-          ))}
-      </div>
-
       {archivedSheets.length > 0 && !archivedWorkbook && (
         <details className="mb-3 text-sm text-navy-700">
           <summary className="cursor-pointer">Archived worksheets ({archivedSheets.length})</summary>
@@ -240,7 +129,11 @@ export function WorkbookEditorPage() {
             {archivedSheets.map((s) => (
               <li key={s.id} className="flex items-center gap-2">
                 <span>{s.name}</span>
-                <Button variant="ghost" disabled={busy} onClick={() => void act(() => adminApi.updateSheet(s.id, { archived: false }), `Worksheet “${s.name}” restored`)}>
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void act(() => adminApi.updateSheet(s.id, { archived: false }), `Worksheet “${s.name}” restored`).then((ok) => ok && reloadEngine())}
+                >
                   Restore
                 </Button>
               </li>
@@ -249,21 +142,19 @@ export function WorkbookEditorPage() {
         </details>
       )}
 
-      {current ? (
-        <SheetEditor
-          key={current.id}
-          sheetId={current.id}
-          readOnly={archivedWorkbook}
-          dirtyRef={dirtyRef}
-          notify={push}
-          onStructureChange={wb.reload}
-        />
-      ) : (
-        <div className="rounded-lg border border-dashed border-navy-300 bg-white px-6 py-12 text-center">
-          <p className="font-medium text-navy-900">This workbook has no active worksheets.</p>
-          <p className="mt-1 text-sm text-navy-600">{archivedWorkbook ? 'Restore the workbook to add one.' : 'Add a worksheet above, or restore an archived one.'}</p>
-        </div>
-      )}
+      <div className="h-[calc(100vh-15rem)] min-h-[560px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
+        {docs.error && !docs.data ? (
+          <div className="p-4">
+            <ErrorNote message={docs.error} />
+          </div>
+        ) : !docs.data ? (
+          <Spinner label="Loading worksheets" />
+        ) : (
+          <Suspense fallback={<Spinner label="Loading spreadsheet" />}>
+            <LazySheetEngine key={`${id}-${reloadKey}`} mode="admin" docs={docs.data} api={engineApi} readOnly={archivedWorkbook} onReload={reloadEngine} />
+          </Suspense>
+        )}
+      </div>
 
       {editingDetails && (
         <WorkbookForm
@@ -287,29 +178,11 @@ export function WorkbookEditorPage() {
           busy={busy}
           onCancel={() => setConfirmArchive(false)}
           onConfirm={() => {
-            if (!leaveOk()) return;
             setConfirmArchive(false);
             void act(() => adminApi.updateWorkbook(id, { archived: true }), 'Workbook archived. Its data is kept and it can be restored.');
           }}
         >
           The workbook becomes read-only. Nothing is deleted, and you can restore it at any time.
-        </ConfirmDialog>
-      )}
-      {confirmSheet && (
-        <ConfirmDialog
-          title={`Archive worksheet “${confirmSheet.name}”?`}
-          confirmLabel="Archive worksheet"
-          danger
-          busy={busy}
-          onCancel={() => setConfirmSheet(null)}
-          onConfirm={() => {
-            const s = confirmSheet;
-            if (!leaveOk()) return;
-            setConfirmSheet(null);
-            void act(() => adminApi.updateSheet(s.id, { archived: true }), `Worksheet “${s.name}” archived. Its columns, rows and data are kept.`);
-          }}
-        >
-          The worksheet ({confirmSheet.columnCount} columns, {confirmSheet.rowCount} rows) is hidden. All its structure and data are kept, and it can be restored from “Archived worksheets”.
         </ConfirmDialog>
       )}
       <ToastRegion toasts={toasts} onDismiss={dismiss} />

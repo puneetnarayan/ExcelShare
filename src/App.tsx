@@ -2,7 +2,7 @@ import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { RequireRole, homePathFor } from '@/auth/RequireRole';
-import { AppShell } from '@/components/layout/AppShell';
+import { LiveShell } from '@/live/LiveShell';
 import { Spinner } from '@/components/ui/Spinner';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
@@ -13,6 +13,7 @@ import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
 import { WorkbookEditorPage } from '@/live/WorkbookEditorPage';
 import { LiveVendorDetailPage } from '@/live/LiveVendorDetailPage';
 import { LiveVendorHome } from '@/live/LiveVendorHome';
+import { VendorWorkbookPage } from '@/live/VendorWorkbookPage';
 import { LiveVendorsPage } from '@/live/LiveVendorsPage';
 
 // Compile-time gate: when demo mode is not allowed for this build (e.g. Production) the
@@ -46,7 +47,7 @@ export function App() {
       <Route path="/change-password" element={<ChangePasswordPage />} />
 
       <Route element={<RequireRole roles={['ADMIN']} />}>
-        <Route element={<AppShell />}>
+        <Route element={<LiveShell />}>
           <Route path="/admin" element={<LiveAdminDashboard />} />
           <Route path="/admin/vendors" element={<LiveVendorsPage />} />
           <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
@@ -57,8 +58,9 @@ export function App() {
       </Route>
 
       <Route element={<RequireRole roles={['VENDOR_ADMIN', 'VENDOR_MEMBER']} />}>
-        <Route element={<AppShell />}>
+        <Route element={<LiveShell />}>
           <Route path="/vendor" element={<LiveVendorHome />} />
+          <Route path="/vendor/workbooks/:id" element={<VendorWorkbookPage />} />
         </Route>
       </Route>
 

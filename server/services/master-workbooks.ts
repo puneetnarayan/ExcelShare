@@ -50,10 +50,10 @@ import { isUniqueViolation } from './vendors.js';
  */
 
 type Tx = Database;
-const asDb = (tx: unknown) => tx as Database;
+export const asDb = (tx: unknown) => tx as Database;
 const iso = (d: Date) => d.toISOString();
 
-const audit = (db: Database, actor: SessionUser, meta: AuditMeta, entry: Parameters<typeof recordActivity>[1]) =>
+export const audit = (db: Database, actor: SessionUser, meta: AuditMeta, entry: Parameters<typeof recordActivity>[1]) =>
   recordActivity(db, {
     actorUserId: actor.id,
     actorRole: actor.role,
@@ -62,7 +62,7 @@ const audit = (db: Database, actor: SessionUser, meta: AuditMeta, entry: Paramet
   });
 
 const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
-const workingVersion = (wb: { currentVersion: number }) => wb.currentVersion + 1;
+export const workingVersion = (wb: { currentVersion: number }) => wb.currentVersion + 1;
 const field = (path: string, message: string) => validationFailed([{ path, message }]);
 
 type WorkbookRow = typeof masterWorkbooks.$inferSelect;
@@ -74,6 +74,8 @@ interface ColumnOptions {
   choices?: string[];
   defaultValue?: CellScalar;
   currency?: string;
+  /** Written by the sheet editor; carried through untouched by the older column endpoints. */
+  validation?: unknown;
 }
 function readOptions(raw: unknown): {
   choices: string[];
@@ -140,7 +142,7 @@ async function lockWorkbook(tx: Tx, id: string, opts: { allowArchived?: boolean 
   return wb;
 }
 
-async function lockSheet(tx: Tx, sheetId: string, opts: { allowArchived?: boolean } = {}): Promise<{ wb: WorkbookRow; sheet: SheetRow }> {
+export async function lockSheet(tx: Tx, sheetId: string, opts: { allowArchived?: boolean } = {}): Promise<{ wb: WorkbookRow; sheet: SheetRow }> {
   const [pre] = await tx.select({ workbookId: masterSheets.masterWorkbookId }).from(masterSheets).where(eq(masterSheets.id, sheetId)).limit(1);
   if (!pre) throw notFound('Sheet not found');
   const wb = await lockWorkbook(tx, pre.workbookId);
@@ -170,7 +172,7 @@ async function lockRow(tx: Tx, rowId: string, opts: { allowArchived?: boolean } 
   return { wb, sheet, row };
 }
 
-const touchWorkbook = (tx: Tx, id: string) => tx.update(masterWorkbooks).set({ updatedAt: new Date() }).where(eq(masterWorkbooks.id, id));
+export const touchWorkbook = (tx: Tx, id: string) => tx.update(masterWorkbooks).set({ updatedAt: new Date() }).where(eq(masterWorkbooks.id, id));
 
 /** Archived items may only be restored while their archive belongs to the unpublished working version. */
 function assertRestorable(wb: { currentVersion: number }, archivedVersion: number | null) {
@@ -181,7 +183,7 @@ function assertRestorable(wb: { currentVersion: number }, archivedVersion: numbe
 
 // ------------------------------------------------------------------ ordering
 /** Rewrites positions 0..n-1 for exactly the given ids, in one statement (ids themselves never change). */
-async function applyOrder(tx: Tx, table: 'master_sheets' | 'master_columns' | 'master_rows', ids: string[]) {
+export async function applyOrder(tx: Tx, table: 'master_sheets' | 'master_columns' | 'master_rows', ids: string[]) {
   const values = sql.join(
     ids.map((id, i) => sql`(${id}::uuid, ${i}::int)`),
     sql`, `,
@@ -791,7 +793,8 @@ export async function updateColumn(db: Database, columnId: string, input: Update
         changed.push('width');
       }
       if (typeChanged || choicesChanged || input.defaultValue !== undefined || input.currency !== undefined) {
-        patch.options = options as Record<string, unknown>;
+        const keep = (column.options as ColumnOptions | null)?.validation;
+        patch.options = (keep ? { ...options, validation: keep } : options) as Record<string, unknown>;
         changed.push('options');
       }
     }

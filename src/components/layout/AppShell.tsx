@@ -87,7 +87,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-8">
+        <main className="min-w-0 flex-1 px-4 py-6 pb-12 md:px-8">
           <Outlet />
         </main>
       </div>
