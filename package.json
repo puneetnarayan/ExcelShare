@@ -20,7 +20,8 @@
     "db:check": "tsx scripts/db-check.ts",
     "db:bootstrap-admin": "tsx scripts/bootstrap-admin.ts",
     "check:secrets": "tsx scripts/check-secrets.ts",
-    "db:migrate:ci": "tsx scripts/ci-migrate.ts"
+    "db:migrate:ci": "tsx scripts/ci-migrate.ts",
+    "db:migration:plan": "tsx scripts/ci-migration-plan.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
