@@ -1,0 +1,64 @@
+import { Suspense, lazy } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from '@/auth/AuthContext';
+import { RequireRole, homePathFor } from '@/auth/RequireRole';
+import { AppShell } from '@/components/layout/AppShell';
+import { Spinner } from '@/components/ui/Spinner';
+import { LoginPage } from '@/pages/LoginPage';
+import { NotFoundPage } from '@/pages/NotFoundPage';
+import { ChangePasswordPage } from '@/live/ChangePasswordPage';
+import { LiveAdminDashboard } from '@/live/LiveAdminDashboard';
+import { LiveCategoriesPage } from '@/live/LiveCategoriesPage';
+import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
+import { LiveVendorDetailPage } from '@/live/LiveVendorDetailPage';
+import { LiveVendorHome } from '@/live/LiveVendorHome';
+import { LiveVendorsPage } from '@/live/LiveVendorsPage';
+
+// Compile-time gate: when demo mode is not allowed for this build (e.g. Production) the
+// condition folds to `null` and the bundler drops the demo module entirely.
+const DemoApp = __DEMO_ENABLED__ ? lazy(() => import('@/demo/DemoApp')) : null;
+
+function HomeRedirect() {
+  const { state } = useAuth();
+  if (state.status === 'loading') return <Spinner label="Loading" fullScreen />;
+  return <Navigate to={state.status === 'authenticated' ? homePathFor(state.user.role) : '/login'} replace />;
+}
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<HomeRedirect />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/change-password" element={<ChangePasswordPage />} />
+
+      <Route element={<RequireRole roles={['ADMIN']} />}>
+        <Route element={<AppShell />}>
+          <Route path="/admin" element={<LiveAdminDashboard />} />
+          <Route path="/admin/vendors" element={<LiveVendorsPage />} />
+          <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
+          <Route path="/admin/categories" element={<LiveCategoriesPage />} />
+          <Route path="/admin/workbooks" element={<LiveMasterWorkbooksPage />} />
+        </Route>
+      </Route>
+
+      <Route element={<RequireRole roles={['VENDOR_ADMIN', 'VENDOR_MEMBER']} />}>
+        <Route element={<AppShell />}>
+          <Route path="/vendor" element={<LiveVendorHome />} />
+        </Route>
+      </Route>
+
+      {DemoApp && (
+        <Route
+          path="/demo/*"
+          element={
+            <Suspense fallback={<Spinner label="Loading demo" fullScreen />}>
+              <DemoApp />
+            </Suspense>
+          }
+        />
+      )}
+
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}
