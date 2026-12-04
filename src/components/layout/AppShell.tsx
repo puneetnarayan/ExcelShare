@@ -53,7 +53,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <p className="border-t border-navy-100 px-5 py-3 text-[11px] text-navy-400">Phase 1 foundation</p>
+        <p className="border-t border-navy-100 px-5 py-3 text-[11px] text-navy-400">Phase 2A · Admin management</p>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">

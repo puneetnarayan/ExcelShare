@@ -22,5 +22,13 @@ export const sessionUserSchema = z.object({
   displayName: z.string(),
   role: z.enum(USER_ROLES),
   vendor: z.object({ id: z.uuid(), code: z.string(), name: z.string() }).nullable(),
+  /** True while the account holds an Admin-issued temporary password. */
+  mustChangePassword: z.boolean(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required').max(PASSWORD_MAX_LENGTH),
+  newPassword: newPasswordSchema,
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

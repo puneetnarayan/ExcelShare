@@ -11,3 +11,14 @@ describe('api manifest', () => {
     }
   });
 });
+
+describe('admin catch-all function', () => {
+  it('exists for Vercel and serves every adminRouter pattern', async () => {
+    const { existsSync } = await import('node:fs');
+    expect(existsSync('api/admin/[...path].ts')).toBe(true);
+    const { adminRouter } = await import('../server/routes/admin.js');
+    for (const p of ['/api/admin/dashboard', '/api/admin/vendors', '/api/admin/vendors/x/users', '/api/admin/users/x/reset-password', '/api/admin/categories/x', '/api/admin/master-workbooks']) {
+      expect(adminRouter.match(p), p).not.toBeNull();
+    }
+  });
+});

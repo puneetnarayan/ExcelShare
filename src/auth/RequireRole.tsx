@@ -11,6 +11,8 @@ export function RequireRole({ roles }: { roles: readonly UserRole[] }) {
   const location = useLocation();
   if (state.status === 'loading') return <Spinner label="Checking session" fullScreen />;
   if (state.status === 'anonymous') return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  // Accounts holding an Admin-issued temporary password can only reach the change-password page.
+  if (state.user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (!roles.includes(state.user.role)) return <Navigate to={homePathFor(state.user.role)} replace />;
   return <Outlet />;
 }

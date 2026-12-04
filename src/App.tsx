@@ -4,14 +4,15 @@ import { useAuth } from '@/auth/AuthContext';
 import { RequireRole, homePathFor } from '@/auth/RequireRole';
 import { AppShell } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui/Spinner';
-import { AdminDashboard } from '@/pages/AdminDashboard';
-import { CategoriesPage } from '@/pages/CategoriesPage';
 import { LoginPage } from '@/pages/LoginPage';
-import { MasterWorkbooksPage } from '@/pages/MasterWorkbooksPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { VendorDashboard } from '@/pages/VendorDashboard';
-import { VendorsPage } from '@/pages/VendorsPage';
-import { WorkbookEditorPage } from '@/pages/WorkbookEditorPage';
+import { ChangePasswordPage } from '@/live/ChangePasswordPage';
+import { LiveAdminDashboard } from '@/live/LiveAdminDashboard';
+import { LiveCategoriesPage } from '@/live/LiveCategoriesPage';
+import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
+import { LiveVendorDetailPage } from '@/live/LiveVendorDetailPage';
+import { LiveVendorHome } from '@/live/LiveVendorHome';
+import { LiveVendorsPage } from '@/live/LiveVendorsPage';
 
 // Compile-time gate: when demo mode is not allowed for this build (e.g. Production) the
 // condition folds to `null` and the bundler drops the demo module entirely.
@@ -28,21 +29,21 @@ export function App() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/change-password" element={<ChangePasswordPage />} />
 
       <Route element={<RequireRole roles={['ADMIN']} />}>
         <Route element={<AppShell />}>
-          <Route path="/admin" element={<AdminDashboard />} />
-          <Route path="/admin/vendors" element={<VendorsPage />} />
-          <Route path="/admin/categories" element={<CategoriesPage />} />
-          <Route path="/admin/workbooks" element={<MasterWorkbooksPage />} />
-          <Route path="/admin/workbooks/:id" element={<WorkbookEditorPage mode="admin" />} />
+          <Route path="/admin" element={<LiveAdminDashboard />} />
+          <Route path="/admin/vendors" element={<LiveVendorsPage />} />
+          <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
+          <Route path="/admin/categories" element={<LiveCategoriesPage />} />
+          <Route path="/admin/workbooks" element={<LiveMasterWorkbooksPage />} />
         </Route>
       </Route>
 
       <Route element={<RequireRole roles={['VENDOR_ADMIN', 'VENDOR_MEMBER']} />}>
         <Route element={<AppShell />}>
-          <Route path="/vendor" element={<VendorDashboard />} />
-          <Route path="/vendor/workbooks/:id" element={<WorkbookEditorPage mode="vendor" />} />
+          <Route path="/vendor" element={<LiveVendorHome />} />
         </Route>
       </Route>
 

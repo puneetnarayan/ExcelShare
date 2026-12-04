@@ -15,6 +15,8 @@ const walk = (dir: string): string[] =>
   });
 const read = (p: string) => readFileSync(p, 'utf8');
 
+const LIVE_API_IMPORTERS = /^src\/(live\/.*|lib\/(admin-api|use-load)\.ts)$/;
+
 describe('demo availability rule (fails closed)', () => {
   const enabled = (i: Parameters<typeof resolveDemoMode>[0]) => resolveDemoMode(i).enabled;
 
@@ -131,11 +133,14 @@ describe('demo frontend code cannot reach the network, storage or auth', () => {
     for (const f of reachable) expect(read(f), f).not.toMatch(/@\/lib\/api|\.\.\/lib\/api/);
   });
 
-  it('keeps the API client confined to the auth provider', () => {
+  it('does not import any live (Neon-backed) module from anything demo can render', () => {
+    for (const f of reachable) expect(read(f), f).not.toMatch(/@\/live\/|@\/lib\/admin-api|@\/lib\/use-load/);
+  });
+
+  it('keeps the API client confined to the auth provider and the live (Neon-backed) modules', () => {
     const importers = walk('src').filter((f) => /\.(ts|tsx)$/.test(f) && /from ['"]@\/lib\/api['"]/.test(read(f)));
-    expect(importers.sort()).toEqual(['src/auth/AuthContext.tsx', 'src/pages/LoginPage.tsx'].filter((f) => importers.includes(f)));
     expect(importers).toContain('src/auth/AuthContext.tsx');
-    expect(importers.every((f) => f === 'src/auth/AuthContext.tsx' || f === 'src/pages/LoginPage.tsx')).toBe(true);
+    expect(importers.every((f) => f === 'src/auth/AuthContext.tsx' || f === 'src/pages/LoginPage.tsx' || LIVE_API_IMPORTERS.test(f))).toBe(true);
   });
 
   it('demo files never import auth state or create a user/session', () => {

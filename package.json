@@ -18,7 +18,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/guard-migration-url.ts && drizzle-kit migrate",
     "db:check": "tsx scripts/db-check.ts",
-    "db:seed-admin": "tsx scripts/seed-admin.ts",
+    "db:bootstrap-admin": "tsx scripts/bootstrap-admin.ts",
     "check:secrets": "tsx scripts/check-secrets.ts"
   },
   "dependencies": {

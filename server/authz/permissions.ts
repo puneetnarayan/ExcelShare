@@ -8,6 +8,8 @@ import { forbidden } from '../http/errors.js';
  * Resource-level checks (e.g. "is this YOUR vendor's workbook?") live in vendor-access.ts.
  */
 export const PERMISSIONS = {
+  'dashboard:read': ['ADMIN'],
+  'users:manage': ['ADMIN'],
   'vendors:read': ['ADMIN'],
   'vendors:write': ['ADMIN'],
   'categories:read': ['ADMIN'],

@@ -1,9 +1,9 @@
-import { loginSchema } from '../../shared/schemas/auth.js';
+import { changePasswordSchema, loginSchema } from '../../shared/schemas/auth.js';
 import { buildSessionCookie, clearSessionCookie } from '../auth/cookies.js';
 import { revokeSession } from '../auth/session.js';
 import { defineRoute, endpoint, json } from '../http/route.js';
 import { recordActivity } from '../services/audit.js';
-import { login } from '../services/auth.js';
+import { changePassword, login } from '../services/auth.js';
 
 export const loginRoute = defineRoute({
   POST: endpoint({
@@ -42,6 +42,18 @@ export const logoutRoute = defineRoute({
 export const meRoute = defineRoute({
   GET: endpoint({
     policy: 'authenticated',
+    allowPasswordChangeRequired: true,
     handler: async ({ auth }) => ({ user: auth.user }),
+  }),
+});
+
+export const changePasswordRoute = defineRoute({
+  POST: endpoint({
+    policy: 'authenticated',
+    allowPasswordChangeRequired: true,
+    body: changePasswordSchema,
+    handler: async ({ db, auth, body, ipAddress, userAgent, requestId }) => ({
+      user: await changePassword(db, auth, body, { ipAddress, userAgent, requestId }),
+    }),
   }),
 });

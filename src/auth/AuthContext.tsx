@@ -11,6 +11,8 @@ interface AuthContextValue {
   state: AuthState;
   login(email: string, password: string): Promise<SessionUser>;
   logout(): Promise<void>;
+  /** Replaces the cached user (e.g. after the password was changed). UI state only. */
+  setUser(user: SessionUser): void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -50,7 +52,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ state, login, logout }), [state, login, logout]);
+  const setUser = useCallback((user: SessionUser) => setState({ status: 'authenticated', user }), []);
+
+  const value = useMemo(() => ({ state, login, logout, setUser }), [state, login, logout, setUser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

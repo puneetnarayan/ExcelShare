@@ -33,7 +33,7 @@ server/
 shared/              Zod schemas + constants used by both browser and server
 src/                 React app: pages/, components/{ui,layout,spreadsheet}, auth/, sample-data/
 drizzle/             SQL migrations (+ drizzle-kit metadata)
-scripts/             db-check, guard-migration-url, seed-admin, check-secrets, dev-api
+scripts/             db-check, guard-migration-url, bootstrap-admin, check-secrets, dev-api
 tests/               Vitest (PGlite-backed API, authz and schema-integrity tests)
 docs/                database.md, security.md, spreadsheet-evaluation.md
 ```
@@ -53,7 +53,7 @@ issues or chat.**
 | Variable | Where | Purpose |
 |---|---|---|
 | `DATABASE_URL` | server only (Vercel env + local `.env`) | Neon PostgreSQL connection string. **The only database variable.** |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | one-off, inline | Used only by `npm run db:seed-admin`. Not needed on Vercel. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | one-off, inline | Used only by `npm run db:bootstrap-admin`. Not needed on Vercel. |
 | `API_PORT` | optional, local dev | Port for the local API server (default 3000). |
 
 `DATABASE_URL` has no `VITE_` prefix, so Vite never bundles it into browser code;
@@ -85,7 +85,7 @@ same variable name, `DATABASE_URL`:
    after a real round-trip, and how many migrations are applied. It never prints credentials.
 5. Create the first administrator (credentials come from the environment, not from files):
    ```bash
-   ADMIN_EMAIL="you@example.com" ADMIN_PASSWORD="<12+ characters>" ADMIN_NAME="Your Name" npm run db:seed-admin
+   ADMIN_EMAIL="you@example.com" ADMIN_NAME="Your Name" npm run db:bootstrap-admin   # omit ADMIN_PASSWORD to get a one-time temporary password
    ```
    Idempotent; an existing account is never overwritten. Also creates the `BHQ` department.
 
@@ -172,3 +172,13 @@ See `docs/security.md` for the authentication and authorization design.
 * One database connection is opened per API request (lazy; see `server/db/client.ts`);
   reuse across invocations is a possible later optimisation.
 * Vercel deployment and a live Neon connection are unverified until you run them.
+
+
+## Phase 2A - Admin management (live, Neon-backed)
+
+Real Admin screens (dashboard, vendors, vendor users, procurement categories, read-only master workbooks) backed by the database. Demo Mode keeps its own sample pages.
+
+- **Migration `0002_user_password_lifecycle`** adds `users.must_change_password` and `users.password_changed_at` (additive; existing rows default to `false`). Apply it with the direct Neon URL **only after approval**, see `docs/database.md`.
+- **First Admin**: one-time `npm run db:bootstrap-admin` run by someone holding the database credentials. There is no signup or bootstrap HTTP endpoint; it refuses to run if any Admin exists.
+- **Vendor users** are created only by the Admin, get a server-generated one-time temporary password (shown once, never emailed/stored/logged) and must change it at first sign-in. Email features are postponed.
+- **API**: `/api/admin/*` is served by one catch-all function (`api/admin/[...path].ts`) to keep the function count low; `/api/auth/change-password`, `/api/vendor/me` are separate functions.

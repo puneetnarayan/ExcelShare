@@ -17,6 +17,9 @@ export const users = pgTable(
     displayName: text('display_name').notNull(),
     role: userRole('role').notNull(),
     isActive: boolean('is_active').notNull().default(true),
+    /** True while the user holds an Admin-issued temporary password; blocks everything but the change-password flow. */
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
+    passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
     failedLoginCount: integer('failed_login_count').notNull().default(0),
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),

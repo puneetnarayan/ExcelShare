@@ -49,7 +49,7 @@ describe('authentication', () => {
     expect(setCookie).toMatch(/Path=\//);
     const body = (await res.json()) as { user: { role: string; email: string } };
     expect(body.user.role).toBe('ADMIN');
-    expect(JSON.stringify(body)).not.toMatch(/password|hash/i);
+    expect(JSON.stringify(body)).not.toMatch(/passwordHash|password_hash|scrypt/i);
 
     const rawToken = cookie.split('=')[1]!;
     const stored = await db.select().from(s.sessions);
@@ -153,8 +153,8 @@ describe('authorization (enforced on the server)', () => {
   it('isolates vendors: another vendor\'s workbook is 404, admin may open any', async () => {
     const graph = await seedWorkbookGraph(db, [basics.abb.id, basics.siemens.id]);
     const [abbWb, siemensWb] = graph.workbooks;
-    const abbUser = { id: basics.abbUser.id, email: '', displayName: '', role: 'VENDOR_MEMBER' as const, vendor: { id: basics.abb.id, code: 'ABB', name: 'ABB' } };
-    const adminUser = { id: basics.admin.id, email: '', displayName: '', role: 'ADMIN' as const, vendor: null };
+    const abbUser = { id: basics.abbUser.id, email: '', displayName: '', role: 'VENDOR_MEMBER' as const, vendor: { id: basics.abb.id, code: 'ABB', name: 'ABB' }, mustChangePassword: false };
+    const adminUser = { id: basics.admin.id, email: '', displayName: '', role: 'ADMIN' as const, vendor: null, mustChangePassword: false };
 
     await expect(loadAccessibleVendorWorkbook(db, abbUser, abbWb!.id)).resolves.toMatchObject({ id: abbWb!.id });
     await expect(loadAccessibleVendorWorkbook(db, abbUser, siemensWb!.id)).rejects.toMatchObject({ status: 404 });

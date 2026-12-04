@@ -1,9 +1,9 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { burnPasswordCheck, hashPassword, needsRehash, verifyPassword } from '../auth/password.js';
 import { createSession, type SessionMeta } from '../auth/session.js';
 import type { Database } from '../db/client.js';
-import { users, vendorMembers, vendors } from '../db/schema/index.js';
+import { sessions, users, vendorMembers, vendors } from '../db/schema/index.js';
 import { HttpError, tooManyRequests } from '../http/errors.js';
 import { recordActivity } from './audit.js';
 
@@ -87,6 +87,69 @@ export async function login(db: Database, email: string, password: string, meta:
     displayName: user.displayName,
     role: user.role,
     vendor: membership ? { id: membership.id, code: membership.code, name: membership.name } : null,
+    mustChangePassword: user.mustChangePassword,
   };
   return { user: sessionUser, token: session.token, expiresAt: session.expiresAt };
+}
+
+/**
+ * Changes the signed-in user's password. Requires the current password (which, for a
+ * first login, is the Admin-issued temporary one), clears the must-change flag, ends all
+ * OTHER sessions of the account and keeps the current one.
+ */
+export async function changePassword(
+  db: Database,
+  auth: { user: SessionUser; sessionId: string },
+  input: { currentPassword: string; newPassword: string },
+  meta: LoginMeta,
+  now = new Date(),
+) {
+  const [user] = await db.select().from(users).where(eq(users.id, auth.user.id)).limit(1);
+  if (!user) throw invalidCredentials();
+
+  const audit = (action: string, extra?: Record<string, unknown>) =>
+    recordActivity(db, {
+      actorUserId: user.id,
+      actorRole: user.role,
+      action,
+      entityType: 'user',
+      entityId: user.id,
+      metadata: extra,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+  if (user.lockedUntil && user.lockedUntil > now) throw tooManyRequests();
+  if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
+    const failures = user.failedLoginCount + 1;
+    const lock = failures >= MAX_FAILED_LOGINS;
+    await db
+      .update(users)
+      .set({ failedLoginCount: lock ? 0 : failures, lockedUntil: lock ? new Date(now.getTime() + LOCKOUT_MS) : user.lockedUntil })
+      .where(eq(users.id, user.id));
+    await audit('auth.password_change_failed', { locked: lock });
+    throw new HttpError(400, 'invalid_current_password', 'Current password is incorrect');
+  }
+  if (input.newPassword === input.currentPassword) {
+    throw new HttpError(422, 'password_unchanged', 'New password must be different from the current password');
+  }
+
+  await db
+    .update(users)
+    .set({
+      passwordHash: await hashPassword(input.newPassword),
+      mustChangePassword: false,
+      passwordChangedAt: now,
+      failedLoginCount: 0,
+      lockedUntil: null,
+      updatedAt: now,
+    })
+    .where(eq(users.id, user.id));
+  await db
+    .update(sessions)
+    .set({ revokedAt: now })
+    .where(and(eq(sessions.userId, user.id), isNull(sessions.revokedAt), ne(sessions.id, auth.sessionId)));
+  await audit('auth.password_changed');
+  return { ...auth.user, mustChangePassword: false };
 }

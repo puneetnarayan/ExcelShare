@@ -6,15 +6,15 @@
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { loadLocalEnvFile } from '../server/config/env.js';
-import { routes } from '../server/routes/index.js';
+import { resolveRoute } from '../server/routes/index.js';
 
 loadLocalEnvFile();
 const port = Number(process.env.API_PORT ?? 3000);
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-  const route = routes[url.pathname.replace(/\/$/, '') || '/'];
-  if (!route) {
+  const hit = resolveRoute(url.pathname.replace(/\/$/, '') || '/');
+  if (!hit) {
     res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'not_found' } }));
     return;
   }
@@ -25,7 +25,7 @@ const server = createServer(async (req, res) => {
     body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
     duplex: 'half',
   });
-  const response = await route.handle(request);
+  const response = await hit.route.handle(request, undefined, hit.params);
   const headers: Record<string, string | string[]> = {};
   response.headers.forEach((value, key) => {
     if (key !== 'set-cookie') headers[key] = value;

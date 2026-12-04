@@ -38,9 +38,12 @@ interface EndpointDef<S extends z.ZodType | undefined, P extends Policy> {
   policy: P;
   /** Zod schema for the JSON request body. Unknown keys are stripped. */
   body?: S;
+  /** Let a user who still holds a temporary password call this endpoint (me, logout, change-password only). */
+  allowPasswordChangeRequired?: boolean;
   handler: (
     ctx: (P extends 'public' ? BaseContext & { auth: AuthContext | null } : AuthedContext) & {
       body: S extends z.ZodType ? z.output<S> : undefined;
+      params: Record<string, string>;
     },
   ) => Promise<Response | Record<string, unknown> | unknown[]>;
 }
@@ -48,6 +51,7 @@ interface EndpointDef<S extends z.ZodType | undefined, P extends Policy> {
 export interface Endpoint {
   policy: Policy;
   body?: z.ZodType;
+  allowPasswordChangeRequired?: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler: (ctx: any) => Promise<Response | Record<string, unknown> | unknown[]>;
 }
@@ -61,7 +65,7 @@ export function endpoint<S extends z.ZodType | undefined = undefined, P extends 
 export interface Route {
   /** Methods this route serves (used for 405 Allow headers and the dev server). */
   methods: HttpMethod[];
-  handle(request: Request, openDb?: OpenDatabase): Promise<Response>;
+  handle(request: Request, openDb?: OpenDatabase, params?: Record<string, string>): Promise<Response>;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -131,7 +135,11 @@ function formatZodIssues(error: z.ZodError) {
 export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): Route {
   const methods = Object.keys(endpoints) as HttpMethod[];
 
-  async function handle(request: Request, openDb: OpenDatabase = openDatabase): Promise<Response> {
+  async function handle(
+    request: Request,
+    openDb: OpenDatabase = openDatabase,
+    params: Record<string, string> = {},
+  ): Promise<Response> {
     const requestId = request.headers.get('x-vercel-id') ?? randomUUID();
     let opened: ReturnType<OpenDatabase> | undefined;
     // Lazy: the database is opened only when something needs it (cookie present, handler
@@ -155,6 +163,9 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): R
       if (def.policy !== 'public') {
         if (!auth) throw unauthorized();
         if (typeof def.policy === 'object' && !can(auth.user.role, def.policy.permission)) throw forbidden();
+        if (auth.user.mustChangePassword && !def.allowPasswordChangeRequired) {
+          throw new HttpError(403, 'password_change_required', 'You must change your temporary password before continuing');
+        }
       }
 
       let body: unknown;
@@ -176,6 +187,7 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): R
         secure,
         auth,
         body,
+        params,
       });
       if (result instanceof Response) {
         for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!result.headers.has(k)) result.headers.set(k, v);

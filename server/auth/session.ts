@@ -58,6 +58,7 @@ export async function validateSession(db: Database, token: string, now = new Dat
       displayName: users.displayName,
       role: users.role,
       isActive: users.isActive,
+      mustChangePassword: users.mustChangePassword,
       vendorId: vendors.id,
       vendorCode: vendors.code,
       vendorName: vendors.name,
@@ -94,6 +95,7 @@ export async function validateSession(db: Database, token: string, now = new Dat
       vendor: row.vendorId && row.vendorCode && row.vendorName
         ? { id: row.vendorId, code: row.vendorCode, name: row.vendorName }
         : null,
+      mustChangePassword: row.mustChangePassword,
     },
   };
 }
