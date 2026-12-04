@@ -87,6 +87,23 @@ function json(status: number, body: unknown, headers?: ConstructorParameters<typ
   return res;
 }
 
+const SCHEMA_MISMATCH_CODES = new Set(['42703', '42P01']); // undefined_column, undefined_table
+const causeOf = (e: unknown): unknown => (e && typeof e === 'object' ? (e as { cause?: unknown }).cause : undefined);
+const causeSummary = (e: unknown): string => {
+  const c = causeOf(e) ?? e;
+  return c instanceof Error ? `${c.name}: ${c.message}` : 'unknown';
+};
+/** True when Postgres says a column/table the code expects does not exist (also looks through driver wrappers). */
+export function isSchemaMismatch(err: unknown): boolean {
+  for (let e: unknown = err, i = 0; e && i < 5; e = causeOf(e), i++) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string' && SCHEMA_MISMATCH_CODES.has(code)) return true;
+    const msg = e instanceof Error ? e.message : '';
+    if (/column "[^"]+" (of relation "[^"]+" )?does not exist|relation "[^"]+" does not exist/.test(msg)) return true;
+  }
+  return false;
+}
+
 function errorResponse(err: unknown, requestId: string): Response {
   if (err instanceof HttpError) {
     return json(err.status, { error: { code: err.code, message: err.message, details: err.details, requestId } });
@@ -95,6 +112,18 @@ function errorResponse(err: unknown, requestId: string): Response {
     // Operators need to know it is a configuration problem; the message never contains secrets.
     console.error(`[${requestId}] configuration error: ${err.message}`);
     return json(503, { error: { code: 'service_unavailable', message: 'Service is not configured', requestId } });
+  }
+  if (isSchemaMismatch(err)) {
+    // The deployed code is newer than the database: a migration has not been applied yet.
+    console.error(`[${requestId}] database schema is behind the application (migration not applied): ${causeSummary(err)}`);
+    return json(503, {
+      error: {
+        code: 'migration_required',
+        message:
+          'The database has not been updated for this version yet. An administrator must run the guarded database migration workflow (plan, then apply), then try again.',
+        requestId,
+      },
+    });
   }
   // Log name + message only: never the request, headers, cookies or connection details.
   const e = err instanceof Error ? err : new Error('Unknown error');
