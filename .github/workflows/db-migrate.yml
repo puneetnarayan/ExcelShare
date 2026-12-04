@@ -1,0 +1,64 @@
+name: Database migration (manual)
+
+# Runs Drizzle migrations against the DIRECT Neon connection. Manual only: it never runs on
+# push or pull_request. Nothing is changed unless you choose mode=apply AND type the
+# confirmation AND the target you approved matches the database the secret points to.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan = read-only report (default). apply = run the pending migrations.'
+        type: choice
+        options: [plan, apply]
+        default: plan
+      expected_endpoint:
+        description: 'Neon endpoint id you approved, e.g. ep-cool-darkness-123456 (the first part of the DIRECT host, without "-pooler")'
+        type: string
+        required: true
+      expected_database:
+        description: 'Database name you approved, e.g. neondb'
+        type: string
+        required: true
+      confirm:
+        description: 'For mode=apply only: type exactly  apply-migrations'
+        type: string
+        required: false
+      allow_existing_tables:
+        description: 'Allow apply onto a database that already has tables not created by these migrations (normally leave unchecked)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Never run two migrations at once.
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: ${{ inputs.mode }} migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Optional hardening: add required reviewers to this GitHub Environment (Settings -> Environments).
+    environment: database-migration
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run migration tool
+        # Inputs are passed as environment variables, never interpolated into the shell command.
+        env:
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+          MIGRATION_MODE: ${{ inputs.mode }}
+          EXPECTED_ENDPOINT: ${{ inputs.expected_endpoint }}
+          EXPECTED_DATABASE: ${{ inputs.expected_database }}
+          CONFIRM: ${{ inputs.confirm }}
+          ALLOW_EXISTING_TABLES: ${{ inputs.allow_existing_tables }}
+        run: npm run db:migrate:ci

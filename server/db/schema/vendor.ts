@@ -1,0 +1,150 @@
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { archivedAt, cellValue, createdAt, pk, updatedAt } from './columns.js';
+import { assignmentStatus, vendorWorkbookStatus } from './enums.js';
+import { users, vendors } from './identity.js';
+import { masterColumns, masterRows, masterSheets, masterWorkbooks } from './master.js';
+
+/** Assigns a vendor to a master workbook (one assignment per vendor per master). */
+export const vendorAssignments = pgTable(
+  'vendor_assignments',
+  {
+    id: pk(),
+    masterWorkbookId: uuid('master_workbook_id')
+      .notNull()
+      .references(() => masterWorkbooks.id, { onDelete: 'restrict' }),
+    vendorId: uuid('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'restrict' }),
+    status: assignmentStatus('status').notNull().default('ACTIVE'),
+    dueAt: timestamp('due_at', { withTimezone: true }),
+    notes: text('notes'),
+    assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'restrict' }),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'restrict' }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('vendor_assignments_master_vendor_uq').on(t.masterWorkbookId, t.vendorId),
+    unique('vendor_assignments_id_master_vendor_uq').on(t.id, t.masterWorkbookId, t.vendorId),
+    index('vendor_assignments_vendor_idx').on(t.vendorId),
+  ],
+);
+
+/** A vendor's independent workbook derived from a master (e.g. BHQ_PLC_ABB). */
+export const vendorWorkbooks = pgTable(
+  'vendor_workbooks',
+  {
+    id: pk(),
+    assignmentId: uuid('assignment_id').notNull(),
+    masterWorkbookId: uuid('master_workbook_id').notNull(),
+    vendorId: uuid('vendor_id').notNull(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    status: vendorWorkbookStatus('status').notNull().default('NOT_STARTED'),
+    /** Master schema version this workbook has been synchronised to. */
+    syncedVersion: integer('synced_version').notNull().default(0),
+    lastActivityAt: timestamp('last_activity_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'vendor_workbooks_assignment_fk',
+      columns: [t.assignmentId, t.masterWorkbookId, t.vendorId],
+      foreignColumns: [
+        vendorAssignments.id,
+        vendorAssignments.masterWorkbookId,
+        vendorAssignments.vendorId,
+      ],
+    }).onDelete('restrict'),
+    unique('vendor_workbooks_assignment_uq').on(t.assignmentId),
+    unique('vendor_workbooks_id_master_uq').on(t.id, t.masterWorkbookId),
+    uniqueIndex('vendor_workbooks_code_lower_uq').on(sql`lower(${t.code})`),
+    index('vendor_workbooks_vendor_idx').on(t.vendorId),
+    index('vendor_workbooks_master_idx').on(t.masterWorkbookId),
+    check('vendor_workbooks_synced_chk', sql`${t.syncedVersion} >= 0`),
+  ],
+);
+
+export const vendorSheets = pgTable(
+  'vendor_sheets',
+  {
+    id: pk(),
+    vendorWorkbookId: uuid('vendor_workbook_id').notNull(),
+    masterWorkbookId: uuid('master_workbook_id').notNull(),
+    masterSheetId: uuid('master_sheet_id').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    /** Set when the master sheet is archived; responses are kept. */
+    archivedAt: archivedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'vendor_sheets_workbook_fk',
+      columns: [t.vendorWorkbookId, t.masterWorkbookId],
+      foreignColumns: [vendorWorkbooks.id, vendorWorkbooks.masterWorkbookId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'vendor_sheets_master_sheet_fk',
+      columns: [t.masterSheetId, t.masterWorkbookId],
+      foreignColumns: [masterSheets.id, masterSheets.masterWorkbookId],
+    }).onDelete('restrict'),
+    unique('vendor_sheets_workbook_sheet_uq').on(t.vendorWorkbookId, t.masterSheetId),
+    unique('vendor_sheets_id_master_sheet_uq').on(t.id, t.masterSheetId),
+  ],
+);
+
+/**
+ * Vendor-entered data, stored SEPARATELY from master_cells and keyed by the stable
+ * master row/column UUIDs. Master synchronisation only ever touches master_* tables
+ * and creates vendor_sheets; it has no write path into this table's values.
+ */
+export const vendorResponses = pgTable(
+  'vendor_responses',
+  {
+    id: pk(),
+    vendorSheetId: uuid('vendor_sheet_id').notNull(),
+    masterSheetId: uuid('master_sheet_id').notNull(),
+    masterRowId: uuid('master_row_id').notNull(),
+    masterColumnId: uuid('master_column_id').notNull(),
+    value: cellValue('value'),
+    formula: text('formula'),
+    version: integer('version').notNull().default(1),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'vendor_responses_sheet_fk',
+      columns: [t.vendorSheetId, t.masterSheetId],
+      foreignColumns: [vendorSheets.id, vendorSheets.masterSheetId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'vendor_responses_row_fk',
+      columns: [t.masterRowId, t.masterSheetId],
+      foreignColumns: [masterRows.id, masterRows.sheetId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'vendor_responses_column_fk',
+      columns: [t.masterColumnId, t.masterSheetId],
+      foreignColumns: [masterColumns.id, masterColumns.sheetId],
+    }).onDelete('restrict'),
+    uniqueIndex('vendor_responses_cell_uq').on(t.vendorSheetId, t.masterRowId, t.masterColumnId),
+    // Supports the consolidated comparison: same master cell across all vendors.
+    index('vendor_responses_compare_idx').on(t.masterRowId, t.masterColumnId),
+  ],
+);
