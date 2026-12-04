@@ -25,10 +25,17 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
+    "@univerjs/preset-sheets-core": "^1.6.2",
+    "@univerjs/preset-sheets-data-validation": "^1.6.2",
+    "@univerjs/preset-sheets-find-replace": "^1.6.2",
+    "@univerjs/presets": "^1.6.2",
     "drizzle-orm": "^0.45.4",
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
+    "rxjs": "^7.8.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

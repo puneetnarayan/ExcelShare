@@ -1,8 +1,8 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { checkCellValue, type CellScalar } from "../../shared/cell-values.js";
-import { can } from "../authz/permissions.js";
-import { loadAccessibleVendorWorkbook } from "../authz/vendor-access.js";
-import type { SessionUser } from "../../shared/schemas/auth.js";
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
+import { can } from '../authz/permissions.js';
+import { loadAccessibleVendorWorkbook } from '../authz/vendor-access.js';
+import type { SessionUser } from '../../shared/schemas/auth.js';
 import {
   checkValidationRule,
   effectiveCellAccess,
@@ -14,8 +14,8 @@ import {
   type SheetConfig,
   type VendorCell,
   type VendorSheetDocument,
-} from "../../shared/sheet-document.js";
-import type { Database } from "../db/client.js";
+} from '../../shared/sheet-document.js';
+import type { Database } from '../db/client.js';
 import {
   cellChangeHistory,
   masterCells,
@@ -28,16 +28,11 @@ import {
   vendorResponses,
   vendorSheets,
   vendorWorkbooks,
-} from "../db/schema/index.js";
-import {
-  conflict,
-  forbidden,
-  notFound,
-  validationFailed,
-} from "../http/errors.js";
-import { recordActivity } from "./audit.js";
-import type { AuditMeta } from "./admin.js";
-import { getSheetDocument } from "./sheet-document.js";
+} from '../db/schema/index.js';
+import { conflict, forbidden, notFound, validationFailed } from '../http/errors.js';
+import { recordActivity } from './audit.js';
+import type { AuditMeta } from './admin.js';
+import { getSheetDocument } from './sheet-document.js';
 
 /*
  * Vendor side of the spreadsheet engine.
@@ -52,7 +47,7 @@ import { getSheetDocument } from "./sheet-document.js";
  *  - Vendor data goes ONLY to vendor_responses. master_cells is never written from here.
  */
 
-const EDITABLE_STATUSES = new Set(["NOT_STARTED", "IN_PROGRESS", "REOPENED"]);
+const EDITABLE_STATUSES = new Set(['NOT_STARTED', 'IN_PROGRESS', 'REOPENED']);
 
 export interface VendorWorkbookListItem {
   id: string;
@@ -75,20 +70,11 @@ async function listSheetsFor(db: Database, vendorWorkbookId: string) {
     })
     .from(vendorSheets)
     .innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId))
-    .where(
-      and(
-        eq(vendorSheets.vendorWorkbookId, vendorWorkbookId),
-        isNull(vendorSheets.archivedAt),
-        isNull(masterSheets.archivedAt),
-      ),
-    )
+    .where(and(eq(vendorSheets.vendorWorkbookId, vendorWorkbookId), isNull(vendorSheets.archivedAt), isNull(masterSheets.archivedAt)))
     .orderBy(asc(masterSheets.position));
 }
 
-export async function listVendorWorkbooks(
-  db: Database,
-  user: SessionUser,
-): Promise<VendorWorkbookListItem[]> {
+export async function listVendorWorkbooks(db: Database, user: SessionUser): Promise<VendorWorkbookListItem[]> {
   const rows = await db
     .select({
       id: vendorWorkbooks.id,
@@ -100,23 +86,10 @@ export async function listVendorWorkbooks(
       packageName: procurementCategories.name,
     })
     .from(vendorWorkbooks)
-    .innerJoin(
-      masterWorkbooks,
-      eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId),
-    )
-    .innerJoin(
-      procurementCategories,
-      eq(procurementCategories.id, masterWorkbooks.categoryId),
-    )
+    .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
     // A vendor user only ever lists their OWN vendor's workbooks; the id comes from the session.
-    .where(
-      user.role === "ADMIN"
-        ? undefined
-        : eq(
-            vendorWorkbooks.vendorId,
-            user.vendor?.id ?? "00000000-0000-0000-0000-000000000000",
-          ),
-    )
+    .where(user.role === 'ADMIN' ? undefined : eq(vendorWorkbooks.vendorId, user.vendor?.id ?? '00000000-0000-0000-0000-000000000000'))
     .orderBy(asc(vendorWorkbooks.code));
   const out: VendorWorkbookListItem[] = [];
   for (const r of rows)
@@ -128,11 +101,7 @@ export async function listVendorWorkbooks(
   return out;
 }
 
-export async function getVendorWorkbook(
-  db: Database,
-  user: SessionUser,
-  vendorWorkbookId: string,
-) {
+export async function getVendorWorkbook(db: Database, user: SessionUser, vendorWorkbookId: string) {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   const [pkg] = await db
     .select({
@@ -140,10 +109,7 @@ export async function getVendorWorkbook(
       name: procurementCategories.name,
     })
     .from(masterWorkbooks)
-    .innerJoin(
-      procurementCategories,
-      eq(procurementCategories.id, masterWorkbooks.categoryId),
-    )
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
     .where(eq(masterWorkbooks.id, wb.masterWorkbookId))
     .limit(1);
   return {
@@ -152,20 +118,14 @@ export async function getVendorWorkbook(
     name: wb.name,
     fileName: `${wb.code}.xlsx`,
     status: wb.status,
-    packageCode: pkg?.code ?? "",
-    packageName: pkg?.name ?? "",
-    canEdit:
-      can(user.role, "vendorResponses:write") &&
-      EDITABLE_STATUSES.has(wb.status),
+    packageCode: pkg?.code ?? '',
+    packageName: pkg?.name ?? '',
+    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status),
     sheets: await listSheetsFor(db, wb.id),
   };
 }
 
-async function requireVendorSheet(
-  db: Database,
-  vendorWorkbookId: string,
-  masterSheetId: string,
-) {
+async function requireVendorSheet(db: Database, vendorWorkbookId: string, masterSheetId: string) {
   const [vs] = await db
     .select()
     .from(vendorSheets)
@@ -181,8 +141,7 @@ async function requireVendorSheet(
   return vs;
 }
 
-const isEmptyValue = (v: CellScalar | undefined) =>
-  v === null || v === undefined || v === "";
+const isEmptyValue = (v: CellScalar | undefined) => v === null || v === undefined || v === '';
 
 // ================================================================== read
 export async function getVendorSheetDocument(
@@ -194,13 +153,8 @@ export async function getVendorSheetDocument(
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
   const master = await getSheetDocument(db, masterSheetId);
-  const responses = await db
-    .select()
-    .from(vendorResponses)
-    .where(eq(vendorResponses.vendorSheetId, vs.id));
-  const respByKey = new Map(
-    responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]),
-  );
+  const responses = await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id));
+  const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
 
   // Hidden columns are dropped; remember how master column indexes map to the filtered ones.
   const colMap = new Map<number, number>();
@@ -231,15 +185,13 @@ export async function getVendorSheetDocument(
         }
         continue;
       }
-      const fallback =
-        settings?.defaultValue ?? col.defaultValue ?? m?.v ?? null;
+      const fallback = settings?.defaultValue ?? col.defaultValue ?? m?.v ?? null;
       const out: VendorCell = { r, c: newC, v: resp ? resp.value : fallback };
       if (resp?.formula) out.f = resp.formula;
       if (m?.s) out.s = m.s;
       if (settings) out.p = settings;
       if (resp) out.ver = resp.version;
-      if (!isEmptyValue(out.v) || out.f || out.s || out.p || out.ver)
-        cells.push(out);
+      if (!isEmptyValue(out.v) || out.f || out.s || out.p || out.ver) cells.push(out);
       else
         cells.push({
           r,
@@ -251,7 +203,7 @@ export async function getVendorSheetDocument(
   }
 
   // Merges that touch a hidden column are dropped; the rest are re-indexed.
-  const merges: SheetConfig["merges"] = [];
+  const merges: SheetConfig['merges'] = [];
   for (const m of master.config.merges) {
     let intact = true;
     for (let c = m.c1; c <= m.c2; c++) if (!colMap.has(c)) intact = false;
@@ -263,24 +215,16 @@ export async function getVendorSheetDocument(
         c2: colMap.get(m.c2)!,
       });
   }
-  const freezeColumns = [...colMap.keys()].filter(
-    (i) => i < master.config.freezeColumns,
-  ).length;
+  const freezeColumns = [...colMap.keys()].filter((i) => i < master.config.freezeColumns).length;
 
-  const styleKeys = new Set(
-    cells.map((c) => c.s).filter((s): s is string => !!s),
-  );
-  const styles = Object.fromEntries(
-    Object.entries(master.styles).filter(([k]) => styleKeys.has(k)),
-  );
+  const styleKeys = new Set(cells.map((c) => c.s).filter((s): s is string => !!s));
+  const styles = Object.fromEntries(Object.entries(master.styles).filter(([k]) => styleKeys.has(k)));
 
   return {
     vendorWorkbookId: wb.id,
     masterSheetId,
     name: master.name,
-    canEdit:
-      can(user.role, "vendorResponses:write") &&
-      EDITABLE_STATUSES.has(wb.status),
+    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status),
     columns,
     rows,
     cells,
@@ -303,22 +247,14 @@ export async function saveVendorResponses(
   versions: { rowId: string; columnId: string; version: number }[];
 }> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
-  if (!can(user.role, "vendorResponses:write")) throw forbidden();
+  if (!can(user.role, 'vendorResponses:write')) throw forbidden();
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
 
   return db.transaction(async (tx) => {
     // Lock the vendor workbook so a submission cannot interleave with edits.
-    const [locked] = await tx
-      .select()
-      .from(vendorWorkbooks)
-      .where(eq(vendorWorkbooks.id, wb.id))
-      .for("update")
-      .limit(1);
+    const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
     if (!locked) throw notFound();
-    if (!EDITABLE_STATUSES.has(locked.status))
-      throw conflict(
-        "This workbook has been submitted and can no longer be edited.",
-      );
+    if (!EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has been submitted and can no longer be edited.');
 
     const rowIds = [...new Set(input.edits.map((e) => e.rowId))];
     const colIds = [...new Set(input.edits.map((e) => e.columnId))];
@@ -326,23 +262,11 @@ export async function saveVendorResponses(
       tx
         .select()
         .from(masterRows)
-        .where(
-          and(
-            eq(masterRows.sheetId, masterSheetId),
-            isNull(masterRows.archivedAt),
-            inArray(masterRows.id, rowIds),
-          ),
-        ),
+        .where(and(eq(masterRows.sheetId, masterSheetId), isNull(masterRows.archivedAt), inArray(masterRows.id, rowIds))),
       tx
         .select()
         .from(masterColumns)
-        .where(
-          and(
-            eq(masterColumns.sheetId, masterSheetId),
-            isNull(masterColumns.archivedAt),
-            inArray(masterColumns.id, colIds),
-          ),
-        ),
+        .where(and(eq(masterColumns.sheetId, masterSheetId), isNull(masterColumns.archivedAt), inArray(masterColumns.id, colIds))),
       tx
         .select({
           rowId: masterCells.rowId,
@@ -350,33 +274,16 @@ export async function saveVendorResponses(
           settings: masterCells.settings,
         })
         .from(masterCells)
-        .where(
-          and(
-            eq(masterCells.sheetId, masterSheetId),
-            inArray(masterCells.rowId, rowIds),
-          ),
-        ),
+        .where(and(eq(masterCells.sheetId, masterSheetId), inArray(masterCells.rowId, rowIds))),
       tx
         .select()
         .from(vendorResponses)
-        .where(
-          and(
-            eq(vendorResponses.vendorSheetId, vs.id),
-            inArray(vendorResponses.masterRowId, rowIds),
-          ),
-        ),
+        .where(and(eq(vendorResponses.vendorSheetId, vs.id), inArray(vendorResponses.masterRowId, rowIds))),
     ]);
     const rowById = new Map(rows.map((r) => [r.id, r]));
     const colById = new Map(cols.map((c) => [c.id, c]));
-    const settingsByKey = new Map(
-      masterCellRows.map((c) => [
-        `${c.rowId}|${c.columnId}`,
-        (c.settings ?? {}) as CellSettings,
-      ]),
-    );
-    const existingByKey = new Map(
-      existing.map((e) => [`${e.masterRowId}|${e.masterColumnId}`, e]),
-    );
+    const settingsByKey = new Map(masterCellRows.map((c) => [`${c.rowId}|${c.columnId}`, (c.settings ?? {}) as CellSettings]));
+    const existingByKey = new Map(existing.map((e) => [`${e.masterRowId}|${e.masterColumnId}`, e]));
 
     const writes: (typeof vendorResponses.$inferInsert)[] = [];
     const history: (typeof cellChangeHistory.$inferInsert)[] = [];
@@ -387,15 +294,12 @@ export async function saveVendorResponses(
     for (const [i, edit] of input.edits.entries()) {
       const key = `${edit.rowId}|${edit.columnId}`;
       const at = `edits.${i}`;
-      if (seen.has(key))
-        throw validationFailed([
-          { path: at, message: "The same cell is listed twice" },
-        ]);
+      if (seen.has(key)) throw validationFailed([{ path: at, message: 'The same cell is listed twice' }]);
       seen.add(key);
       const row = rowById.get(edit.rowId);
       const col = colById.get(edit.columnId);
       // Unknown ids and ids of other sheets look identical: nothing is revealed.
-      if (!row || !col) throw notFound("Cell not found");
+      if (!row || !col) throw notFound('Cell not found');
       const settings = settingsByKey.get(key) ?? null;
       const docCol: DocColumn = {
         id: col.id,
@@ -408,40 +312,21 @@ export async function saveVendorResponses(
         choices: (col.options as { choices?: string[] }).choices ?? [],
         defaultValue: null,
         currency: null,
-        validation: ((col.options as { validation?: DocColumn["validation"] })
-          .validation ?? null) as DocColumn["validation"],
+        validation: ((col.options as { validation?: DocColumn['validation'] }).validation ?? null) as DocColumn['validation'],
       };
-      const docRow: Pick<DocRow, "isLocked" | "vendorEditable" | "isRequired"> =
-        row;
+      const docRow: Pick<DocRow, 'isLocked' | 'vendorEditable' | 'isRequired'> = row;
       const access = effectiveCellAccess(docCol, docRow, settings);
-      if (!access.visible) throw notFound("Cell not found");
-      if (!access.editable)
-        throw forbidden("This cell is locked and cannot be edited.");
+      if (!access.visible) throw notFound('Cell not found');
+      if (!access.editable) throw forbidden('This cell is locked and cannot be edited.');
 
       // ---- value rules: column type first, then the cell/column validation rule ------------------
-      let value: CellScalar = edit.value === "" ? null : edit.value;
-      if (
-        (col.dataType === "TEXT" || col.dataType === "LONG_TEXT") &&
-        value !== null &&
-        typeof value !== "string"
-      ) {
-        const asText = checkCellValue(
-          { dataType: col.dataType },
-          String(value),
-        );
-        if (!asText.ok)
-          throw validationFailed([
-            { path: `${at}.value`, message: asText.message },
-          ]);
+      let value: CellScalar = edit.value === '' ? null : edit.value;
+      if ((col.dataType === 'TEXT' || col.dataType === 'LONG_TEXT') && value !== null && typeof value !== 'string') {
+        const asText = checkCellValue({ dataType: col.dataType }, String(value));
+        if (!asText.ok) throw validationFailed([{ path: `${at}.value`, message: asText.message }]);
       } else {
-        const check = checkCellValue(
-          { dataType: col.dataType, choices: docCol.choices },
-          value,
-        );
-        if (!check.ok)
-          throw validationFailed([
-            { path: `${at}.value`, message: check.message },
-          ]);
+        const check = checkCellValue({ dataType: col.dataType, choices: docCol.choices }, value);
+        if (!check.ok) throw validationFailed([{ path: `${at}.value`, message: check.message }]);
         value = check.value;
       }
       const rule = effectiveValidation(docCol, settings);
@@ -452,21 +337,15 @@ export async function saveVendorResponses(
 
       const old = existingByKey.get(key);
       const currentVersion = old?.version ?? 0;
-      if (
-        edit.expectedVersion !== undefined &&
-        edit.expectedVersion !== currentVersion
-      ) {
-        throw conflict(
-          "This cell was changed by someone else. Reload to see the latest value.",
-          { rowId: edit.rowId, columnId: edit.columnId, currentVersion },
-        );
+      if (edit.expectedVersion !== undefined && edit.expectedVersion !== currentVersion) {
+        throw conflict('This cell was changed by someone else. Reload to see the latest value.', {
+          rowId: edit.rowId,
+          columnId: edit.columnId,
+          currentVersion,
+        });
       }
       const formula = edit.formula ?? null;
-      if (
-        old &&
-        (old.value ?? null) === value &&
-        (old.formula ?? null) === formula
-      ) {
+      if (old && (old.value ?? null) === value && (old.formula ?? null) === formula) {
         unchanged++;
         continue;
       }
@@ -487,7 +366,7 @@ export async function saveVendorResponses(
       });
       versions.push({ rowId: row.id, columnId: col.id, version });
       history.push({
-        scope: "VENDOR",
+        scope: 'VENDOR',
         masterWorkbookId: wb.masterWorkbookId,
         vendorWorkbookId: wb.id,
         sheetId: masterSheetId,
@@ -498,7 +377,7 @@ export async function saveVendorResponses(
         oldFormula: old?.formula ?? null,
         newFormula: formula,
         cellVersion: version,
-        source: "UI",
+        source: 'UI',
         changedBy: user.id,
         changedByRole: user.role,
       });
@@ -510,11 +389,7 @@ export async function saveVendorResponses(
         .insert(vendorResponses)
         .values(writes.slice(i, i + 500))
         .onConflictDoUpdate({
-          target: [
-            vendorResponses.vendorSheetId,
-            vendorResponses.masterRowId,
-            vendorResponses.masterColumnId,
-          ],
+          target: [vendorResponses.vendorSheetId, vendorResponses.masterRowId, vendorResponses.masterColumnId],
           set: {
             value: sql`excluded.value`,
             formula: sql`excluded.formula`,
@@ -524,25 +399,22 @@ export async function saveVendorResponses(
           },
         });
     }
-    for (let i = 0; i < history.length; i += 500)
-      await tx.insert(cellChangeHistory).values(history.slice(i, i + 500));
+    for (let i = 0; i < history.length; i += 500) await tx.insert(cellChangeHistory).values(history.slice(i, i + 500));
     if (writes.length) {
       await tx
         .update(vendorWorkbooks)
         .set({
           lastActivityAt: now,
           updatedAt: now,
-          ...(locked.status === "NOT_STARTED"
-            ? { status: "IN_PROGRESS" as const }
-            : {}),
+          ...(locked.status === 'NOT_STARTED' ? { status: 'IN_PROGRESS' as const } : {}),
         })
         .where(eq(vendorWorkbooks.id, wb.id));
       await recordActivity(tx as unknown as Database, {
         actorUserId: user.id,
         actorRole: user.role,
         ...meta,
-        action: "vendor_responses.saved",
-        entityType: "vendor_workbook",
+        action: 'vendor_responses.saved',
+        entityType: 'vendor_workbook',
         entityId: wb.id,
         masterWorkbookId: wb.masterWorkbookId,
         metadata: { masterSheetId, cells: writes.length },
@@ -564,20 +436,11 @@ export interface MissingRequiredCell {
 }
 
 /** Lists required cells that are still empty (a default value counts as filled). */
-export async function findMissingRequired(
-  db: Database,
-  user: SessionUser,
-  vendorWorkbookId: string,
-): Promise<MissingRequiredCell[]> {
+export async function findMissingRequired(db: Database, user: SessionUser, vendorWorkbookId: string): Promise<MissingRequiredCell[]> {
   const sheets = await listSheetsFor(db, vendorWorkbookId);
   const missing: MissingRequiredCell[] = [];
   for (const sheet of sheets) {
-    const doc = await getVendorSheetDocument(
-      db,
-      user,
-      vendorWorkbookId,
-      sheet.id,
-    );
+    const doc = await getVendorSheetDocument(db, user, vendorWorkbookId, sheet.id);
     const byPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
     doc.rows.forEach((row, r) => {
       doc.columns.forEach((col, c) => {
@@ -599,16 +462,10 @@ export async function findMissingRequired(
   return missing;
 }
 
-export async function submitVendorWorkbook(
-  db: Database,
-  user: SessionUser,
-  vendorWorkbookId: string,
-  meta: AuditMeta,
-) {
+export async function submitVendorWorkbook(db: Database, user: SessionUser, vendorWorkbookId: string, meta: AuditMeta) {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
-  if (!can(user.role, "vendorWorkbooks:submit")) throw forbidden();
-  if (!EDITABLE_STATUSES.has(wb.status))
-    throw conflict("This workbook has already been submitted.");
+  if (!can(user.role, 'vendorWorkbooks:submit')) throw forbidden();
+  if (!EDITABLE_STATUSES.has(wb.status)) throw conflict('This workbook has already been submitted.');
   const missing = await findMissingRequired(db, user, vendorWorkbookId);
   if (missing.length) {
     throw conflict(`${missing.length} required cell(s) are still empty.`, {
@@ -617,32 +474,24 @@ export async function submitVendorWorkbook(
     });
   }
   return db.transaction(async (tx) => {
-    const [locked] = await tx
-      .select()
-      .from(vendorWorkbooks)
-      .where(eq(vendorWorkbooks.id, wb.id))
-      .for("update")
-      .limit(1);
-    if (!locked || !EDITABLE_STATUSES.has(locked.status))
-      throw conflict("This workbook has already been submitted.");
+    const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
+    if (!locked || !EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has already been submitted.');
     const [last] = await tx
       .select({ max: sql<number | null>`max(${submissions.roundNumber})` })
       .from(submissions)
       .where(eq(submissions.vendorWorkbookId, wb.id));
     const roundNumber = (last?.max ?? 0) + 1;
-    await tx
-      .insert(submissions)
-      .values({
-        vendorWorkbookId: wb.id,
-        roundNumber,
-        status: "SUBMITTED",
-        syncedVersion: locked.syncedVersion,
-        submittedBy: user.id,
-      });
+    await tx.insert(submissions).values({
+      vendorWorkbookId: wb.id,
+      roundNumber,
+      status: 'SUBMITTED',
+      syncedVersion: locked.syncedVersion,
+      submittedBy: user.id,
+    });
     await tx
       .update(vendorWorkbooks)
       .set({
-        status: "SUBMITTED",
+        status: 'SUBMITTED',
         updatedAt: new Date(),
         lastActivityAt: new Date(),
       })
@@ -651,12 +500,12 @@ export async function submitVendorWorkbook(
       actorUserId: user.id,
       actorRole: user.role,
       ...meta,
-      action: "vendor_workbook.submitted",
-      entityType: "vendor_workbook",
+      action: 'vendor_workbook.submitted',
+      entityType: 'vendor_workbook',
       entityId: wb.id,
       masterWorkbookId: wb.masterWorkbookId,
       metadata: { roundNumber },
     });
-    return { status: "SUBMITTED" as const, roundNumber };
+    return { status: 'SUBMITTED' as const, roundNumber };
   });
 }

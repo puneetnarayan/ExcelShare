@@ -9,6 +9,7 @@ import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
 import { ToastRegion, useToasts } from './editor/toasts';
+import { ImportDialog } from './editor/ImportDialog';
 import { WorkbookForm } from './editor/WorkbookForm';
 import { ErrorNote, SelectField, formatDate } from './ui';
 import { Field } from '@/components/ui/Field';
@@ -22,6 +23,7 @@ export function LiveMasterWorkbooksPage() {
   const [status, setStatus] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [toArchive, setToArchive] = useState<AdminMasterWorkbook | null>(null);
   const [busy, setBusy] = useState(false);
   const { toasts, push, dismiss } = useToasts();
@@ -54,7 +56,14 @@ export function LiveMasterWorkbooksPage() {
       <PageHeader
         title="Master workbooks"
         description="Master workbooks are the Excel-style templates that vendor workbooks will be created from."
-        actions={<Button onClick={() => setCreating(true)}>New workbook</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => setImporting(true)}>
+              Upload .xlsx
+            </Button>
+            <Button onClick={() => setCreating(true)}>New workbook</Button>
+          </div>
+        }
       />
       <form onSubmit={search} className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" role="search">
         <Field label="Search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Name, code or description" />
@@ -141,6 +150,14 @@ export function LiveMasterWorkbooksPage() {
             const res = await adminApi.createWorkbook({ name: v.name, categoryId: v.categoryId, ...(v.description ? { description: v.description } : {}) });
             navigate(`/admin/workbooks/${res.workbook.id}`);
           }}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          categories={categories.data?.categories ?? []}
+          defaultCategoryId={categoryId}
+          onCancel={() => setImporting(false)}
+          onDone={(id) => navigate(`/admin/workbooks/${id}`)}
         />
       )}
       {toArchive && (

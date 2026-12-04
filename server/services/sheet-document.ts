@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { SessionUser } from "../../shared/schemas/auth.js";
-import type { CellScalar } from "../../shared/cell-values.js";
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { SessionUser } from '../../shared/schemas/auth.js';
+import type { CellScalar } from '../../shared/cell-values.js';
 import {
   cellSettingsSchema,
   sheetConfigSchema,
@@ -12,25 +12,12 @@ import {
   type SaveSheetDocumentInput,
   type SheetConfig,
   type SheetDocument,
-} from "../../shared/sheet-document.js";
-import type { Database } from "../db/client.js";
-import {
-  cellChangeHistory,
-  masterCells,
-  masterColumns,
-  masterRows,
-  masterSheets,
-} from "../db/schema/index.js";
-import { conflict, notFound, validationFailed } from "../http/errors.js";
-import type { AuditMeta } from "./admin.js";
-import {
-  asDb,
-  audit,
-  applyOrder,
-  lockSheet,
-  touchWorkbook,
-  workingVersion,
-} from "./master-workbooks.js";
+} from '../../shared/sheet-document.js';
+import type { Database } from '../db/client.js';
+import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
+import { conflict, notFound, validationFailed } from '../http/errors.js';
+import type { AuditMeta } from './admin.js';
+import { asDb, audit, applyOrder, lockSheet, touchWorkbook, workingVersion } from './master-workbooks.js';
 
 /*
  * Whole-sheet load/save for the spreadsheet editor (Phase 4B).
@@ -47,14 +34,11 @@ import {
 const CHUNK = 500;
 const chunks = <T>(items: T[], size = CHUNK): T[][] => {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size)
-    out.push(items.slice(i, i + size));
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 };
-const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
-const isEmptyObject = (o: unknown) =>
-  !o || (typeof o === "object" && Object.keys(o as object).length === 0);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isEmptyObject = (o: unknown) => !o || (typeof o === 'object' && Object.keys(o as object).length === 0);
 
 interface StoredOptions {
   choices?: string[];
@@ -62,8 +46,7 @@ interface StoredOptions {
   currency?: string;
   validation?: unknown;
 }
-const readOptions = (raw: unknown): StoredOptions =>
-  raw && typeof raw === "object" ? (raw as StoredOptions) : {};
+const readOptions = (raw: unknown): StoredOptions => (raw && typeof raw === 'object' ? (raw as StoredOptions) : {});
 
 function parseSettings(raw: unknown): CellSettings | null {
   if (isEmptyObject(raw)) return null;
@@ -73,39 +56,23 @@ function parseSettings(raw: unknown): CellSettings | null {
 
 export function parseSheetConfig(raw: unknown): SheetConfig {
   const parsed = sheetConfigSchema.safeParse(raw ?? {});
-  return parsed.success
-    ? parsed.data
-    : { merges: [], freezeRows: 0, freezeColumns: 0 };
+  return parsed.success ? parsed.data : { merges: [], freezeRows: 0, freezeColumns: 0 };
 }
 
 // ================================================================== load
-export async function getSheetDocument(
-  db: Database,
-  sheetId: string,
-): Promise<SheetDocument> {
-  const [sheet] = await db
-    .select()
-    .from(masterSheets)
-    .where(eq(masterSheets.id, sheetId))
-    .limit(1);
-  if (!sheet) throw notFound("Sheet not found");
+export async function getSheetDocument(db: Database, sheetId: string): Promise<SheetDocument> {
+  const [sheet] = await db.select().from(masterSheets).where(eq(masterSheets.id, sheetId)).limit(1);
+  if (!sheet) throw notFound('Sheet not found');
   const [cols, rows, cells] = await Promise.all([
     db
       .select()
       .from(masterColumns)
-      .where(
-        and(
-          eq(masterColumns.sheetId, sheetId),
-          isNull(masterColumns.archivedAt),
-        ),
-      )
+      .where(and(eq(masterColumns.sheetId, sheetId), isNull(masterColumns.archivedAt)))
       .orderBy(asc(masterColumns.position), asc(masterColumns.createdAt)),
     db
       .select()
       .from(masterRows)
-      .where(
-        and(eq(masterRows.sheetId, sheetId), isNull(masterRows.archivedAt)),
-      )
+      .where(and(eq(masterRows.sheetId, sheetId), isNull(masterRows.archivedAt)))
       .orderBy(asc(masterRows.position), asc(masterRows.createdAt)),
     db.select().from(masterCells).where(eq(masterCells.sheetId, sheetId)),
   ]);
@@ -124,11 +91,9 @@ export async function getSheetDocument(
       isRequired: c.isRequired,
       visibleToVendors: c.visibleToVendors,
       width: c.width,
-      choices: Array.isArray(o.choices)
-        ? o.choices.filter((x): x is string => typeof x === "string")
-        : [],
+      choices: Array.isArray(o.choices) ? o.choices.filter((x): x is string => typeof x === 'string') : [],
       defaultValue: o.defaultValue ?? null,
-      currency: typeof o.currency === "string" ? o.currency : null,
+      currency: typeof o.currency === 'string' ? o.currency : null,
       validation: rule.success ? rule.data : null,
     };
   });
@@ -159,8 +124,7 @@ export async function getSheetDocument(
         styles[styleKey] = cell.style;
       }
     }
-    if (cell.value === null && !cell.formula && !styleKey && !settings)
-      continue;
+    if (cell.value === null && !cell.formula && !styleKey && !settings) continue;
     const out: DocCell = { r, c, v: cell.value };
     if (cell.formula) out.f = cell.formula;
     if (styleKey) out.s = styleKey;
@@ -190,44 +154,28 @@ export interface SaveResult {
 }
 
 function assertDocumentConsistent(input: SaveSheetDocumentInput) {
-  const bad = (path: string, message: string) =>
-    validationFailed([{ path, message }]);
-  if (new Set(input.columns.map((c) => c.id)).size !== input.columns.length)
-    throw bad("columns", "Duplicate column ids");
-  if (new Set(input.rows.map((r) => r.id)).size !== input.rows.length)
-    throw bad("rows", "Duplicate row ids");
+  const bad = (path: string, message: string) => validationFailed([{ path, message }]);
+  if (new Set(input.columns.map((c) => c.id)).size !== input.columns.length) throw bad('columns', 'Duplicate column ids');
+  if (new Set(input.rows.map((r) => r.id)).size !== input.rows.length) throw bad('rows', 'Duplicate row ids');
   const seen = new Set<number>();
   for (const [i, cell] of input.cells.entries()) {
-    if (cell.r >= input.rows.length)
-      throw bad(`cells.${i}.r`, "Row index is outside the sheet");
-    if (cell.c >= input.columns.length)
-      throw bad(`cells.${i}.c`, "Column index is outside the sheet");
+    if (cell.r >= input.rows.length) throw bad(`cells.${i}.r`, 'Row index is outside the sheet');
+    if (cell.c >= input.columns.length) throw bad(`cells.${i}.c`, 'Column index is outside the sheet');
     const key = cell.r * 1000 + cell.c;
-    if (seen.has(key)) throw bad(`cells.${i}`, "The same cell is listed twice");
+    if (seen.has(key)) throw bad(`cells.${i}`, 'The same cell is listed twice');
     seen.add(key);
-    if (cell.s && !input.styles[cell.s])
-      throw bad(`cells.${i}.s`, "Unknown style");
-    if (cell.f && !cell.f.startsWith("="))
-      throw bad(`cells.${i}.f`, 'A formula must start with "="');
+    if (cell.s && !input.styles[cell.s]) throw bad(`cells.${i}.s`, 'Unknown style');
+    if (cell.f && !cell.f.startsWith('=')) throw bad(`cells.${i}.f`, 'A formula must start with "="');
   }
   for (const [i, col] of input.columns.entries()) {
-    if (
-      col.dataType === "SELECT" &&
-      col.choices.length === 0 &&
-      !(col.validation?.type === "list")
-    ) {
-      throw bad(
-        `columns.${i}.choices`,
-        "A dropdown column needs at least one option",
-      );
+    if (col.dataType === 'SELECT' && col.choices.length === 0 && !(col.validation?.type === 'list')) {
+      throw bad(`columns.${i}.choices`, 'A dropdown column needs at least one option');
     }
   }
   const { merges } = input.config;
   for (const [i, m] of merges.entries()) {
-    if (m.r2 < m.r1 || m.c2 < m.c1)
-      throw bad(`config.merges.${i}`, "Merged range is inverted");
-    if (m.r2 >= input.rows.length || m.c2 >= input.columns.length)
-      throw bad(`config.merges.${i}`, "Merged range is outside the sheet");
+    if (m.r2 < m.r1 || m.c2 < m.c1) throw bad(`config.merges.${i}`, 'Merged range is inverted');
+    if (m.r2 >= input.rows.length || m.c2 >= input.columns.length) throw bad(`config.merges.${i}`, 'Merged range is outside the sheet');
   }
 }
 
@@ -237,20 +185,17 @@ export async function saveSheetDocument(
   input: SaveSheetDocumentInput,
   actor: SessionUser,
   meta: AuditMeta,
-  opts: { source?: "UI" | "IMPORT" } = {},
+  opts: { source?: 'UI' | 'IMPORT' } = {},
 ): Promise<SaveResult> {
   assertDocumentConsistent(input);
-  const source = opts.source ?? "UI";
+  const source = opts.source ?? 'UI';
 
   return db.transaction(async (tx) => {
     const { wb, sheet } = await lockSheet(asDb(tx), sheetId);
     if (sheet.revision !== input.baseRevision) {
-      throw conflict(
-        "This worksheet was changed by someone else. Reload to see the latest version before saving.",
-        {
-          currentRevision: sheet.revision,
-        },
-      );
+      throw conflict('This worksheet was changed by someone else. Reload to see the latest version before saving.', {
+        currentRevision: sheet.revision,
+      });
     }
     const version = workingVersion(wb);
     const now = new Date();
@@ -264,23 +209,15 @@ export async function saveSheetDocument(
     ]);
     const colById = new Map(existingCols.map((c) => [c.id, c]));
     const rowById = new Map(existingRows.map((r) => [r.id, r]));
-    const foreign = async (
-      table: typeof masterColumns | typeof masterRows,
-      ids: string[],
-      known: Map<string, unknown>,
-    ) => {
+    const foreign = async (table: typeof masterColumns | typeof masterRows, ids: string[], known: Map<string, unknown>) => {
       const unknown = ids.filter((id) => !known.has(id));
       for (const part of chunks(unknown, 1000)) {
-        const hit = await tx
-          .select({ id: table.id })
-          .from(table)
-          .where(inArray(table.id, part))
-          .limit(1);
+        const hit = await tx.select({ id: table.id }).from(table).where(inArray(table.id, part)).limit(1);
         if (hit.length)
           throw validationFailed([
             {
-              path: "ids",
-              message: "An id is already used by another worksheet",
+              path: 'ids',
+              message: 'An id is already used by another worksheet',
             },
           ]);
       }
@@ -288,15 +225,9 @@ export async function saveSheetDocument(
     await foreign(masterColumns, colIds, colById);
     await foreign(masterRows, rowIds, rowById);
     for (const id of colIds)
-      if (colById.get(id)?.archivedAt)
-        throw conflict(
-          "A removed column cannot be brought back by saving. Reload the worksheet.",
-        );
+      if (colById.get(id)?.archivedAt) throw conflict('A removed column cannot be brought back by saving. Reload the worksheet.');
     for (const id of rowIds)
-      if (rowById.get(id)?.archivedAt)
-        throw conflict(
-          "A removed row cannot be brought back by saving. Reload the worksheet.",
-        );
+      if (rowById.get(id)?.archivedAt) throw conflict('A removed row cannot be brought back by saving. Reload the worksheet.');
 
     // ---- columns ------------------------------------------------------------------------------
     const stats = {
@@ -331,8 +262,7 @@ export async function saveSheetDocument(
             },
           ],
     );
-    for (const part of chunks(newCols, 200))
-      await tx.insert(masterColumns).values(part);
+    for (const part of chunks(newCols, 200)) await tx.insert(masterColumns).values(part);
     stats.columns.inserted = newCols.length;
     for (const [i, c] of input.columns.entries()) {
       const old = colById.get(c.id);
@@ -355,9 +285,7 @@ export async function saveSheetDocument(
         .where(eq(masterColumns.id, c.id));
       stats.columns.updated++;
     }
-    const goneCols = existingCols
-      .filter((c) => !c.archivedAt && !colIds.includes(c.id))
-      .map((c) => c.id);
+    const goneCols = existingCols.filter((c) => !c.archivedAt && !colIds.includes(c.id)).map((c) => c.id);
     for (const part of chunks(goneCols, 1000)) {
       await tx
         .update(masterColumns)
@@ -365,11 +293,8 @@ export async function saveSheetDocument(
         .where(inArray(masterColumns.id, part));
     }
     stats.columns.archived = goneCols.length;
-    const colOrderChanged = input.columns.some(
-      (c, i) => colById.get(c.id)?.position !== i,
-    );
-    if (colIds.length && (colOrderChanged || newCols.length))
-      await applyOrder(asDb(tx), "master_columns", colIds);
+    const colOrderChanged = input.columns.some((c, i) => colById.get(c.id)?.position !== i);
+    if (colIds.length && (colOrderChanged || newCols.length)) await applyOrder(asDb(tx), 'master_columns', colIds);
 
     // ---- rows ---------------------------------------------------------------------------------
     const rowValues = (r: DocRow, position: number) => ({
@@ -392,8 +317,7 @@ export async function saveSheetDocument(
             },
           ],
     );
-    for (const part of chunks(newRows, 500))
-      await tx.insert(masterRows).values(part);
+    for (const part of chunks(newRows, 500)) await tx.insert(masterRows).values(part);
     stats.rows.inserted = newRows.length;
     for (const [i, r] of input.rows.entries()) {
       const old = rowById.get(r.id);
@@ -415,44 +339,27 @@ export async function saveSheetDocument(
         .where(eq(masterRows.id, r.id));
       stats.rows.updated++;
     }
-    const goneRows = existingRows
-      .filter((r) => !r.archivedAt && !rowIds.includes(r.id))
-      .map((r) => r.id);
+    const goneRows = existingRows.filter((r) => !r.archivedAt && !rowIds.includes(r.id)).map((r) => r.id);
     for (const part of chunks(goneRows, 1000)) {
-      await tx
-        .update(masterRows)
-        .set({ archivedAt: now, archivedVersion: version, updatedAt: now })
-        .where(inArray(masterRows.id, part));
+      await tx.update(masterRows).set({ archivedAt: now, archivedVersion: version, updatedAt: now }).where(inArray(masterRows.id, part));
     }
     stats.rows.archived = goneRows.length;
-    const rowOrderChanged = input.rows.some(
-      (r, i) => rowById.get(r.id)?.position !== i,
-    );
-    if (rowIds.length && (rowOrderChanged || newRows.length))
-      await applyOrder(asDb(tx), "master_rows", rowIds);
+    const rowOrderChanged = input.rows.some((r, i) => rowById.get(r.id)?.position !== i);
+    if (rowIds.length && (rowOrderChanged || newRows.length)) await applyOrder(asDb(tx), 'master_rows', rowIds);
 
     // ---- cells (only the changed ones are posted) -----------------------------------------------
-    const touchedRowIds = [
-      ...new Set(input.cells.map((c) => rowIds[c.r]!)),
-    ].filter((id) => rowById.has(id));
+    const touchedRowIds = [...new Set(input.cells.map((c) => rowIds[c.r]!))].filter((id) => rowById.has(id));
     const existingCells: (typeof masterCells.$inferSelect)[] = [];
     for (const part of chunks(touchedRowIds, 500)) {
       existingCells.push(
         ...(await tx
           .select()
           .from(masterCells)
-          .where(
-            and(
-              eq(masterCells.sheetId, sheetId),
-              inArray(masterCells.rowId, part),
-            ),
-          )),
+          .where(and(eq(masterCells.sheetId, sheetId), inArray(masterCells.rowId, part)))),
       );
     }
     const cellKey = (rowId: string, colId: string) => `${rowId}|${colId}`;
-    const existingByKey = new Map(
-      existingCells.map((c) => [cellKey(c.rowId, c.columnId), c]),
-    );
+    const existingByKey = new Map(existingCells.map((c) => [cellKey(c.rowId, c.columnId), c]));
 
     const upserts: (typeof masterCells.$inferInsert)[] = [];
     const history: (typeof cellChangeHistory.$inferInsert)[] = [];
@@ -464,22 +371,12 @@ export async function saveSheetDocument(
       const style = cell.s ? (input.styles[cell.s] ?? {}) : {};
       const settings = cell.p && !isEmptyObject(cell.p) ? cell.p : {};
       const old = existingByKey.get(cellKey(rowId, columnId));
-      const isEmpty =
-        value === null &&
-        !formula &&
-        isEmptyObject(style) &&
-        isEmptyObject(settings);
+      const isEmpty = value === null && !formula && isEmptyObject(style) && isEmptyObject(settings);
       if (!old && isEmpty) {
         stats.cells.unchanged++;
         continue;
       }
-      if (
-        old &&
-        old.value === value &&
-        (old.formula ?? null) === formula &&
-        same(old.style, style) &&
-        same(old.settings, settings)
-      ) {
+      if (old && old.value === value && (old.formula ?? null) === formula && same(old.style, style) && same(old.settings, settings)) {
         stats.cells.unchanged++;
         continue;
       }
@@ -495,12 +392,9 @@ export async function saveSheetDocument(
         version: nextVersion,
         updatedBy: actor.id,
       });
-      if (
-        (old?.value ?? null) !== value ||
-        (old?.formula ?? null) !== formula
-      ) {
+      if ((old?.value ?? null) !== value || (old?.formula ?? null) !== formula) {
         history.push({
-          scope: "MASTER",
+          scope: 'MASTER',
           masterWorkbookId: wb.id,
           sheetId,
           rowId,
@@ -533,21 +427,16 @@ export async function saveSheetDocument(
           },
         });
     }
-    for (const part of chunks(history))
-      await tx.insert(cellChangeHistory).values(part);
+    for (const part of chunks(history)) await tx.insert(cellChangeHistory).values(part);
     stats.cells.written = upserts.length;
 
     // ---- sheet ------------------------------------------------------------------------------
     const revision = sheet.revision + 1;
-    await tx
-      .update(masterSheets)
-      .set({ config: input.config, revision, updatedAt: now })
-      .where(eq(masterSheets.id, sheetId));
+    await tx.update(masterSheets).set({ config: input.config, revision, updatedAt: now }).where(eq(masterSheets.id, sheetId));
     await touchWorkbook(asDb(tx), wb.id);
     await audit(asDb(tx), actor, meta, {
-      action:
-        source === "IMPORT" ? "master_sheet.imported" : "master_sheet.saved",
-      entityType: "master_sheet",
+      action: source === 'IMPORT' ? 'master_sheet.imported' : 'master_sheet.saved',
+      entityType: 'master_sheet',
       entityId: sheetId,
       masterWorkbookId: wb.id,
       metadata: { revision, ...stats },

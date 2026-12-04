@@ -11,23 +11,16 @@ const sanitize = (code: string) =>
   code
     .trim()
     .toUpperCase()
-    .replace(/[^A-Z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+    .replace(/[^A-Z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '');
 
-export function buildVendorWorkbookCode(
-  packageCode: string,
-  vendorCode: string,
-): string {
+export function buildVendorWorkbookCode(packageCode: string, vendorCode: string): string {
   const pkg = sanitize(packageCode);
   const vendor = sanitize(vendorCode);
-  if (!pkg || !vendor)
-    throw new Error("Package code and vendor code are both required");
+  if (!pkg || !vendor) throw new Error('Package code and vendor code are both required');
   return `${pkg}_${vendor}`;
 }
 
-export function buildVendorWorkbookName(
-  packageCode: string,
-  vendorCode: string,
-): string {
+export function buildVendorWorkbookName(packageCode: string, vendorCode: string): string {
   return `${buildVendorWorkbookCode(packageCode, vendorCode)}.xlsx`;
 }

@@ -1,6 +1,6 @@
-import { z } from "zod";
-import { COLUMN_DATA_TYPES, COLUMN_OWNERS } from "./constants.js";
-import { isValidIsoDate, type CellScalar } from "./cell-values.js";
+import { z } from 'zod';
+import { COLUMN_DATA_TYPES, COLUMN_OWNERS } from './constants.js';
+import { isValidIsoDate, type CellScalar } from './cell-values.js';
 
 /*
  * The "sheet document" is the wire format between the spreadsheet editor and the server.
@@ -20,36 +20,28 @@ export const MAX_FORMULA_LENGTH = 8_192;
 export const MAX_MERGES = 5_000;
 export const MAX_LIST_OPTIONS = 100;
 
-const scalar = z.union([
-  z.string().max(20_000),
-  z.number().refine(Number.isFinite, "Must be a finite number"),
-  z.boolean(),
-  z.null(),
-]);
-const isoDate = z.string().refine(isValidIsoDate, "Use YYYY-MM-DD");
+const scalar = z.union([z.string().max(20_000), z.number().refine(Number.isFinite, 'Must be a finite number'), z.boolean(), z.null()]);
+const isoDate = z.string().refine(isValidIsoDate, 'Use YYYY-MM-DD');
 
 // ---- validation rules (data validation) ------------------------------------------------------
-export const validationRuleSchema = z.discriminatedUnion("type", [
+export const validationRuleSchema = z.discriminatedUnion('type', [
   z.object({
-    type: z.literal("list"),
-    options: z
-      .array(z.string().trim().min(1).max(200))
-      .min(1)
-      .max(MAX_LIST_OPTIONS),
+    type: z.literal('list'),
+    options: z.array(z.string().trim().min(1).max(200)).min(1).max(MAX_LIST_OPTIONS),
   }),
   z.object({
-    type: z.literal("number"),
+    type: z.literal('number'),
     min: z.number().optional(),
     max: z.number().optional(),
     integer: z.boolean().optional(),
   }),
   z.object({
-    type: z.literal("text"),
+    type: z.literal('text'),
     minLength: z.number().int().min(0).max(20_000).optional(),
     maxLength: z.number().int().min(1).max(20_000).optional(),
   }),
   z.object({
-    type: z.literal("date"),
+    type: z.literal('date'),
     min: isoDate.optional(),
     max: isoDate.optional(),
   }),
@@ -57,41 +49,28 @@ export const validationRuleSchema = z.discriminatedUnion("type", [
 export type ValidationRule = z.infer<typeof validationRuleSchema>;
 
 /** Returns an error message, or null when the (non-empty) value satisfies the rule. Empty values pass. */
-export function checkValidationRule(
-  rule: ValidationRule,
-  value: CellScalar,
-): string | null {
-  if (value === null || value === undefined || value === "") return null;
+export function checkValidationRule(rule: ValidationRule, value: CellScalar): string | null {
+  if (value === null || value === undefined || value === '') return null;
   switch (rule.type) {
-    case "list":
-      return typeof value === "string" && rule.options.includes(value)
-        ? null
-        : "Pick one of the listed options";
-    case "number": {
-      if (typeof value !== "number") return "A number is expected";
-      if (rule.integer && !Number.isInteger(value))
-        return "A whole number is expected";
-      if (rule.min !== undefined && value < rule.min)
-        return `Must be at least ${rule.min}`;
-      if (rule.max !== undefined && value > rule.max)
-        return `Must be at most ${rule.max}`;
+    case 'list':
+      return typeof value === 'string' && rule.options.includes(value) ? null : 'Pick one of the listed options';
+    case 'number': {
+      if (typeof value !== 'number') return 'A number is expected';
+      if (rule.integer && !Number.isInteger(value)) return 'A whole number is expected';
+      if (rule.min !== undefined && value < rule.min) return `Must be at least ${rule.min}`;
+      if (rule.max !== undefined && value > rule.max) return `Must be at most ${rule.max}`;
       return null;
     }
-    case "text": {
-      const s = typeof value === "string" ? value : String(value);
-      if (rule.minLength !== undefined && s.length < rule.minLength)
-        return `At least ${rule.minLength} characters`;
-      if (rule.maxLength !== undefined && s.length > rule.maxLength)
-        return `At most ${rule.maxLength} characters`;
+    case 'text': {
+      const s = typeof value === 'string' ? value : String(value);
+      if (rule.minLength !== undefined && s.length < rule.minLength) return `At least ${rule.minLength} characters`;
+      if (rule.maxLength !== undefined && s.length > rule.maxLength) return `At most ${rule.maxLength} characters`;
       return null;
     }
-    case "date": {
-      if (typeof value !== "string" || !isValidIsoDate(value))
-        return "A valid date (YYYY-MM-DD) is expected";
-      if (rule.min !== undefined && value < rule.min)
-        return `Not before ${rule.min}`;
-      if (rule.max !== undefined && value > rule.max)
-        return `Not after ${rule.max}`;
+    case 'date': {
+      if (typeof value !== 'string' || !isValidIsoDate(value)) return 'A valid date (YYYY-MM-DD) is expected';
+      if (rule.min !== undefined && value < rule.min) return `Not before ${rule.min}`;
+      if (rule.max !== undefined && value > rule.max) return `Not after ${rule.max}`;
       return null;
     }
   }
@@ -168,12 +147,7 @@ export const sheetConfigSchema = z.object({
 });
 export type SheetConfig = z.infer<typeof sheetConfigSchema>;
 
-const styleObject = z
-  .record(z.string(), z.unknown())
-  .refine(
-    (o) => JSON.stringify(o).length <= MAX_STYLE_BYTES,
-    "Style is too large",
-  );
+const styleObject = z.record(z.string(), z.unknown()).refine((o) => JSON.stringify(o).length <= MAX_STYLE_BYTES, 'Style is too large');
 
 export const saveSheetDocumentSchema = z.object({
   /** The sheet revision this edit is based on. A mismatch is rejected (409) so nobody silently overwrites newer work. */
@@ -184,10 +158,7 @@ export const saveSheetDocumentSchema = z.object({
   cells: z.array(docCellSchema).max(MAX_SHEET_CELLS),
   styles: z
     .record(z.string().max(40), styleObject)
-    .refine(
-      (s) => Object.keys(s).length <= MAX_STYLES_PER_SHEET,
-      "Too many distinct styles",
-    ),
+    .refine((s) => Object.keys(s).length <= MAX_STYLES_PER_SHEET, 'Too many distinct styles'),
   config: sheetConfigSchema,
 });
 export type SaveSheetDocumentInput = z.infer<typeof saveSheetDocumentSchema>;
@@ -219,29 +190,25 @@ export interface CellAccess {
  *   otherwise                    -> cell override, else row override, else "column belongs to vendors"
  */
 export function effectiveCellAccess(
-  column: Pick<DocColumn, "owner" | "visibleToVendors" | "isRequired">,
-  row: Pick<DocRow, "isLocked" | "vendorEditable" | "isRequired">,
+  column: Pick<DocColumn, 'owner' | 'visibleToVendors' | 'isRequired'>,
+  row: Pick<DocRow, 'isLocked' | 'vendorEditable' | 'isRequired'>,
   cell?: CellSettings | null,
 ): CellAccess {
   const visible = column.visibleToVendors && cell?.visible !== false;
   if (!visible) return { visible: false, editable: false, required: false };
-  const editable =
-    !row.isLocked &&
-    (cell?.vendorEditable ?? row.vendorEditable ?? column.owner === "VENDOR");
-  const required =
-    editable && (cell?.required ?? (row.isRequired || column.isRequired));
+  const editable = !row.isLocked && (cell?.vendorEditable ?? row.vendorEditable ?? column.owner === 'VENDOR');
+  const required = editable && (cell?.required ?? (row.isRequired || column.isRequired));
   return { visible: true, editable, required };
 }
 
 /** Validation that applies to a cell: the cell rule wins over the column rule. */
 export function effectiveValidation(
-  column: Pick<DocColumn, "validation" | "choices" | "dataType">,
+  column: Pick<DocColumn, 'validation' | 'choices' | 'dataType'>,
   cell?: CellSettings | null,
 ): ValidationRule | null {
   if (cell?.validation) return cell.validation;
   if (column.validation) return column.validation;
-  if (column.dataType === "SELECT" && column.choices.length)
-    return { type: "list", options: column.choices };
+  if (column.dataType === 'SELECT' && column.choices.length) return { type: 'list', options: column.choices };
   return null;
 }
 
@@ -253,21 +220,14 @@ export const vendorEditSchema = z.object({
   columnId: z.uuid(),
   value: scalar,
   /** Formula text typed by the vendor, if any. Never required. */
-  formula: z
-    .string()
-    .max(MAX_FORMULA_LENGTH)
-    .startsWith("=")
-    .nullable()
-    .optional(),
+  formula: z.string().max(MAX_FORMULA_LENGTH).startsWith('=').nullable().optional(),
   /** The response version the editor last saw (0 or omitted = the cell had no response yet). */
   expectedVersion: z.number().int().min(0).optional(),
 });
 export const saveVendorResponsesSchema = z.object({
   edits: z.array(vendorEditSchema).min(1).max(MAX_VENDOR_EDITS_PER_REQUEST),
 });
-export type SaveVendorResponsesInput = z.infer<
-  typeof saveVendorResponsesSchema
->;
+export type SaveVendorResponsesInput = z.infer<typeof saveVendorResponsesSchema>;
 
 export interface VendorCell extends DocCell {
   /** Version of the vendor's own response in this cell (absent when they have not answered). */

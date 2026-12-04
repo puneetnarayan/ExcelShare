@@ -1,42 +1,37 @@
-import { sql } from "drizzle-orm";
-import type { Database } from "../db/client.js";
-import { defineRoute, endpoint } from "../http/route.js";
+import { sql } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+import { defineRoute, endpoint } from '../http/route.js';
 
 /** Liveness only. Deliberately does NOT claim anything about the database. */
 export const healthRoute = defineRoute({
   GET: endpoint({
-    policy: "public",
+    policy: 'public',
     handler: async () => ({
-      status: "ok",
-      service: "bhq-vendor-management",
-      database: "not_checked",
+      status: 'ok',
+      service: 'bhq-vendor-management',
+      database: 'not_checked',
     }),
   }),
 });
 
 /** The storage figure changes slowly; asking Postgres at most every 30 s keeps status polling cheap. */
 const SIZE_CACHE_MS = 30_000;
-let sizeCache: { at: number; databaseName: string; sizeBytes: number } | null =
-  null;
+let sizeCache: { at: number; databaseName: string; sizeBytes: number } | null = null;
 /** Test hook. */
 export function resetStatusCache(): void {
   sizeCache = null;
 }
 
-async function readDatabaseFacts(
-  db: Database,
-): Promise<{ databaseName: string; sizeBytes: number }> {
+async function readDatabaseFacts(db: Database): Promise<{ databaseName: string; sizeBytes: number }> {
   if (sizeCache && Date.now() - sizeCache.at < SIZE_CACHE_MS) return sizeCache;
-  const result = await db.execute(
+  type Row = { name?: string; size?: string | number };
+  // Drivers differ: Neon/pg return { rows }, others return the rows array itself.
+  const result = (await db.execute(
     sql`select current_database() as name, pg_database_size(current_database())::bigint as size`,
-  );
-  const row = (result.rows?.[0] ??
-    (result as unknown as Record<string, unknown>[])[0]) as
-    | { name?: string; size?: string | number }
-    | undefined;
+  )) as unknown as { rows?: Row[] } & Row[];
+  const row = result.rows?.[0] ?? result[0];
   const sizeBytes = Number(row?.size);
-  if (!row?.name || !Number.isFinite(sizeBytes))
-    throw new Error("Unexpected storage query result");
+  if (!row?.name || !Number.isFinite(sizeBytes)) throw new Error('Unexpected storage query result');
   sizeCache = { at: Date.now(), databaseName: row.name, sizeBytes };
   return sizeCache;
 }
@@ -52,25 +47,22 @@ async function readDatabaseFacts(
  */
 export const healthDbRoute = defineRoute({
   GET: endpoint({
-    policy: "public",
+    policy: 'public',
     handler: async ({ db, auth }) => {
       const checkedAt = new Date().toISOString();
       try {
         await db.execute(sql`select 1`);
       } catch {
-        return Response.json(
-          { status: "degraded", database: "unavailable", checkedAt },
-          { status: 503 },
-        );
+        return Response.json({ status: 'degraded', database: 'unavailable', checkedAt }, { status: 503 });
       }
       const body: Record<string, unknown> = {
-        status: "ok",
-        database: "connected",
+        status: 'ok',
+        database: 'connected',
       };
       if (!auth) return body;
       body.checkedAt = checkedAt;
-      body.databaseType = "PostgreSQL";
-      if (auth.user.role === "ADMIN") {
+      body.databaseType = 'PostgreSQL';
+      if (auth.user.role === 'ADMIN') {
         try {
           const facts = await readDatabaseFacts(db);
           body.databaseName = facts.databaseName;
