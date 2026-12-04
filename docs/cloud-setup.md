@@ -78,11 +78,31 @@ secret equal what you typed. It then prints the endpoint, database, whether the 
 pending migrations and the existing tables in `public` (names only, no row data), and ends with
 `RESULT: PLAN ONLY | REFUSED | FAILED`, repeated in the run summary. The password is masked and never printed.
 
-### 2b. Apply workflow (not on this branch)
+### 2b. Apply workflow (separate; writes to the database)
 
-The apply-capable workflow (`db-migrate.yml`, mode plan/apply with a confirmation phrase) lives on the PR #4 / #5 branches only.
-This branch deliberately does not contain it, so that making this branch the repository default branch exposes **only** the
-read-only workflow in the Actions tab. Apply stays unavailable until you explicitly approve a plan and we decide how to expose it.
+**Actions -> "Database migration APPLY (writes to the database)" -> Run workflow.** File: `.github/workflows/db-migration-apply.yml`.
+Manual only (`workflow_dispatch`); no push, pull_request, deployment, workflow_run or schedule trigger. Inputs (all required):
+
+| Input | Meaning |
+|---|---|
+| `expected_endpoint` | the endpoint id you approved (e.g. `ep-wandering-mouse-biobnom3`) |
+| `expected_database` | the database name you approved (e.g. `neondb`) |
+| `confirm` | type exactly `apply-migrations` |
+
+Refused **before any connection is opened**: a missing secret, a non-Neon host, a **pooled** (`-pooler`) host, an endpoint or database
+that differs from what you typed, a missing or wrong confirmation. At apply time it also refuses a database that already holds tables
+this project did not create (that override is intentionally not offered here).
+It reuses the existing migration files in `drizzle/` and the existing guard (`server/db/migration-safety.ts`); no migration is duplicated.
+The log shows ref, commit, actor, endpoint, database, the pending migrations in order, the tables afterwards and a final
+`RESULT: SUCCESS | FAILED | REFUSED`. The password is masked and never printed.
+
+All pending migrations run in **one transaction** (all or nothing): if one fails, none of that run's schema changes are kept
+(the empty `drizzle.__drizzle_migrations` bookkeeping table can remain; run the plan workflow to check). There is no automatic rollback of a
+successful run: create a Neon restore point (branch of `production`) first.
+
+**GitHub Environment protection (do this once, in the browser):** the job uses the environment `database-migration`.
+Under **Settings -> Environments -> database-migration** add **Required reviewers** (yourself) and, under *Deployment branches*, allow only the
+branch this workflow is run from. GitHub creates the environment on first use but with **no** protection until you add it. I cannot see or set this from here.
 
 ### 2c. Getting a workflow listed
 
