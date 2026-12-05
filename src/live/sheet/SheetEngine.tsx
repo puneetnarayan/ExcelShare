@@ -17,6 +17,16 @@ export interface SheetEngineProps {
   onController?: (c: SheetController | null) => void;
 }
 
+const PANEL_KEY = 'bhq.settingsPanelOpen';
+/** The panel starts closed; once the user opens it, that choice is remembered for the rest of the browser session. */
+function readPanelPref(): boolean {
+  try {
+    return sessionStorage.getItem(PANEL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const PHASE_TEXT: Record<SaveState['phase'], string> = {
   idle: 'Ready',
   dirty: 'Unsaved changes',
@@ -43,6 +53,16 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(readPanelPref);
+  const togglePanel = () =>
+    setPanelOpen((open) => {
+      try {
+        sessionStorage.setItem(PANEL_KEY, open ? '0' : '1');
+      } catch {
+        /* private mode: the preference just is not remembered */
+      }
+      return !open;
+    });
   const [panelController, setPanelController] = useState<SheetController | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -97,6 +117,11 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         {mode === 'admin' && <span className="text-xs text-navy-500">Changes are saved automatically a moment after you stop typing.</span>}
         {mode === 'vendor' && !readOnly && <span className="text-xs text-navy-500">Only the open cells can be edited. Your answers are saved automatically.</span>}
         <div className="ml-auto flex gap-2">
+          {mode === 'admin' && !readOnly && (
+            <Button data-testid="settings-toggle" variant="secondary" aria-expanded={panelOpen} aria-controls="settings-panel" onClick={togglePanel} title="Vendor permissions and validation for the selection">
+              <span aria-hidden="true">⚙ </span>Settings
+            </Button>
+          )}
           {!readOnly && (
             <Button data-testid="save-now" variant="secondary" disabled={state.phase === 'saved' || state.phase === 'saving' || state.phase === 'conflict'} onClick={() => void controller.current?.flush()}>
               Save now
@@ -114,20 +139,39 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           )}
         </div>
       )}
-      {notice && (
-        <div role="status" data-testid="engine-notice" className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          {notice}
-        </div>
-      )}
       {loadError && <p role="alert" className="p-4 text-sm text-red-800">{loadError}</p>}
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
           {!ready && !loadError && <p className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-sm text-navy-600">Opening spreadsheet…</p>}
           <div ref={host} data-testid="univer-host" className="absolute inset-0" />
+          {notice && (
+            // An overlay, not a banner: a banner would push the grid down and move the column headers under the pointer.
+            <div role="status" data-testid="engine-notice" className="pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[90%] -translate-x-1/2 rounded-md bg-navy-900/90 px-3 py-2 text-sm text-white shadow-lg">
+              {notice}
+            </div>
+          )}
         </div>
         {mode === 'admin' && !readOnly && (
-          <aside data-testid="config-aside" className="w-80 shrink-0 overflow-y-auto border-l border-navy-100 bg-white">
-            {panelController && ready ? <ConfigPanel controller={panelController} selection={selection} onNotice={setNotice} /> : <p className="p-4 text-sm text-navy-500">Loading…</p>}
+          <aside
+            id="settings-panel"
+            data-testid="config-aside"
+            data-open={panelOpen}
+            aria-hidden={!panelOpen}
+            className={`shrink-0 overflow-hidden bg-white transition-[width] duration-150 ease-out ${panelOpen ? 'w-80 border-l border-navy-100' : 'w-0'}`}
+          >
+            {panelOpen && (
+              <div className="flex h-full w-80 flex-col">
+                <div className="flex items-center justify-between border-b border-navy-100 px-4 py-2">
+                  <span className="text-sm font-semibold text-navy-900">Settings</span>
+                  <button type="button" data-testid="settings-close" aria-label="Close settings" className="rounded px-2 py-0.5 text-lg leading-none text-navy-600 hover:bg-navy-50" onClick={togglePanel}>
+                    ×
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {panelController && ready ? <ConfigPanel controller={panelController} selection={selection} onNotice={setNotice} /> : <p className="p-4 text-sm text-navy-500">Loading…</p>}
+                </div>
+              </div>
+            )}
           </aside>
         )}
       </div>

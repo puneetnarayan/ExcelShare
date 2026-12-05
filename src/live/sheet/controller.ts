@@ -83,6 +83,11 @@ interface SheetState {
 const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|col-width|row-height|hide|active|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
 
 const newId = () => crypto.randomUUID();
+const colLetters = (i: number) => {
+  let s = '';
+  for (let x = i + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
+};
 const keyOf = (rowId: string, colId: string) => `${rowId}|${colId}`;
 
 export class SheetController {
@@ -134,12 +139,14 @@ export class SheetController {
     this.openDocuments(docs);
     this.settleUntil = Date.now() + 1200;
     this.wire();
+    if (this.o.mode === 'admin') for (const id of this.states.keys()) this.refreshHeaders(id);
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
   }
 
   destroy() {
     this.destroyed = true;
     if (this.timer) clearTimeout(this.timer);
+    for (const t of this.headerTimers.values()) clearTimeout(t);
     for (const d of this.disposers) d.dispose();
     this.disposers = [];
     try {
@@ -216,9 +223,13 @@ export class SheetController {
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
     on(E.SelectionChanged, () => this.reportSelection());
     on(E.ActiveSheetChanged, () => {
+      if (this.o.mode === 'admin') this.refreshHeaders(this.activeSheetId());
       this.reportSelection();
     });
     if (this.o.mode === 'admin') {
+      on(E.ColumnHeaderPointerDown, (e: any) => this.onHeaderPress(e));
+      this.o.container.addEventListener('pointerdown', this.onPointerDownCapture, true);
+      this.disposers.push({ dispose: () => this.o.container.removeEventListener('pointerdown', this.onPointerDownCapture, true) });
       on(E.SheetCreated, () => this.markDirty(undefined, true));
       on(E.SheetDeleted, () => this.markDirty(undefined, true));
       on(E.SheetNameChanged, () => this.markDirty(undefined, true));
@@ -235,6 +246,7 @@ export class SheetController {
     }
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
     if (e?.type !== 2) return;
+    if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
     if (this.applyingValidation) return;
     if (this.o.mode === 'vendor' && !this.canEditAnything()) return;
@@ -553,6 +565,95 @@ export class SheetController {
     return { rows: d.rowCount, columns: d.columnCount };
   }
 
+  // ---------------------------------------------------------------- column lock toggle
+  private pressOnResize = false;
+  private lastPress: { x: number; y: number } | null = null;
+  private headerPress: { sheet: string; col: number; at: number; x: number; y: number } | null = null;
+
+  /** Univer tells us a column header was pressed (and which column). Remembered for a possible second press. */
+  private onHeaderPress(e: any) {
+    if (this.phase === 'readonly' || typeof e?.column !== 'number' || this.pressOnResize || !this.lastPress) {
+      this.headerPress = null;
+      return;
+    }
+    this.headerPress = { sheet: this.activeSheetId(), col: e.column, at: Date.now(), ...this.lastPress };
+  }
+
+  /**
+   * Runs before Univer sees any press (capture phase). A second press on the same header spot within 400 ms is a
+   * double-click: it is swallowed here (Univer would otherwise start dragging the already-selected column and never
+   * finish, so the next click would MOVE the column) and toggles the column's vendor editing instead.
+   * Presses on a column border (cursor is a resize cursor) are left alone: they resize or auto-fit.
+   */
+  private onPointerDownCapture = (ev: Event) => {
+    const t = ev.target as Element | null;
+    const pe = ev as PointerEvent;
+    const cursor = t ? `${getComputedStyle(t).cursor} ${t.parentElement ? getComputedStyle(t.parentElement).cursor : ''}` : '';
+    this.pressOnResize = /resize/.test(cursor);
+    this.lastPress = { x: pe.clientX, y: pe.clientY };
+    const first = this.headerPress;
+    if (!first || this.pressOnResize || this.phase === 'readonly') return;
+    this.headerPress = null;
+    if (Date.now() - first.at > 400 || first.sheet !== this.activeSheetId() || Math.abs(pe.clientX - first.x) > 4 || Math.abs(pe.clientY - first.y) > 4) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    this.toggleColumnLock(first.sheet, first.col);
+  };
+
+  /**
+   * Flips the column's vendor-editable setting (column owner MASTER <-> VENDOR). Only the column is changed:
+   * a cell or row with its own explicit setting keeps it, exactly as the precedence rules say.
+   */
+  toggleColumnLock(univerId: string, col: number) {
+    const sheet = this.sheetData(univerId);
+    const owner = columnAt(sheet, col).owner;
+    const next = owner === 'VENDOR' ? 'MASTER' : 'VENDOR';
+    this.patchColumns(univerId, [col], { owner: next });
+    let overrides = 0;
+    for (const row of Object.values(this.sheetData(univerId).cellData ?? {})) if (row?.[col]?.custom?.p?.vendorEditable !== undefined) overrides++;
+    this.o.onNotice(
+      `Column ${colLetters(col)} is now ${next === 'VENDOR' ? 'editable by vendors (unlocked)' : 'locked for vendors (read-only)'}.` +
+        (overrides ? ` ${overrides} cell${overrides === 1 ? '' : 's'} with their own setting keep it.` : ''),
+    );
+  }
+
+  private headerTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /**
+   * Redraws the header badges shortly after the current pointer gesture. Changing the header while the
+   * press that caused the change is still in progress makes Univer drop the rest of the gesture.
+   */
+  private scheduleHeaders(univerId: string) {
+    const old = this.headerTimers.get(univerId);
+    if (old) clearTimeout(old);
+    this.headerTimers.set(
+      univerId,
+      setTimeout(() => {
+        this.headerTimers.delete(univerId);
+        this.refreshHeaders(univerId);
+      }, 350),
+    );
+  }
+
+  /** Lock/unlock badges on the column headers (drawn by Univer, so they scroll and zoom with the grid). */
+  refreshHeaders(univerId: string, attempt = 0) {
+    if (this.destroyed) return;
+    const fs = this.fSheet(univerId);
+    if (!fs?.customizeColumnHeader) return;
+    try {
+      const sheet = this.sheetData(univerId);
+      const columnsCfg: Record<number, unknown> = {};
+      for (let c = 0; c < sheet.columnCount; c++) {
+        const open = columnAt(sheet, c).owner === 'VENDOR';
+        columnsCfg[c] = open ? { text: `${colLetters(c)} 🔓`, backgroundColor: '#d1fae5' } : { text: `${colLetters(c)} 🔒` };
+      }
+      fs.customizeColumnHeader({ columnsCfg });
+    } catch (err) {
+      // The renderer is created a moment after the workbook; retry briefly until it exists.
+      if (attempt < 15) setTimeout(() => this.refreshHeaders(univerId, attempt + 1), 200);
+      else if (import.meta.env.DEV) console.error('header refresh failed', err);
+    }
+  }
+
   patchColumns(univerId: string, cols: number[], patch: Partial<DocColumn>) {
     for (const c of cols) {
       const current = (this.sheetData(univerId).columnData?.[c]?.custom ?? {}) as Record<string, unknown>;
@@ -561,6 +662,7 @@ export class SheetController {
       this.setColMeta(univerId, c, next);
     }
     this.refreshValidation(univerId);
+    this.scheduleHeaders(univerId);
     this.markDirty(univerId);
   }
 

@@ -365,6 +365,28 @@ describe('vendor writes are enforced by the server', () => {
     expect((await put(vendorCookie, f.abbWb, f.sheetId, [edit(rOpen.id, cMake.id, 'ABB')])).status).toBe(200);
   });
 
+  it('applies a column lock the Admin makes while the vendor already has the sheet open, but keeps explicit cell overrides', async () => {
+    const f = await fixture();
+    // The vendor opens the sheet (nothing is cached server-side) ...
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`)).status).toBe(200);
+    const price = f.ids.cPrice.id;
+    expect((await put(vendorCookie, f.abbWb, f.sheetId, [edit(f.ids.rOpen.id, price, 10)])).status).toBe(200);
+    // ... then the Admin locks the Price column (what a header double-click does) and gives ONE cell its own override.
+    const current = (await admin(`/api/admin/sheets/${f.sheetId}/document`)).body.document;
+    const columns = current.columns.map((c: any) => (c.id === price ? { ...c, owner: 'MASTER' } : c));
+    const overrideCell = { r: 3, c: 1, v: null, p: { vendorEditable: true, required: false } };
+    await ok(save(f.sheetId, { baseRevision: current.revision, columns, rows: current.rows, cells: [overrideCell], styles: {}, config: current.config }));
+    // Locked column: the vendor is refused immediately (server-side), no reload needed.
+    const refused = await put(vendorCookie, f.abbWb, f.sheetId, [edit(f.ids.rOpen.id, price, 11, { expectedVersion: 1 })]);
+    expect(refused.status).toBe(403);
+    // The explicit cell override still wins over the column.
+    expect((await put(vendorCookie, f.abbWb, f.sheetId, [edit(f.ids.rReq.id, price, 12)])).status).toBe(200);
+    // Unlocking restores it.
+    const again = (await admin(`/api/admin/sheets/${f.sheetId}/document`)).body.document;
+    await ok(save(f.sheetId, { baseRevision: again.revision, columns: again.columns.map((c: any) => (c.id === price ? { ...c, owner: 'VENDOR' } : c)), rows: again.rows, cells: [], styles: {}, config: again.config }));
+    expect((await put(vendorCookie, f.abbWb, f.sheetId, [edit(f.ids.rOpen.id, price, 13, { expectedVersion: 1 })])).status).toBe(200);
+  });
+
   it('detects concurrent edits with expectedVersion and rejects duplicate cells in one request', async () => {
     const f = await fixture();
     const { cPrice, rOpen } = f.ids;
