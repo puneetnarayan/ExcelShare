@@ -29,7 +29,7 @@ export function AppShell() {
   // Menu is collapsed by default so pages (above all the workbook grid) get the full width; the header button opens it.
   const [menuOpen, setMenuOpen] = useState(false);
   const { pathname } = useLocation();
-  const editorPage = /^\/(admin\/workbooks|vendor\/workbooks)\/[^/]+/.test(pathname);
+  const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname);
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const nav = user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV;

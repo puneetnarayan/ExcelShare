@@ -54,6 +54,7 @@ export function App() {
           <Route path="/admin/categories" element={<LiveCategoriesPage />} />
           <Route path="/admin/workbooks" element={<LiveMasterWorkbooksPage />} />
           <Route path="/admin/workbooks/:id" element={<WorkbookEditorPage />} />
+          <Route path="/admin/vendor-workbooks/:id" element={<VendorWorkbookPage admin />} />
         </Route>
       </Route>
 

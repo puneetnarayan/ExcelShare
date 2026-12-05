@@ -20,6 +20,8 @@ export interface SheetEngineProps {
   onController?: (c: SheetController | null) => void;
   /** Placed first in the toolbar row (the page's menu button). */
   toolbarLeading?: ReactNode;
+  /** Label of the explicit save button (vendors: "Save draft"). */
+  saveLabel?: string;
 }
 
 const PANEL_KEY = 'bhq.settingsPanelOpen';
@@ -53,7 +55,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, cacheKey, onReload, onController, toolbarLeading }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, cacheKey, onReload, onController, toolbarLeading, saveLabel = 'Save now' }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -216,7 +218,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
               disabled={state.phase === 'saved' || state.phase === 'saving' || state.phase === 'conflict'}
               onClick={() => void controller.current?.flush()}
             >
-              Save now
+              {saveLabel}
             </Button>
           )}
         </div>

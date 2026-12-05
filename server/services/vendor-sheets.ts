@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
 import { can } from '../authz/permissions.js';
 import { loadAccessibleVendorWorkbook } from '../authz/vendor-access.js';
@@ -25,6 +25,7 @@ import {
   masterWorkbooks,
   procurementCategories,
   submissions,
+  users,
   vendorResponses,
   vendorSheets,
   vendorWorkbooks,
@@ -47,7 +48,7 @@ import { getSheetDocument } from './sheet-document.js';
  *  - Vendor data goes ONLY to vendor_responses. master_cells is never written from here.
  */
 
-const EDITABLE_STATUSES = new Set(['NOT_STARTED', 'IN_PROGRESS', 'REOPENED']);
+export const EDITABLE_STATUSES = new Set(['NOT_STARTED', 'IN_PROGRESS', 'REOPENED']);
 
 export interface VendorWorkbookListItem {
   id: string;
@@ -61,7 +62,7 @@ export interface VendorWorkbookListItem {
   sheets: { id: string; name: string }[];
 }
 
-async function listSheetsFor(db: Database, vendorWorkbookId: string) {
+export async function listSheetsFor(db: Database, vendorWorkbookId: string) {
   return db
     .select({
       id: masterSheets.id,
@@ -112,12 +113,18 @@ export async function getVendorWorkbook(db: Database, user: SessionUser, vendorW
     .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
     .where(eq(masterWorkbooks.id, wb.masterWorkbookId))
     .limit(1);
+  const [last] = await db.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id)).orderBy(desc(submissions.roundNumber)).limit(1);
+  const review =
+    last && (last.status === 'REOPENED' || last.status === 'ACCEPTED')
+      ? { status: last.status, comment: last.status === 'REOPENED' ? (last.reopenReason ?? last.reviewComment) : last.reviewComment, at: (last.reopenedAt ?? last.reviewedAt)?.toISOString() ?? null, round: last.roundNumber }
+      : null;
   return {
     id: wb.id,
     code: wb.code,
     name: wb.name,
     fileName: `${wb.code}.xlsx`,
     status: wb.status,
+    review,
     packageCode: pkg?.code ?? '',
     packageName: pkg?.name ?? '',
     canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status),
@@ -125,7 +132,7 @@ export async function getVendorWorkbook(db: Database, user: SessionUser, vendorW
   };
 }
 
-async function requireVendorSheet(db: Database, vendorWorkbookId: string, masterSheetId: string) {
+export async function requireVendorSheet(db: Database, vendorWorkbookId: string, masterSheetId: string) {
   const [vs] = await db
     .select()
     .from(vendorSheets)
@@ -155,6 +162,10 @@ export async function getVendorSheetDocument(
   const master = await getSheetDocument(db, masterSheetId);
   const responses = await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id));
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
+  // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown
+  // (read-only) here. A vendor's own earlier answer in a cell that was locked afterwards is NOT shown: the master value is.
+  const writerIds = [...new Set(responses.map((r) => r.updatedBy).filter((x): x is string => !!x))];
+  const adminWriters = new Set(writerIds.length ? (await db.select({ id: users.id }).from(users).where(and(inArray(users.id, writerIds), eq(users.role, 'ADMIN')))).map((u) => u.id) : []);
 
   // Hidden columns are dropped; remember how master column indexes map to the filtered ones.
   const colMap = new Map<number, number>();
@@ -178,9 +189,10 @@ export async function getVendorSheetDocument(
       if (!access.visible) continue; // hidden cell: nothing about it is sent
       const resp = respByKey.get(`${row.id}|${col.id}`);
       if (!access.editable) {
-        if (m) {
-          const out: VendorCell = { r, c: newC, v: m.v };
-          if (m.s) out.s = m.s; // master formulas are NOT sent, only the value
+        const override = resp && resp.updatedBy && adminWriters.has(resp.updatedBy) ? resp : undefined;
+        if (m || override) {
+          const out: VendorCell = { r, c: newC, v: override ? override.value : m!.v };
+          if (m?.s) out.s = m.s; // master formulas are NOT sent, only the value
           cells.push(out);
         }
         continue;
@@ -248,13 +260,35 @@ export async function saveVendorResponses(
 }> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   if (!can(user.role, 'vendorResponses:write')) throw forbidden();
-  const vs = await requireVendorSheet(db, wb.id, masterSheetId);
+  return writeVendorResponses(db, user, wb, masterSheetId, input, meta, false);
+}
+
+/**
+ * The one place vendor-workbook cell values are written (vendor_responses of THIS vendor workbook only).
+ * `asAdmin` lifts the vendor restrictions (locked / hidden cells, submitted status) for the Admin's own edits; type and
+ * validation rules still apply, and everything is recorded in the change history with the Admin as author.
+ */
+export async function writeVendorResponses(
+  db: Database,
+  user: SessionUser,
+  wb: typeof vendorWorkbooks.$inferSelect,
+  masterSheetId: string,
+  input: SaveVendorResponsesInput,
+  meta: AuditMeta,
+  asAdmin: boolean,
+): Promise<{
+  saved: number;
+  unchanged: number;
+  versions: { rowId: string; columnId: string; version: number }[];
+}> {
+  const vendorWorkbookId = wb.id;
+  const vs = await requireVendorSheet(db, vendorWorkbookId, masterSheetId);
 
   return db.transaction(async (tx) => {
     // Lock the vendor workbook so a submission cannot interleave with edits.
     const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
     if (!locked) throw notFound();
-    if (!EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has been submitted and can no longer be edited.');
+    if (!asAdmin && !EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has been submitted and can no longer be edited.');
 
     const rowIds = [...new Set(input.edits.map((e) => e.rowId))];
     const colIds = [...new Set(input.edits.map((e) => e.columnId))];
@@ -316,8 +350,10 @@ export async function saveVendorResponses(
       };
       const docRow: Pick<DocRow, 'isLocked' | 'vendorEditable' | 'isRequired'> = row;
       const access = effectiveCellAccess(docCol, docRow, settings);
-      if (!access.visible) throw notFound('Cell not found');
-      if (!access.editable) throw forbidden('This cell is locked and cannot be edited.');
+      if (!asAdmin) {
+        if (!access.visible) throw notFound('Cell not found');
+        if (!access.editable) throw forbidden('This cell is locked and cannot be edited.');
+      }
 
       // ---- value rules: column type first, then the cell/column validation rule ------------------
       let value: CellScalar = edit.value === '' ? null : edit.value;
@@ -406,17 +442,19 @@ export async function saveVendorResponses(
         .set({
           lastActivityAt: now,
           updatedAt: now,
-          ...(locked.status === 'NOT_STARTED' ? { status: 'IN_PROGRESS' as const } : {}),
+          ...(!asAdmin && locked.status === 'NOT_STARTED' ? { status: 'IN_PROGRESS' as const } : {}),
         })
         .where(eq(vendorWorkbooks.id, wb.id));
       await recordActivity(tx as unknown as Database, {
         actorUserId: user.id,
         actorRole: user.role,
         ...meta,
-        action: 'vendor_responses.saved',
+        action: asAdmin ? 'vendor_responses.admin_saved' : 'vendor_responses.saved',
         entityType: 'vendor_workbook',
         entityId: wb.id,
         masterWorkbookId: wb.masterWorkbookId,
+        vendorId: wb.vendorId,
+        vendorWorkbookId: wb.id,
         metadata: { masterSheetId, cells: writes.length },
       });
     }

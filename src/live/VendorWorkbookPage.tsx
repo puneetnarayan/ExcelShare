@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { ApiError } from '@/lib/api';
 import { errorMessage, useLoad } from '@/lib/use-load';
-import { vendorApi, type MissingRequired } from '@/live/vendor-api';
+import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-api';
+import { ReviewActions } from './editor/ReviewActions';
+import { formatDate } from './ui';
 import { ErrorNote } from './ui';
 import { PageMenu } from './PageMenu';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
@@ -16,16 +18,18 @@ interface Loaded {
 }
 
 /** /vendor/workbooks/:id - the vendor's own copy, in the same spreadsheet engine, limited to what the Admin opened up. */
-export function VendorWorkbookPage() {
+export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const { id = '' } = useParams();
+  // The Admin opens a vendor's workbook through its own endpoints (no restrictions); the page and engine are the same.
+  const vapi = admin ? adminVendorApi : vendorApi;
   const [reloadKey, setReloadKey] = useState(0);
-  const wb = useLoad(() => vendorApi.get(id), [id, reloadKey]);
+  const wb = useLoad(() => vapi.get(id), [id, reloadKey, vapi]);
   const loaded = useLoad<Loaded>(async () => {
-    const detail = await vendorApi.get(id);
+    const detail = await vapi.get(id);
     const docs: LoadedDocument[] = [];
     const versions: Record<string, Map<string, number>> = {};
     for (const sheet of detail.workbook.sheets) {
-      const { document: d } = await vendorApi.document(id, sheet.id);
+      const { document: d } = await vapi.document(id, sheet.id);
       const map = new Map<string, number>();
       for (const c of d.cells) {
         const row = d.rows[c.r];
@@ -36,7 +40,7 @@ export function VendorWorkbookPage() {
       docs.push({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config });
     }
     return { docs, versions };
-  }, [id, reloadKey]);
+  }, [id, reloadKey, vapi]);
 
   const [engineReady, setEngineReady] = useState<number | null>(null);
   const released = engineReady === reloadKey;
@@ -46,9 +50,9 @@ export function VendorWorkbookPage() {
 
   const engineApi = useMemo<EngineApi>(
     () => ({
-      saveResponses: async (sheetId, edits, opts) => ({ versions: (await vendorApi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
+      saveResponses: async (sheetId, edits, opts) => ({ versions: (await vapi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
       loadSheet: async (sheetId) => {
-        const d = (await vendorApi.document(id, sheetId)).document;
+        const d = (await vapi.document(id, sheetId)).document;
         const versions = new Map<string, number>();
         for (const c of d.cells) {
           const row = d.rows[c.r];
@@ -58,7 +62,7 @@ export function VendorWorkbookPage() {
         return { doc: { sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config }, versions };
       },
     }),
-    [id],
+    [id, vapi],
   );
   const reload = useCallback(() => {
     setMissing(null);
@@ -100,9 +104,15 @@ export function VendorWorkbookPage() {
 
   return (
     <>
+      {!admin && workbook.status === 'REOPENED' && (
+        <p role="status" data-testid="changes-requested" className="mb-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">
+          <strong>Changes requested</strong>
+          {workbook.review?.comment ? `: ${workbook.review.comment}` : '.'} Your earlier answers are kept; edit what is needed, then submit again.
+        </p>
+      )}
       {!workbook.canEdit && (
         <p role="status" className="mb-3 rounded-md border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-800">
-          This workbook is read-only because it has been submitted.
+          {workbook.status === 'ACCEPTED' ? 'This workbook has been approved and is read-only.' : 'This workbook is read-only because it has been submitted.'}
         </p>
       )}
       {submitError && (
@@ -137,13 +147,41 @@ export function VendorWorkbookPage() {
               vendorVersions={loaded.data?.versions}
               api={engineApi}
               readOnly={!workbook.canEdit}
+              saveLabel={admin ? 'Save' : 'Save draft'}
               toolbarLeading={
                 <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
                   <p className="text-xs text-navy-500">
                     <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
                   </p>
-                  {workbook.canEdit && (
-                    <Button data-testid="submit-workbook" disabled={submitting || !loaded.data} onClick={() => void submit(controller)}>
+                  {admin && (
+                    <>
+                      <p className="text-sm text-navy-700">
+                        Vendor: <strong>{workbook.vendorName}</strong> <span className="font-mono text-xs">{workbook.vendorCode}</span>
+                      </p>
+                      <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. Changes are saved only in this vendor&apos;s workbook, never in the master.</p>
+                      <ReviewActions workbookId={id} status={workbook.status} size="md" onDone={() => reload()} />
+                      {workbook.masterWorkbookId && (
+                        <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm underline">
+                          Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
+                        </Link>
+                      )}
+                      {workbook.submissions && workbook.submissions.length > 0 && (
+                        <div data-testid="submission-history">
+                          <p className="text-xs font-semibold uppercase text-navy-500">Submission history</p>
+                          <ul className="mt-1 space-y-1 text-xs text-navy-700">
+                            {workbook.submissions.map((h) => (
+                              <li key={h.round}>
+                                Round {h.round}: {h.status.toLowerCase()} · submitted {formatDate(h.submittedAt)}
+                                {h.reopenReason ? ` · changes requested: ${h.reopenReason}` : h.reviewComment ? ` · ${h.reviewComment}` : ''}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {!admin && workbook.canEdit && (
+                    <Button data-testid="submit-workbook" disabled={submitting || !controller} onClick={() => void submit(controller)}>
                       {submitting ? 'Submitting…' : 'Submit workbook'}
                     </Button>
                   )}

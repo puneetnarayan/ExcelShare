@@ -18,6 +18,7 @@ export const PERMISSIONS = {
   'masterWorkbooks:write': ['ADMIN'],
   'assignments:write': ['ADMIN'],
   'submissions:review': ['ADMIN'],
+  'vendorWorkbooks:adminEdit': ['ADMIN'],
   'auditLogs:read': ['ADMIN'],
   'vendorUsers:manage': ['ADMIN', 'VENDOR_ADMIN'],
   'vendorWorkbooks:read': ['ADMIN', 'VENDOR_ADMIN', 'VENDOR_MEMBER'],

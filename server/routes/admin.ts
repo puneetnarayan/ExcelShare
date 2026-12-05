@@ -21,6 +21,8 @@ import {
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
 import { assignVendorsSchema } from '../../shared/schemas/assignment.js';
+import { reviewSchema } from '../../shared/schemas/review.js';
+import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { createVendorSchema } from '../../shared/schemas/vendor.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
 import { notFound, validationFailed } from '../http/errors.js';
@@ -58,6 +60,7 @@ import {
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { assignVendors, getAssignments } from '../services/assignments.js';
+import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
 
 const idSchema = z.uuid();
 /** Path ids are validated before touching the database; malformed ids are plain 404s. */
@@ -196,6 +199,34 @@ const workbookAssignments = defineRoute({
   }),
 });
 
+const adminVendorWorkbook = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    handler: async ({ db, params }) => ({ workbook: await getAdminVendorWorkbook(db, idParam(params)) }),
+  }),
+});
+const adminVendorSheetDocument = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    handler: async ({ db, params }) => ({ document: await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId')) }),
+  }),
+});
+const adminVendorResponses = defineRoute({
+  PUT: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: saveVendorResponsesSchema,
+    maxBodyBytes: 3_800_000,
+    handler: async (c) => ({ result: await saveAdminVendorResponses(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body, meta(c)) }),
+  }),
+});
+const adminVendorReview = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'submissions:review' },
+    body: reviewSchema,
+    handler: async (c) => ({ ...(await reviewVendorWorkbook(c.db, c.auth.user, idParam(c.params), c.body, meta(c))) }),
+  }),
+});
+
 const workbookSheets = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
@@ -305,6 +336,10 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/master-workbooks', route: masterWorkbooksCollection },
   { pattern: '/api/admin/master-workbooks/:id', route: masterWorkbookItem },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
+  { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
+  { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
+  { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },
+  { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/responses', route: adminVendorResponses },
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },
   { pattern: '/api/admin/sheets/:id', route: sheetItem },

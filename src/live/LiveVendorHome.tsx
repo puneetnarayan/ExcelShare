@@ -8,6 +8,8 @@ import { vendorApi } from '@/live/vendor-api';
 import { useLoad } from '@/lib/use-load';
 import { ErrorNote } from './ui';
 
+const STATUS_LABEL: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'Draft saved', SUBMITTED: 'Submitted', REOPENED: 'Changes requested', ACCEPTED: 'Approved' };
+
 export function LiveVendorHome() {
   const { data, error, loading } = useLoad(() => api.get<{ vendor: { id: string; code: string; name: string; status: string } | null }>('/api/vendor/me'), []);
   const list = useLoad(() => vendorApi.list(), []);
@@ -49,7 +51,7 @@ export function LiveVendorHome() {
                       {w.packageName} ({w.packageCode}) · {w.sheets.length} worksheet{w.sheets.length === 1 ? '' : 's'}
                     </p>
                   </div>
-                  <Badge tone={statusTone(w.status)}>{w.status}</Badge>
+                  <Badge tone={statusTone(w.status)}>{STATUS_LABEL[w.status] ?? w.status}</Badge>
                 </li>
               ))}
             </ul>

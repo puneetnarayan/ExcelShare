@@ -5,7 +5,9 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage } from '@/lib/use-load';
 import type { AssignmentOverview } from '@shared/schemas/assignment';
+import { Link } from 'react-router-dom';
 import { ErrorNote, formatDate } from '../ui';
+import { ReviewActions } from './ReviewActions';
 
 const LABEL: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', SUBMITTED: 'Submitted', REOPENED: 'Reopened', ACCEPTED: 'Accepted', ACTIVE: 'Active', REVOKED: 'Revoked' };
 
@@ -90,6 +92,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
                           <th className="px-3 py-2">Workbook status</th>
                           <th className="px-3 py-2">Submission</th>
                           <th className="px-3 py-2">Last activity</th>
+                          <th className="px-3 py-2">Actions</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -109,6 +112,23 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
                               {a.submission ? `Round ${a.submission.round}: ${LABEL[a.submission.status] ?? a.submission.status} · ${formatDate(a.submission.submittedAt)}` : 'Not submitted'}
                             </td>
                             <td className="px-3 py-2 text-xs text-navy-600">{a.lastActivityAt ? formatDate(a.lastActivityAt) : '—'}</td>
+                            <td className="px-3 py-2">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <Link to={`/admin/vendor-workbooks/${a.vendorWorkbookId}`} data-testid={`open-${a.vendorCode}`} className="inline-flex h-7 items-center rounded-md border border-navy-200 px-2.5 text-xs font-medium text-navy-900 hover:bg-navy-50">
+                                  Open
+                                </Link>
+                                {!readOnly && (
+                                  <ReviewActions
+                                    workbookId={a.vendorWorkbookId}
+                                    status={a.workbookStatus}
+                                    onDone={(m) => {
+                                      void load();
+                                      onAssigned(m);
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>

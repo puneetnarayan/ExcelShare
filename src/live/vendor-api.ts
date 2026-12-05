@@ -1,3 +1,4 @@
+import type { SubmissionHistoryItem } from '@shared/schemas/review';
 import type { SaveVendorResponsesInput, VendorSheetDocument } from '@shared/sheet-document';
 import { api } from '@/lib/api';
 
@@ -22,6 +23,14 @@ export interface VendorWorkbookDetail {
   packageName: string;
   canEdit: boolean;
   sheets: { id: string; name: string; position: number }[];
+  /** Set after an Admin decision: why changes were requested, or that it was approved. */
+  review?: { status: string; comment: string | null; at: string | null; round: number } | null;
+  /** Admin view only. */
+  vendorName?: string;
+  vendorCode?: string;
+  masterWorkbookId?: string;
+  masterWorkbookName?: string;
+  submissions?: SubmissionHistoryItem[];
 }
 export interface MissingRequired {
   masterSheetId: string;
@@ -41,4 +50,13 @@ export const vendorApi = {
     api.put<{ result: { versions: { rowId: string; columnId: string; version: number }[] } }>(`/api/vendor/workbooks/${id}/sheets/${sheetId}/responses`, body, opts),
   missingRequired: (id: string) => api.get<{ missingCount: number; missing: MissingRequired[] }>(`/api/vendor/workbooks/${id}/missing-required`),
   submit: (id: string) => api.post<Record<string, unknown>>(`/api/vendor/workbooks/${id}/submit`),
+};
+
+/** The Admin's own endpoints for a vendor's workbook: same shapes as the vendor ones, no restrictions on what can be edited. */
+export const adminVendorApi = {
+  get: (id: string) => api.get<{ workbook: VendorWorkbookDetail }>(`/api/admin/vendor-workbooks/${id}`),
+  document: (id: string, sheetId: string) => api.get<{ document: VendorSheetDocument }>(`/api/admin/vendor-workbooks/${id}/sheets/${sheetId}/document`),
+  saveResponses: (id: string, sheetId: string, body: SaveVendorResponsesInput, opts: { keepalive?: boolean } = {}) =>
+    api.put<{ result: { versions: { rowId: string; columnId: string; version: number }[] } }>(`/api/admin/vendor-workbooks/${id}/sheets/${sheetId}/responses`, body, opts),
+  review: (id: string, body: { action: 'approve' | 'reopen'; comment?: string }) => api.post<{ status: string; round: number | null }>(`/api/admin/vendor-workbooks/${id}/review`, body),
 };
