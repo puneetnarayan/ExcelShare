@@ -139,3 +139,6 @@ Status text: *Saving locally…* -> *Saved on this device · syncing soon* -> *S
 **Security.** Drafts contain only unsynced cell edits. IndexedDB is not encrypted: anyone with access to the signed-in browser profile can read it, so it is emptied at sign-out (after trying to sync; if something could not be sent you are asked first), other users' drafts are purged at sign-in, and drafts older than 30 days are ignored.
 
 **Limits.** New/renamed/archived/reordered worksheet *tabs* are not part of a draft and are sent within ~1.5 s instead. Browsers do not guarantee code runs on shutdown (keepalive requests are capped at ~64 KB, larger changes rely on the local copy). Two people editing the same sheet is still "first save wins": the second gets *Reload needed*, their edits stay in the cache and are offered back only if the sheet is unchanged.
+
+### Main menu
+The left menu is collapsed on every page; the ☰ button in the header opens/closes it. Workbook editor pages use almost the full window width.

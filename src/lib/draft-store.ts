@@ -33,10 +33,35 @@ const DB_NAME = 'bhq-sheet-drafts';
 const STORE = 'drafts';
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-function openDb(): Promise<IDBDatabase> {
+// Minimal structural types: the server/test tsconfig has no DOM lib, and this file is imported by tests.
+interface IdbReq<T> {
+  result: T;
+  error: Error | null;
+  onsuccess: (() => void) | null;
+  onerror: (() => void) | null;
+  onupgradeneeded?: (() => void) | null;
+  onblocked?: (() => void) | null;
+}
+interface IdbStore {
+  get(key: string): IdbReq<DraftRecord | undefined>;
+  put(v: unknown): IdbReq<unknown>;
+  delete(key: string): IdbReq<unknown>;
+  clear(): IdbReq<unknown>;
+  openCursor(): IdbReq<{ value: unknown; delete(): void; continue(): void } | null>;
+}
+interface IdbDb {
+  objectStoreNames: { contains(n: string): boolean };
+  createObjectStore(n: string, o: { keyPath: string }): unknown;
+  transaction(n: string, mode: string): { objectStore(n: string): IdbStore; oncomplete: (() => void) | null; onerror: (() => void) | null; onabort: (() => void) | null; error: Error | null };
+  close(): void;
+}
+type IdbMode = 'readonly' | 'readwrite';
+
+function openDb(): Promise<IdbDb> {
   return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB is not available'));
-    const req = indexedDB.open(DB_NAME, 1);
+    const idb = (globalThis as unknown as { indexedDB?: { open(n: string, v: number): IdbReq<IdbDb> } }).indexedDB;
+    if (!idb) return reject(new Error('IndexedDB is not available'));
+    const req = idb.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'key' });
     };
@@ -46,7 +71,7 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+function run<T>(mode: IdbMode, fn: (s: IdbStore) => IdbReq<T> | void): Promise<T | undefined> {
   return openDb().then(
     (db) =>
       new Promise<T | undefined>((resolve, reject) => {
@@ -67,7 +92,7 @@ function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<
 export const indexedDbStore: DraftStore = {
   durable: true,
   async get(key) {
-    const rec = (await run<DraftRecord>('readonly', (s) => s.get(key))) ?? null;
+    const rec = (await run<DraftRecord | undefined>('readonly', (s) => s.get(key))) ?? null;
     if (rec && Date.now() - rec.savedAt > MAX_AGE_MS) {
       await this.delete(key);
       return null;

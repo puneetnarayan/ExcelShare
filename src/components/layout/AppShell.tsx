@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 import type { UserRole } from '@shared/constants';
@@ -25,13 +26,17 @@ const ROLE_LABEL: Record<UserRole, string> = {
 
 export function AppShell() {
   const { state, logout } = useAuth();
+  // Menu is collapsed by default so pages (above all the workbook grid) get the full width; the header button opens it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
+  const editorPage = /^\/(admin\/workbooks|vendor\/workbooks)\/[^/]+/.test(pathname);
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const nav = user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV;
 
   return (
     <div className="flex min-h-screen bg-navy-50/40">
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-navy-100 bg-white md:flex">
+      <aside id="main-menu" data-open={menuOpen} className={`${menuOpen ? 'md:flex' : ''} hidden w-60 shrink-0 flex-col border-r border-navy-100 bg-white`}>
         <div className="flex h-14 items-center gap-2.5 border-b border-navy-100 px-5">
           <span className="grid size-7 place-items-center rounded-md bg-navy-900 text-xs font-bold text-white">B</span>
           <div className="leading-tight">
@@ -63,8 +68,20 @@ export function AppShell() {
           </p>
         )}
         <header className="flex h-14 items-center justify-between gap-3 border-b border-navy-100 bg-white px-4 md:px-8">
+          <button
+            type="button"
+            data-testid="menu-toggle"
+            aria-controls="main-menu"
+            aria-expanded={menuOpen}
+            aria-label={menuOpen ? 'Hide menu' : 'Show menu'}
+            title={menuOpen ? 'Hide menu' : 'Show menu'}
+            onClick={() => setMenuOpen((o) => !o)}
+            className="hidden size-9 place-items-center rounded-md border border-navy-100 text-navy-700 hover:bg-navy-50 md:grid"
+          >
+            <span aria-hidden="true">☰</span>
+          </button>
           <div className="text-sm font-semibold text-navy-900 md:hidden">BHQ Vendor Management</div>
-          <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>
+          <div className="hidden flex-1 text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>
           <div className="flex items-center gap-3">
             <div className="text-right leading-tight">
               <p className="text-sm font-medium text-navy-900">{user.displayName}</p>
@@ -87,7 +104,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <main className="min-w-0 flex-1 px-4 py-6 pb-12 md:px-8">
+        <main className={`min-w-0 flex-1 ${editorPage ? 'px-2 py-3 pb-8' : 'px-4 py-6 pb-12 md:px-8'}`}>
           <Outlet />
         </main>
       </div>
