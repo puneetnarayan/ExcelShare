@@ -1,0 +1,179 @@
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Badge, statusTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { DataTable } from '@/components/ui/DataTable';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { adminApi } from '@/lib/admin-api';
+import { errorMessage, useLoad } from '@/lib/use-load';
+import { ConfirmDialog } from './editor/ConfirmDialog';
+import { ToastRegion, useToasts } from './editor/toasts';
+import { ImportDialog } from './editor/ImportDialog';
+import { WorkbookForm } from './editor/WorkbookForm';
+import { ErrorNote, SelectField, formatDate } from './ui';
+import { Field } from '@/components/ui/Field';
+import type { AdminMasterWorkbook } from '@shared/schemas/admin';
+
+/** Master workbook list: search, filter, create, open, archive and restore. */
+export function LiveMasterWorkbooksPage() {
+  const navigate = useNavigate();
+  const [qInput, setQInput] = useState('');
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [toArchive, setToArchive] = useState<AdminMasterWorkbook | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { toasts, push, dismiss } = useToasts();
+
+  const categories = useLoad(() => adminApi.listCategories(), []);
+  const { data, error, loading, reload } = useLoad(() => adminApi.listMasterWorkbooks({ q, status, categoryId }), [q, status, categoryId]);
+  const filtered = q !== '' || status !== '' || categoryId !== '';
+
+  function search(e: FormEvent) {
+    e.preventDefault();
+    setQ(qInput.trim());
+  }
+
+  async function setArchived(w: AdminMasterWorkbook, archived: boolean) {
+    setBusy(true);
+    try {
+      await adminApi.updateWorkbook(w.id, { archived });
+      push('success', archived ? `“${w.name}” archived. Its data is kept and it can be restored.` : `“${w.name}” restored.`);
+      setToArchive(null);
+      reload();
+    } catch (e) {
+      push('error', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Master workbooks"
+        description="Master workbooks are the Excel-style templates that vendor workbooks will be created from."
+        actions={
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => setImporting(true)}>
+              Upload .xlsx
+            </Button>
+            <Button onClick={() => setCreating(true)}>New workbook</Button>
+          </div>
+        }
+      />
+      <form onSubmit={search} className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" role="search">
+        <Field label="Search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Name, code or description" />
+        <SelectField label="Category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <option value="">All categories</option>
+          {(categories.data?.categories ?? []).map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Not archived</option>
+          <option value="DRAFT">Draft</option>
+          <option value="PUBLISHED">Published</option>
+          <option value="ARCHIVED">Archived</option>
+          <option value="ALL">All</option>
+        </SelectField>
+        <Button type="submit" variant="secondary">
+          Search
+        </Button>
+      </form>
+      <ErrorNote message={error ?? categories.error} />
+      <Card>
+        <DataTable
+          rows={data?.workbooks ?? []}
+          rowKey={(w) => w.id}
+          empty={
+            loading
+              ? 'Loading…'
+              : filtered
+                ? 'No workbooks match these filters.'
+                : 'No master workbooks yet. Click “New workbook” to create the first one.'
+          }
+          columns={[
+            {
+              header: 'Workbook',
+              cell: (w) => (
+                <div>
+                  <Link to={`/admin/workbooks/${w.id}`} className="font-medium text-navy-900 underline-offset-2 hover:underline">
+                    {w.name}
+                  </Link>
+                  <p className="font-mono text-xs text-navy-500">{w.code}</p>
+                  {w.description && <p className="max-w-md truncate text-xs text-navy-500">{w.description}</p>}
+                </div>
+              ),
+            },
+            { header: 'Category', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
+            { header: 'Sheets', cell: (w) => w.sheetCount },
+            { header: 'Version', cell: (w) => (w.currentVersion === 0 ? 'unpublished' : `v${w.currentVersion}`) },
+            { header: 'Status', cell: (w) => <Badge tone={statusTone(w.status)}>{w.status}</Badge> },
+            { header: 'Created', cell: (w) => <span className="text-xs text-navy-600">{formatDate(w.createdAt)}</span> },
+            { header: 'Last modified', cell: (w) => <span className="text-xs text-navy-600">{formatDate(w.updatedAt)}</span> },
+            {
+              header: 'Actions',
+              cell: (w) => (
+                <div className="flex gap-1">
+                  <Button variant="secondary" onClick={() => navigate(`/admin/workbooks/${w.id}`)}>
+                    {w.status === 'ARCHIVED' ? 'View' : 'Open'}
+                  </Button>
+                  {w.status === 'ARCHIVED' ? (
+                    <Button variant="ghost" onClick={() => void setArchived(w, false)}>
+                      Restore
+                    </Button>
+                  ) : (
+                    <Button variant="ghost" onClick={() => setToArchive(w)}>
+                      Archive
+                    </Button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Card>
+
+      {creating && (
+        <WorkbookForm
+          initial={{ name: '', description: '', categoryId: categoryId }}
+          categories={categories.data?.categories ?? []}
+          submitLabel="Create workbook"
+          onCancel={() => setCreating(false)}
+          onSubmit={async (v) => {
+            const res = await adminApi.createWorkbook({ name: v.name, categoryId: v.categoryId, ...(v.description ? { description: v.description } : {}) });
+            navigate(`/admin/workbooks/${res.workbook.id}`);
+          }}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          categories={categories.data?.categories ?? []}
+          defaultCategoryId={categoryId}
+          onCancel={() => setImporting(false)}
+          onDone={(id) => navigate(`/admin/workbooks/${id}`)}
+        />
+      )}
+      {toArchive && (
+        <ConfirmDialog
+          title={`Archive “${toArchive.name}”?`}
+          confirmLabel="Archive workbook"
+          danger
+          busy={busy}
+          onCancel={() => setToArchive(null)}
+          onConfirm={() => void setArchived(toArchive, true)}
+        >
+          The workbook becomes read-only and disappears from the default list. Nothing is deleted: all sheets, columns, rows and history are kept, and you can restore it
+          at any time.
+        </ConfirmDialog>
+      )}
+      <ToastRegion toasts={toasts} onDismiss={dismiss} />
+    </>
+  );
+}

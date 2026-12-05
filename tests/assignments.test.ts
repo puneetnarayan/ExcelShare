@@ -1,0 +1,255 @@
+import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Database, OpenDatabase } from '../server/db/client.js';
+import * as s from '../server/db/schema/index.js';
+import { resolveRoute } from '../server/routes/index.js';
+import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics } from './helpers/test-db.js';
+
+const ORIGIN = 'https://bhq.example.test';
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let db: Database;
+let openDb: OpenDatabase;
+let adminCookie: string;
+let vendorCookie: string;
+let siemensCookie: string;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function call(path: string, init: { method?: string; body?: unknown; cookie?: string } = {}) {
+  const method = init.method ?? 'GET';
+  const headers = new Headers({
+    host: 'bhq.example.test',
+    'x-forwarded-proto': 'https',
+  });
+  if (init.cookie) headers.set('cookie', init.cookie);
+  if (method !== 'GET') headers.set('origin', ORIGIN);
+  if (init.body !== undefined) headers.set('content-type', 'application/json');
+  const hit = resolveRoute(new URL(ORIGIN + path).pathname);
+  if (!hit) throw new Error(`no route for ${path}`);
+  return hit.route.handle(
+    new Request(ORIGIN + path, {
+      method,
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    }),
+    openDb,
+    hit.params,
+  );
+}
+async function login(email: string, password: string) {
+  const res = await call('/api/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  });
+  return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+}
+/** Admin call: returns { status, body }. */
+async function admin(path: string, method = 'GET', body?: unknown) {
+  const res = await call(path, {
+    method,
+    ...(body === undefined ? {} : { body }),
+    cookie: adminCookie,
+  });
+  return { status: res.status, body: (await res.json()) as any };
+}
+const ok = async (p: ReturnType<typeof admin>, status = 200) => {
+  const r = await p;
+  expect(r.status, JSON.stringify(r.body)).toBe(status);
+  return r.body;
+};
+
+
+let abbId: string;
+let siemensId: string;
+let suspendedId: string;
+const activeAssignable = (o: any) => (o.vendors as any[]).map((v) => v.code);
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  openDb = t.openDb;
+  const basics = await seedBasics(db);
+  abbId = basics.abb.id;
+  siemensId = basics.siemens.id;
+  const [sus] = await db.insert(s.vendors).values({ code: 'OLDCO', name: 'Old Co', status: 'SUSPENDED' }).returning();
+  suspendedId = sus!.id;
+  adminCookie = await login('admin@example.test', ADMIN_PASSWORD);
+  vendorCookie = await login('user@abb.example.test', VENDOR_PASSWORD);
+  siemensCookie = await login('user@siemens.example.test', VENDOR_PASSWORD);
+});
+afterAll(() => t.close());
+
+const col = (over: Record<string, unknown> = {}) => ({ id: randomUUID(), header: 'Col', dataType: 'TEXT', owner: 'MASTER', isRequired: false, visibleToVendors: true, width: 120, choices: [] as string[], defaultValue: null, currency: null, validation: null, ...over });
+const row = (over: Record<string, unknown> = {}) => ({ id: randomUUID(), height: null, vendorEditable: null, isRequired: false, allowVendorDelete: false, isLocked: false, ...over });
+const config = { merges: [], freezeRows: 0, freezeColumns: 0 };
+const as = async (cookie: string, path: string, method = 'GET', body?: unknown) => {
+  const res = await call(path, { method, cookie, ...(body === undefined ? {} : { body }) });
+  return { status: res.status, body: (await res.json()) as any };
+};
+
+async function category(code: string) {
+  return (await ok(admin('/api/admin/categories', 'POST', { code, name: code }), 201)).category.id as string;
+}
+/** A master workbook with permission-rich content: editable price (required), locked master item, hidden margin, a locked row. */
+async function master(categoryId: string, name: string) {
+  const b = await ok(admin('/api/admin/master-workbooks', 'POST', { name, categoryId }), 201);
+  const sheetId = b.sheets[0].id as string;
+  const cItem = col({ header: 'Item', owner: 'MASTER' });
+  const cPrice = col({ header: 'Price', owner: 'VENDOR', dataType: 'NUMBER', isRequired: true });
+  const cSecret = col({ header: 'Margin', owner: 'MASTER', visibleToVendors: false });
+  const rOpen = row();
+  const rLocked = row({ isLocked: true });
+  await ok(
+    admin(`/api/admin/sheets/${sheetId}/document`, 'PUT', {
+      baseRevision: 0,
+      columns: [cItem, cPrice, cSecret],
+      rows: [rOpen, rLocked],
+      cells: [
+        { r: 0, c: 0, v: 'Cable', s: 's1' },
+        { r: 0, c: 2, v: 'SECRET 42%' },
+        { r: 1, c: 0, v: 'Lamp' },
+      ],
+      styles: { s1: { bl: 1 } },
+      config,
+    }),
+  );
+  return { id: b.workbook.id as string, code: b.workbook.code as string, sheetId, rOpen, rLocked, cItem, cPrice, cSecret };
+}
+const assign = (masterId: string, vendorIds: string[]) => admin(`/api/admin/master-workbooks/${masterId}/assignments`, 'POST', { vendorIds });
+const masterCellCount = async () => (await db.select().from(s.masterCells)).length;
+
+describe('Phase 5: vendor assignment and workbook generation', () => {
+  let plcCat: string;
+  let cctvCat: string;
+  let m1: Awaited<ReturnType<typeof master>>;
+
+  it('lists only ACTIVE vendors as assignable', async () => {
+    plcCat = await category('BHQ_PLC');
+    cctvCat = await category('BHQ_CCTV');
+    m1 = await master(plcCat, 'PLC master');
+    const o = await ok(admin(`/api/admin/master-workbooks/${m1.id}/assignments`));
+    expect(activeAssignable(o).sort()).toEqual(['ABB', 'SIEMENS']);
+    expect(o.assignments).toEqual([]);
+    expect(o.categoryCode).toBe('BHQ_PLC');
+  });
+
+  it('generates one independent workbook per selected vendor, named from the master category, in one request', async () => {
+    const r = await ok(assign(m1.id, [abbId, siemensId]));
+    expect(r.results.map((x: any) => [x.workbookCode, x.outcome]).sort()).toEqual([['BHQ_PLC_ABB', 'created'], ['BHQ_PLC_SIEMENS', 'created']]);
+    expect(r.assignments).toHaveLength(2);
+    const abb = r.assignments.find((a: any) => a.vendorCode === 'ABB');
+    expect(abb).toMatchObject({ fileName: 'BHQ_PLC_ABB.xlsx', assignmentStatus: 'ACTIVE', workbookStatus: 'NOT_STARTED', sheetCount: 1, submission: null });
+    expect(r.vendors.every((v: any) => v.assigned)).toBe(true);
+  });
+
+  it('is idempotent: assigning the same vendors again creates nothing new', async () => {
+    const before = (await db.select().from(s.vendorWorkbooks)).length;
+    const r = await ok(assign(m1.id, [abbId, siemensId]));
+    expect(r.results.every((x: any) => x.outcome === 'unchanged' && x.sheetsAdded === 0)).toBe(true);
+    expect((await db.select().from(s.vendorWorkbooks)).length).toBe(before);
+  });
+
+  it('gives each vendor exactly the master structure, with permissions, validations and formatting intact', async () => {
+    const list = (await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[];
+    const mine = list.find((w) => w.code === 'BHQ_PLC_ABB');
+    expect(mine).toBeTruthy();
+    expect(mine.packageCode).toBe('BHQ_PLC');
+    const doc = (await as(vendorCookie, `/api/vendor/workbooks/${mine.id}/sheets/${m1.sheetId}/document`)).body.document;
+    expect(JSON.stringify(doc)).not.toContain('SECRET'); // hidden column stays hidden
+    expect(doc.columns.map((c: any) => c.header)).toEqual(['Item', 'Price']);
+    expect(doc.columns.find((c: any) => c.header === 'Price')).toMatchObject({ owner: 'VENDOR', isRequired: true, dataType: 'NUMBER' });
+    expect(doc.rows.some((r: any) => r.isLocked)).toBe(true);
+    expect(doc.styles).toBeTruthy();
+    expect(doc.canEdit).toBe(true);
+  });
+
+  it('keeps vendor answers separate: never in the master, never visible to or writable by another vendor', async () => {
+    const abbWb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_PLC_ABB');
+    const sieWb = ((await as(siemensCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_PLC_SIEMENS');
+    const masterBefore = await masterCellCount();
+    const save = await as(vendorCookie, `/api/vendor/workbooks/${abbWb.id}/sheets/${m1.sheetId}/responses`, 'PUT', {
+      edits: [{ rowId: m1.rOpen.id, columnId: m1.cPrice.id, value: 123, expectedVersion: 0 }],
+    });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    expect(await masterCellCount()).toBe(masterBefore);
+    const masterGrid = JSON.stringify((await ok(admin(`/api/admin/sheets/${m1.sheetId}/document`))));
+    expect(masterGrid).not.toContain('123');
+    const sieDoc = (await as(siemensCookie, `/api/vendor/workbooks/${sieWb.id}/sheets/${m1.sheetId}/document`)).body.document;
+    expect(sieDoc.cells.find((c: any) => c.r === 0 && c.c === 1)?.v ?? null).not.toBe(123);
+    // Siemens cannot open or write ABB's workbook (404, existence not revealed)
+    expect((await as(siemensCookie, `/api/vendor/workbooks/${abbWb.id}/sheets/${m1.sheetId}/document`)).status).toBe(404);
+    expect((await as(siemensCookie, `/api/vendor/workbooks/${abbWb.id}/sheets/${m1.sheetId}/responses`, 'PUT', { edits: [{ rowId: m1.rOpen.id, columnId: m1.cPrice.id, value: 1, expectedVersion: 0 }] })).status).toBe(404);
+    // a vendor still cannot write a locked row of its own workbook
+    const locked = await as(vendorCookie, `/api/vendor/workbooks/${abbWb.id}/sheets/${m1.sheetId}/responses`, 'PUT', { edits: [{ rowId: m1.rLocked.id, columnId: m1.cPrice.id, value: 5, expectedVersion: 0 }] });
+    expect(locked.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('shows the Admin each vendor’s assignment, workbook and submission status', async () => {
+    let o = await ok(admin(`/api/admin/master-workbooks/${m1.id}/assignments`));
+    const abbRow = () => o.assignments.find((a: any) => a.vendorCode === 'ABB');
+    expect(abbRow().lastActivityAt).toBeTruthy();
+    expect(abbRow().workbookStatus).toBe('IN_PROGRESS');
+    expect(abbRow().submission).toBeNull();
+    const sub = await as(vendorCookie, `/api/vendor/workbooks/${abbRow().vendorWorkbookId}/submit`, 'POST');
+    expect(sub.status, JSON.stringify(sub.body)).toBe(200);
+    o = await ok(admin(`/api/admin/master-workbooks/${m1.id}/assignments`));
+    expect(abbRow().workbookStatus).toBe('SUBMITTED');
+    expect(abbRow().submission).toMatchObject({ round: 1, status: 'SUBMITTED' });
+    expect(o.assignments.find((a: any) => a.vendorCode === 'SIEMENS').workbookStatus).toBe('NOT_STARTED');
+  });
+
+  it('lets one vendor receive workbooks from several categories, and numbers a second master of the same category', async () => {
+    const m2 = await master(cctvCat, 'CCTV master');
+    const r = await ok(assign(m2.id, [abbId]));
+    expect(r.results[0].workbookCode).toBe('BHQ_CCTV_ABB');
+    const m3 = await master(plcCat, 'PLC master two');
+    const r3 = await ok(assign(m3.id, [abbId]));
+    expect(r3.results[0].workbookCode).toBe('BHQ_PLC_ABB_2');
+    const mine = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).map((w) => w.code).sort();
+    expect(mine).toEqual(['BHQ_CCTV_ABB', 'BHQ_PLC_ABB', 'BHQ_PLC_ABB_2']);
+    // Siemens sees none of them
+    expect(((await as(siemensCookie, '/api/vendor/workbooks')).body.workbooks as any[]).map((w) => w.code)).toEqual(['BHQ_PLC_SIEMENS']);
+  });
+
+  it('adds worksheets created in the master after the first assignment when the vendor is assigned again', async () => {
+    await ok(admin(`/api/admin/master-workbooks/${m1.id}/sheets`, 'POST', { name: 'Commercial' }), 201);
+    const r = await ok(assign(m1.id, [abbId, siemensId]));
+    expect(r.results.every((x: any) => x.sheetsAdded === 1)).toBe(true);
+    expect(r.assignments.every((a: any) => a.sheetCount === 2)).toBe(true);
+  });
+
+  it('rejects bad requests: inactive or unknown vendors, empty list, non-admins, archived masters', async () => {
+    const m = await master(plcCat, 'Reject master');
+    expect((await assign(m.id, [suspendedId])).status).toBe(422);
+    expect((await assign(m.id, [randomUUID()])).status).toBe(422);
+    expect((await assign(m.id, [])).status).toBe(422);
+    expect((await as(vendorCookie, `/api/admin/master-workbooks/${m.id}/assignments`, 'POST', { vendorIds: [abbId] })).status).toBe(403);
+    expect((await as(vendorCookie, `/api/admin/master-workbooks/${m.id}/assignments`)).status).toBe(403);
+    expect((await assign(randomUUID(), [abbId])).status).toBe(404);
+    // nothing was created by the failed requests
+    expect((await db.select().from(s.vendorAssignments).where(eq(s.vendorAssignments.masterWorkbookId, m.id))).length).toBe(0);
+    await ok(admin(`/api/admin/master-workbooks/${m.id}`, 'PATCH', { archived: true }));
+    expect((await assign(m.id, [abbId])).status).toBe(409);
+  });
+
+  it('is all-or-nothing: one invalid vendor in the list creates no workbooks for the valid ones', async () => {
+    const m = await master(plcCat, 'Atomic master');
+    expect((await assign(m.id, [abbId, suspendedId])).status).toBe(422);
+    expect((await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.masterWorkbookId, m.id))).length).toBe(0);
+  });
+
+  it('keeps the Preview safeguard: a non-TEST_ master or vendor cannot be assigned in a Preview deployment', async () => {
+    const m = await master(plcCat, 'Preview master');
+    const prev = process.env.VERCEL_ENV;
+    process.env.VERCEL_ENV = 'preview';
+    try {
+      const r = await assign(m.id, [abbId]);
+      expect(r.status).toBe(403);
+      expect(r.body.error?.code ?? r.body.code).toBe('test_records_only');
+    } finally {
+      if (prev === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = prev;
+    }
+    expect((await db.select().from(s.vendorAssignments).where(eq(s.vendorAssignments.masterWorkbookId, m.id))).length).toBe(0);
+  });
+});

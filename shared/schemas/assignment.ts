@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+/** Max vendors per request keeps one assignment inside a single short transaction. */
+export const MAX_VENDORS_PER_ASSIGNMENT = 50;
+
+export const assignVendorsSchema = z.object({
+  vendorIds: z.array(z.uuid()).min(1, 'Select at least one vendor').max(MAX_VENDORS_PER_ASSIGNMENT),
+});
+export type AssignVendorsInput = z.infer<typeof assignVendorsSchema>;
+
+export interface AssignableVendor {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  assigned: boolean;
+}
+export interface AssignmentRow {
+  assignmentId: string;
+  vendorId: string;
+  vendorCode: string;
+  vendorName: string;
+  vendorStatus: string;
+  assignmentStatus: string;
+  assignedAt: string;
+  vendorWorkbookId: string;
+  workbookCode: string;
+  fileName: string;
+  workbookStatus: string;
+  lastActivityAt: string | null;
+  sheetCount: number;
+  submission: { round: number; status: string; submittedAt: string; reviewedAt: string | null } | null;
+}
+export interface AssignmentOverview {
+  masterWorkbookId: string;
+  categoryCode: string;
+  categoryName: string;
+  vendors: AssignableVendor[];
+  assignments: AssignmentRow[];
+}
+export interface AssignVendorsResult extends AssignmentOverview {
+  results: { vendorId: string; outcome: 'created' | 'reactivated' | 'unchanged'; workbookCode: string; sheetsAdded: number }[];
+}
