@@ -154,6 +154,7 @@ export function docToUniver(
     rowCount,
     columnCount,
     defaultColumnWidth: DEFAULT_COLUMN_WIDTH,
+    defaultStyle: { tb: 3 }, // word wrap on by default (3 = WrapStrategy.WRAP); row heights follow the text
     cellData,
     rowData,
     columnData,

@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { vendorApi, type MissingRequired } from '@/live/vendor-api';
 import { ErrorNote } from './ui';
+import { PageMenu } from './PageMenu';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
 
 interface Loaded {
@@ -38,7 +39,6 @@ export function VendorWorkbookPage() {
   }, [id, reloadKey]);
 
   const [engineReady, setEngineReady] = useState<number | null>(null);
-  const [showInfo, setShowInfo] = useState(false);
   const released = engineReady === reloadKey;
   const [missing, setMissing] = useState<MissingRequired[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -100,26 +100,6 @@ export function VendorWorkbookPage() {
 
   return (
     <>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-        <Link to="/vendor" className="text-navy-600 underline-offset-2 hover:underline">
-          ← My workbooks
-        </Link>
-        <span className="font-semibold text-navy-900">{workbook.name}</span>
-        <Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>
-        <Button variant="secondary" data-testid="info-toggle" aria-expanded={showInfo} onClick={() => setShowInfo((v) => !v)}>
-          {showInfo ? 'Hide details' : 'Details'}
-        </Button>
-        {workbook.canEdit && (
-          <Button className="ml-auto" data-testid="submit-workbook" disabled={submitting || !loaded.data} onClick={() => void submit(controller)}>
-            {submitting ? 'Submitting…' : 'Submit workbook'}
-          </Button>
-        )}
-      </div>
-      {showInfo && (
-        <p data-testid="workbook-info" className="mb-3 rounded-md border border-navy-100 bg-white p-3 text-xs text-navy-500">
-          <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
-        </p>
-      )}
       {!workbook.canEdit && (
         <p role="status" className="mb-3 rounded-md border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-800">
           This workbook is read-only because it has been submitted.
@@ -140,7 +120,7 @@ export function VendorWorkbookPage() {
           )}
         </div>
       )}
-      <div className="h-[calc(100vh-9rem)] min-h-[520px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
+      <div className="h-[calc(100vh-0.75rem)] min-h-[520px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
         {loaded.error && !loaded.data && !released ? (
           <div className="p-4">
             <ErrorNote message={loaded.error} />
@@ -157,6 +137,18 @@ export function VendorWorkbookPage() {
               vendorVersions={loaded.data?.versions}
               api={engineApi}
               readOnly={!workbook.canEdit}
+              toolbarLeading={
+                <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
+                  <p className="text-xs text-navy-500">
+                    <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
+                  </p>
+                  {workbook.canEdit && (
+                    <Button data-testid="submit-workbook" disabled={submitting || !loaded.data} onClick={() => void submit(controller)}>
+                      {submitting ? 'Submitting…' : 'Submit workbook'}
+                    </Button>
+                  )}
+                </PageMenu>
+              }
               onReload={reload}
               onController={(c) => {
                 setController(c);

@@ -33,6 +33,16 @@ export function AppShell() {
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const nav = user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV;
+  if (editorPage) {
+    // Workbook pages: no sidebar, banner or header; the page offers a single Menu button instead.
+    return (
+      <div className="min-h-screen bg-navy-50/40">
+        <main className="min-w-0 p-1">
+          <Outlet />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-navy-50/40">

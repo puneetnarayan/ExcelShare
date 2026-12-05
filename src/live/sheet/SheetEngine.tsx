@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
@@ -18,6 +18,8 @@ export interface SheetEngineProps {
   /** Called when the user must reload (conflict). */
   onReload: () => void;
   onController?: (c: SheetController | null) => void;
+  /** Placed first in the toolbar row (the page's menu button). */
+  toolbarLeading?: ReactNode;
 }
 
 const PANEL_KEY = 'bhq.settingsPanelOpen';
@@ -51,7 +53,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, cacheKey, onReload, onController }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, cacheKey, onReload, onController, toolbarLeading }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -126,14 +128,16 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
-      <div className="flex flex-wrap items-center gap-3 border-b border-navy-100 bg-white px-3 py-2">
+      <div className="flex flex-wrap items-center gap-3 border-b border-navy-100 bg-white px-3 py-1.5">
+        {toolbarLeading}
         <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${PHASE_STYLE[state.phase]}`}>
           {PHASE_TEXT[state.phase]}
           {state.phase === 'saved' && state.savedAt ? ` · ${state.savedAt.toLocaleTimeString()}` : ''}
         </span>
-        {mode === 'admin' && <span className="text-xs text-navy-500">Changes are saved automatically a moment after you stop typing.</span>}
-        {mode === 'vendor' && !readOnly && <span className="text-xs text-navy-500">Only the open cells can be edited. Your answers are saved automatically.</span>}
         <div className="ml-auto flex gap-2">
+          <Button data-testid="search-open" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
+            <span aria-hidden="true">🔍 </span>Search
+          </Button>
           {mode === 'admin' && !readOnly && (
             <Button data-testid="settings-toggle" variant="secondary" aria-expanded={panelOpen} aria-controls="settings-panel" onClick={togglePanel} title="Vendor permissions and validation for the selection">
               <span aria-hidden="true">⚙ </span>Settings

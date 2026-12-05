@@ -224,6 +224,9 @@ export class SheetController {
     for (const t of this.headerTimers.values()) clearTimeout(t);
     for (const d of this.disposers) d.dispose();
     this.disposers = [];
+    for (const d of [...this.guideDisposers, ...this.touchedDisposers]) d.dispose();
+    clearTimeout(this.guideTimer);
+    clearTimeout(this.touchedTimer);
     try {
       this.univer?.dispose();
     } catch {
@@ -366,6 +369,8 @@ export class SheetController {
     on(E.ActiveSheetChanged, () => {
       if (this.o.mode === 'admin') this.refreshHeaders(this.activeSheetId());
       this.reportSelection();
+      this.scheduleGuides();
+      this.paintTouched();
     });
     if (this.o.mode === 'admin') {
       on(E.ColumnHeaderPointerDown, (e: any) => this.onHeaderPress(e));
@@ -383,6 +388,7 @@ export class SheetController {
     // (e.g. the first click after load), so the underlying operation is observed as well.
     if (e?.id === 'sheet.operation.set-selections') {
       this.reportSelection();
+      this.scheduleGuides();
       return;
     }
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
@@ -466,10 +472,12 @@ export class SheetController {
           this.stampIds(id);
           const snap = this.snapshotApi();
           const plan = planSave(snap.sheets[id] as USheet, snap.styles, s.baseline, s.revision);
+          this.noteChangedCells(id, this.changedPositions(id, s));
           if (plan.hasChanges) await this.store.put({ key, userId: this.o.userId, mode: 'admin', sheetId: s.dbId, baseRevision: s.revision, savedAt: Date.now(), payload: plan.input });
           else await this.store.delete(key);
         } else {
           const edits = this.collectVendorEdits(id, s).edits;
+          this.noteChangedCells(id, this.changedPositions(id, s));
           if (edits.length) await this.store.put({ key, userId: this.o.userId, mode: 'vendor', sheetId: s.dbId, baseRevision: 0, savedAt: Date.now(), payload: edits });
           else await this.store.delete(key);
         }
@@ -486,6 +494,90 @@ export class SheetController {
       this.scheduleSync(true);
       this.setPhase('dirty', 'Could not save on this device; sending to the server now.');
     }
+  }
+
+  // ================================================================ visual aids (overlays only: never part of the data)
+  private guideDisposers: { dispose(): void }[] = [];
+  private guideTimer: ReturnType<typeof setTimeout> | undefined;
+  private touched = new Map<string, Set<string>>();
+  private touchedDisposers: { dispose(): void }[] = [];
+  private touchedTimer: ReturnType<typeof setTimeout> | undefined;
+  private static readonly MAX_TINTED = 400;
+
+  /** Opens Univer's own find dialog (also Ctrl+F). */
+  openSearch() {
+    void this.api.executeCommand('ui.operation.open-find-dialog');
+  }
+
+  private scheduleGuides() {
+    if (this.guideTimer) return;
+    this.guideTimer = setTimeout(() => {
+      this.guideTimer = undefined;
+      this.paintGuides();
+    }, 30);
+  }
+
+  /** The row and column of the active cell get a light tint; the cell itself a slightly stronger one. */
+  private paintGuides() {
+    for (const d of this.guideDisposers) d.dispose();
+    this.guideDisposers = [];
+    if (this.destroyed) return;
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      const cell = fSheet.getSelection()?.getCurrentCell?.();
+      if (!cell) return;
+      const data = this.sheetData(fSheet.getSheetId());
+      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
+      const rowRange = fSheet.getRange(cell.actualRow, 0, 1, data.columnCount);
+      const colRange = fSheet.getRange(0, cell.actualColumn, data.rowCount, 1);
+      const cellRange = fSheet.getRange(cell.actualRow, cell.actualColumn, 1, 1);
+      this.guideDisposers.push(rowRange.highlight({ ...none, fill: 'rgba(147, 197, 253, 0.16)' }));
+      this.guideDisposers.push(colRange.highlight({ ...none, fill: 'rgba(147, 197, 253, 0.16)' }));
+      this.guideDisposers.push(cellRange.highlight({ ...none, fill: 'rgba(129, 140, 248, 0.22)' }));
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('guide paint failed', err);
+    }
+  }
+
+  /** Remembers which cells differ from the last saved/loaded state (kept for the session) and tints them softly. */
+  private noteChangedCells(univerId: string, positions: { r: number; c: number }[]) {
+    if (!positions.length) return;
+    const set = this.touched.get(univerId) ?? new Set<string>();
+    for (const { r, c } of positions) set.add(`${r}:${c}`);
+    this.touched.set(univerId, set);
+    if (this.touchedTimer) return;
+    this.touchedTimer = setTimeout(() => {
+      this.touchedTimer = undefined;
+      this.paintTouched();
+    }, 300);
+  }
+
+  private paintTouched() {
+    for (const d of this.touchedDisposers) d.dispose();
+    this.touchedDisposers = [];
+    if (this.destroyed) return;
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      const set = this.touched.get(fSheet.getSheetId());
+      if (!set) return;
+      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
+      let n = 0;
+      for (const key of set) {
+        if (n++ >= SheetController.MAX_TINTED) break;
+        const [r, c] = key.split(':').map(Number) as [number, number];
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(253, 224, 71, 0.28)' }));
+      }
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('change tint failed', err);
+    }
+  }
+
+  private changedPositions(univerId: string, s: SheetState): { r: number; c: number }[] {
+    const snap = this.snapshotApi();
+    const { snapshot, cells } = readSheet(snap.sheets[univerId] as USheet, snap.styles);
+    const out: { r: number; c: number }[] = [];
+    for (const c of cells) if (s.baseline.cellKeys.get(c.key) !== snapshot.cellKeys.get(c.key)) out.push({ r: c.r, c: c.c });
+    return out;
   }
 
   private wantSelection = false;
