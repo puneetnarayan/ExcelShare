@@ -65,6 +65,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [ready, setReady] = useState(false);
   // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [freezeOpen, setFreezeOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(readPanelPref);
   const togglePanel = () =>
     setPanelOpen((open) => {
@@ -137,6 +138,18 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   }, [toolsOpen]);
 
   useEffect(() => {
+    if (!freezeOpen) return;
+    const away = (e: MouseEvent) => !(e.target as HTMLElement).closest('[data-testid="freeze-menu"],[data-testid="freeze-toggle"]') && setFreezeOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setFreezeOpen(false);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [freezeOpen]);
+
+  useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
@@ -146,7 +159,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
     <div className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
       <div className="flex flex-wrap items-center gap-2 border-b border-navy-100 bg-white px-2 py-0.5">
         {toolbarLeading}
-        <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]}`}>
+        <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]} ${['dirty', 'local', 'saving'].includes(state.phase) ? 'heartbeat' : ''}`}>
           {PHASE_TEXT[state.phase]}
           {state.phase === 'saved' && state.savedAt ? ` · ${state.savedAt.toLocaleTimeString()}` : ''}
         </span>
@@ -154,6 +167,39 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           <Button data-testid="tools-toggle" size="sm" variant="secondary" aria-expanded={toolsOpen} onClick={() => setToolsOpen((o) => !o)} disabled={!ready} title="Formatting, insert, formulas, data and view tools">
             Tools <span aria-hidden="true">{toolsOpen ? '▴' : '▾'}</span>
           </Button>
+          {mode === 'admin' && !readOnly && (
+            <div className="relative">
+              <Button data-testid="freeze-toggle" size="sm" variant="secondary" aria-expanded={freezeOpen} aria-haspopup="true" disabled={!ready} onClick={() => setFreezeOpen((o) => !o)} title="Freeze rows and columns at the selection">
+                <span aria-hidden="true">❄ </span>Freeze <span aria-hidden="true">▾</span>
+              </Button>
+              {freezeOpen && (
+                <div role="menu" data-testid="freeze-menu" className="absolute right-0 top-8 z-40 w-56 rounded-md border border-navy-200 bg-white py-1 text-sm shadow-lg">
+                  {(
+                    [
+                      ['row', 'Freeze up to selected row'],
+                      ['column', 'Freeze up to selected column'],
+                      ['cell', 'Freeze up to selected cell (row + column)'],
+                      ['none', 'Unfreeze all'],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      role="menuitem"
+                      data-testid={`freeze-${kind}`}
+                      className="block w-full px-3 py-1.5 text-left text-navy-800 hover:bg-navy-50"
+                      onClick={() => {
+                        controller.current?.freezeTo(kind);
+                        setFreezeOpen(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
             <span aria-hidden="true">🔍 </span>Search
           </Button>
@@ -167,7 +213,6 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
               data-testid="save-now"
               size="sm"
               variant="secondary"
-              className={['dirty', 'local', 'error'].includes(state.phase) ? 'heartbeat' : ''}
               disabled={state.phase === 'saved' || state.phase === 'saving' || state.phase === 'conflict'}
               onClick={() => void controller.current?.flush()}
             >

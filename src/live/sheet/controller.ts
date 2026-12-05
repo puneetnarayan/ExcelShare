@@ -507,6 +507,33 @@ export class SheetController {
   private touchedTimer: ReturnType<typeof setTimeout> | undefined;
   private static readonly MAX_TINTED = 400;
 
+  /**
+   * Freezes the rows above and including the active cell's row and/or the columns up to and including its column
+   * (Univer's own menu only offers the first row / column). Stored with the sheet like any other freeze.
+   */
+  freezeTo(kind: 'row' | 'column' | 'cell' | 'none') {
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      if (kind === 'none') {
+        fSheet.setFrozenRows(0);
+        fSheet.setFrozenColumns(0);
+        this.o.onNotice('Freeze removed.');
+        return;
+      }
+      const cell = fSheet.getSelection()?.getCurrentCell?.();
+      if (!cell) {
+        this.o.onNotice('Select a cell first.');
+        return;
+      }
+      if (kind !== 'column') fSheet.setFrozenRows(cell.actualRow + 1);
+      if (kind !== 'row') fSheet.setFrozenColumns(cell.actualColumn + 1);
+      this.o.onNotice(kind === 'row' ? `Frozen: rows 1 to ${cell.actualRow + 1}.` : kind === 'column' ? `Frozen: columns up to ${colLetters(cell.actualColumn)}.` : `Frozen: rows 1 to ${cell.actualRow + 1} and columns up to ${colLetters(cell.actualColumn)}.`);
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('freeze failed', err);
+      this.o.onNotice('Could not freeze here.');
+    }
+  }
+
   /** Opens Univer's own find dialog (also Ctrl+F). */
   openSearch() {
     void this.api.executeCommand('ui.operation.open-find-dialog');
