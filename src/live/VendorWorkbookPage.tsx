@@ -38,6 +38,7 @@ export function VendorWorkbookPage() {
   }, [id, reloadKey]);
 
   const [engineReady, setEngineReady] = useState<number | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
   const released = engineReady === reloadKey;
   const [missing, setMissing] = useState<MissingRequired[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -99,28 +100,26 @@ export function VendorWorkbookPage() {
 
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-2 text-sm text-navy-600">
-        <Link to="/vendor" className="underline-offset-2 hover:underline">
-          My workbooks
-        </Link>{' '}
-        / <span className="text-navy-900">{workbook.fileName}</span>
-      </nav>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight text-navy-900">{workbook.name}</h1>
-            <Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>
-          </div>
-          <p className="mt-1 text-xs text-navy-500">
-            <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
-          </p>
-        </div>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+        <Link to="/vendor" className="text-navy-600 underline-offset-2 hover:underline">
+          ← My workbooks
+        </Link>
+        <span className="font-semibold text-navy-900">{workbook.name}</span>
+        <Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>
+        <Button variant="secondary" data-testid="info-toggle" aria-expanded={showInfo} onClick={() => setShowInfo((v) => !v)}>
+          {showInfo ? 'Hide details' : 'Details'}
+        </Button>
         {workbook.canEdit && (
-          <Button data-testid="submit-workbook" disabled={submitting || !loaded.data} onClick={() => void submit(controller)}>
+          <Button className="ml-auto" data-testid="submit-workbook" disabled={submitting || !loaded.data} onClick={() => void submit(controller)}>
             {submitting ? 'Submitting…' : 'Submit workbook'}
           </Button>
         )}
       </div>
+      {showInfo && (
+        <p data-testid="workbook-info" className="mb-3 rounded-md border border-navy-100 bg-white p-3 text-xs text-navy-500">
+          <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
+        </p>
+      )}
       {!workbook.canEdit && (
         <p role="status" className="mb-3 rounded-md border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-800">
           This workbook is read-only because it has been submitted.
@@ -141,7 +140,7 @@ export function VendorWorkbookPage() {
           )}
         </div>
       )}
-      <div className="h-[calc(100vh-15rem)] min-h-[520px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
+      <div className="h-[calc(100vh-9rem)] min-h-[520px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
         {loaded.error && !loaded.data && !released ? (
           <div className="p-4">
             <ErrorNote message={loaded.error} />

@@ -19,6 +19,7 @@ export function WorkbookEditorPage() {
   const categories = useLoad(() => adminApi.listCategories(), []);
   const { toasts, push, dismiss } = useToasts();
   const [editingDetails, setEditingDetails] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -86,41 +87,43 @@ export function WorkbookEditorPage() {
 
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-2 text-sm text-navy-600">
-        <Link to="/admin/workbooks" className="underline-offset-2 hover:underline">
-          Master workbooks
-        </Link>{' '}
-        / <span className="text-navy-900">{workbook.name}</span>
-      </nav>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight text-navy-900">{workbook.name}</h1>
-            <Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>
-          </div>
-          {workbook.description && <p className="mt-1 max-w-2xl text-sm text-navy-600">{workbook.description}</p>}
-          <p className="mt-1 text-xs text-navy-500">
-            <span className="font-mono">{workbook.code}</span> · {workbook.categoryName} ({workbook.categoryCode}) · {workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`} · created{' '}
-            {formatDate(workbook.createdAt)} · last modified {formatDate(workbook.updatedAt)}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {!archivedWorkbook && (
-            <Button variant="secondary" onClick={() => setEditingDetails(true)} disabled={busy}>
-              Rename / details
-            </Button>
-          )}
-          {archivedWorkbook ? (
-            <Button onClick={() => void act(() => adminApi.updateWorkbook(id, { archived: false }), 'Workbook restored')} disabled={busy}>
-              Restore workbook
-            </Button>
-          ) : (
-            <Button variant="secondary" onClick={() => setConfirmArchive(true)} disabled={busy}>
-              Archive
-            </Button>
-          )}
-        </div>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+        <Link to="/admin/workbooks" className="text-navy-600 underline-offset-2 hover:underline">
+          ← Master workbooks
+        </Link>
+        <span className="font-semibold text-navy-900">{workbook.name}</span>
+        <Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>
+        <Button variant="secondary" data-testid="info-toggle" aria-expanded={showInfo} onClick={() => setShowInfo((v) => !v)}>
+          {showInfo ? 'Hide details' : 'Details'}
+        </Button>
       </div>
+      {showInfo && (
+        <div data-testid="workbook-info" className="mb-3 flex flex-wrap items-start justify-between gap-3 rounded-md border border-navy-100 bg-white p-3">
+          <div>
+            {workbook.description && <p className="max-w-2xl text-sm text-navy-600">{workbook.description}</p>}
+            <p className="mt-1 text-xs text-navy-500">
+              <span className="font-mono">{workbook.code}</span> · {workbook.categoryName} ({workbook.categoryCode}) · {workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`} · created{' '}
+              {formatDate(workbook.createdAt)} · last modified {formatDate(workbook.updatedAt)}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {!archivedWorkbook && (
+              <Button variant="secondary" onClick={() => setEditingDetails(true)} disabled={busy}>
+                Rename / details
+              </Button>
+            )}
+            {archivedWorkbook ? (
+              <Button onClick={() => void act(() => adminApi.updateWorkbook(id, { archived: false }), 'Workbook restored')} disabled={busy}>
+                Restore workbook
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={() => setConfirmArchive(true)} disabled={busy}>
+                Archive
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
       {archivedWorkbook && (
         <p role="status" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           This workbook is archived and read-only. Restore it to make changes.
@@ -148,7 +151,7 @@ export function WorkbookEditorPage() {
         </details>
       )}
 
-      <div className="h-[calc(100vh-15rem)] min-h-[560px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
+      <div className="h-[calc(100vh-9rem)] min-h-[560px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
         {docs.error && !docs.data && !released ? (
           <div className="p-4">
             <ErrorNote message={docs.error} />
