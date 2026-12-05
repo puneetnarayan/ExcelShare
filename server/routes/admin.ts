@@ -20,6 +20,7 @@ import {
   updateWorkbookSchema,
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
+import { assignVendorsSchema } from '../../shared/schemas/assignment.js';
 import { createVendorSchema } from '../../shared/schemas/vendor.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
 import { notFound, validationFailed } from '../http/errors.js';
@@ -56,6 +57,7 @@ import {
   updateWorkbook,
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
+import { assignVendors, getAssignments } from '../services/assignments.js';
 
 const idSchema = z.uuid();
 /** Path ids are validated before touching the database; malformed ids are plain 404s. */
@@ -182,6 +184,18 @@ const masterWorkbookItem = defineRoute({
   }),
 });
 
+const workbookAssignments = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'masterWorkbooks:read' },
+    handler: async ({ db, params }) => ({ ...(await getAssignments(db, idParam(params))) }),
+  }),
+  POST: endpoint({
+    policy: { permission: 'assignments:write' },
+    body: assignVendorsSchema,
+    handler: async (c) => ({ ...(await assignVendors(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+});
+
 const workbookSheets = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
@@ -290,6 +304,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/categories/:id', route: categoryItem },
   { pattern: '/api/admin/master-workbooks', route: masterWorkbooksCollection },
   { pattern: '/api/admin/master-workbooks/:id', route: masterWorkbookItem },
+  { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },
   { pattern: '/api/admin/sheets/:id', route: sheetItem },

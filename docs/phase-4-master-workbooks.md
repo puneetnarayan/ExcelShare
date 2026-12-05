@@ -142,3 +142,16 @@ Status text: *Saving locally…* -> *Saved on this device · syncing soon* -> *S
 
 ### Main menu
 The left menu is collapsed on every page; the ☰ button in the header opens/closes it. Workbook editor pages use almost the full window width.
+
+## Phase 5 - Vendor assignment and workbook generation
+
+**No database change.** Phase 1 already has `vendor_assignments` (one per master + vendor), `vendor_workbooks` and `vendor_sheets`; Phase 5 only writes to them.
+
+- Master workbook page: **Menu -> Assign vendors**. Lists every ACTIVE vendor not yet assigned (filterable, multi-select) and a table of assigned vendors with assignment status, workbook status (Not started / In progress / Submitted / ...), latest submission round and date, and last activity.
+- `GET /api/admin/master-workbooks/:id/assignments` (overview) and `POST` with `{ vendorIds }` (assign; ADMIN only, 50 vendors max).
+- One transaction per request: the master row is locked, every vendor is checked (exists, ACTIVE), and for each vendor an assignment, a vendor workbook and one vendor sheet per active master worksheet are created. Any failure rolls back everything.
+- Workbook code = master **category code** + `_` + vendor code (`BHQ_PLC_ABB`, file `BHQ_PLC_ABB.xlsx`). If another master of the same category already used it for that vendor, `_2`, `_3` ... is appended. One vendor can hold workbooks from any number of categories.
+- Idempotent: assigning again creates nothing; it only adds worksheets that were added to the master afterwards, and re-activates a revoked assignment.
+- Independence: the structure (columns, rows, cell permissions, validations, formatting) is read from the master by stable ids when the vendor opens the workbook, so permissions and restrictions are exactly the master's. Vendor answers go only to `vendor_responses` of that vendor's own `vendor_sheet`; there is no write path into `master_*` tables or another vendor's rows (tests assert both).
+- Preview safeguard: in Preview the master and every selected vendor must be TEST_ records (403 `test_records_only`).
+- Not included: revoking an assignment, publishing master versions and syncing structure changes to vendors (a later phase). Adding a worksheet to the master reaches vendors by assigning again.

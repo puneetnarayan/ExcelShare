@@ -1,3 +1,4 @@
+import type { AssignmentOverview, AssignVendorsResult } from '@shared/schemas/assignment';
 import type {
   AdminCategory,
   AdminDashboard,
@@ -50,6 +51,8 @@ export const adminApi = {
   getWorkbook: (id: string) => api.get<WorkbookDetail>(`/api/admin/master-workbooks/${id}`),
   updateWorkbook: (id: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/master-workbooks/${id}`, body),
 
+  getAssignments: (workbookId: string) => api.get<AssignmentOverview>(`/api/admin/master-workbooks/${workbookId}/assignments`),
+  assignVendors: (workbookId: string, vendorIds: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds }),
   createSheet: (workbookId: string, name: string) => api.post<WorkbookDetail & { sheetId: string }>(`/api/admin/master-workbooks/${workbookId}/sheets`, { name }),
   updateSheet: (sheetId: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/sheets/${sheetId}`, body),
   reorderSheets: (workbookId: string, ids: string[]) => api.post<WorkbookDetail>(`/api/admin/master-workbooks/${workbookId}/sheets/reorder`, { ids }),

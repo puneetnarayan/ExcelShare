@@ -10,6 +10,7 @@ import { ToastRegion, useToasts } from './editor/toasts';
 import { WorkbookForm } from './editor/WorkbookForm';
 import { ErrorNote, formatDate } from './ui';
 import { PageMenu } from './PageMenu';
+import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
 
 /** /admin/workbooks/:id - workbook details, worksheet tabs and the spreadsheet editor. */
@@ -21,6 +22,7 @@ export function WorkbookEditorPage() {
   const { toasts, push, dismiss } = useToasts();
   const [editingDetails, setEditingDetails] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const workbook = wb.data?.workbook;
@@ -135,6 +137,9 @@ export function WorkbookEditorPage() {
                   <p className="text-xs text-navy-500">
                     <span className="font-mono">{workbook.code}</span> · {workbook.categoryName} ({workbook.categoryCode}) · {workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`} · created {formatDate(workbook.createdAt)} · last modified {formatDate(workbook.updatedAt)}
                   </p>
+                  <Button data-testid="assign-open" onClick={() => setAssigning(true)}>
+                    Assign vendors
+                  </Button>
                   <div className="flex gap-2">
                     {!archivedWorkbook && (
                       <Button variant="secondary" onClick={() => setEditingDetails(true)} disabled={busy}>
@@ -165,6 +170,7 @@ export function WorkbookEditorPage() {
         )}
       </div>
 
+      {assigning && <AssignVendorsDialog workbookId={id} readOnly={archivedWorkbook} onClose={() => setAssigning(false)} onAssigned={(m) => push('success', m)} />}
       {editingDetails && (
         <WorkbookForm
           initial={{ name: workbook.name, description: workbook.description ?? '', categoryId: workbook.categoryId }}
