@@ -116,3 +116,26 @@ plus *unsupported* features (charts, pivots, images, comments, macros, external 
 ### Known limits
 Vendor row deletion (`allowVendorDelete`) is stored but there is no vendor delete endpoint yet. Univer's own Data Validation dialog rules are not persisted (use the config panel).
 Rich-text runs are flattened to plain text. Date validation rules are not imported. Merges/freeze are stored as indexes within an atomic save.
+
+## Phase 4C - Settings drawer, column lock toggle, local cache and controlled sync
+
+### Settings panel
+The cell/row/column settings panel is closed by default and opens from the **Settings** button above the grid (close with the button again or the x in the panel). The grid takes the full width when it is closed and no space is reserved. The choice is remembered for the browser session (`sessionStorage`).
+
+### Column lock toggle (Admin)
+Double-clicking a column header toggles that column between *editable by vendors* (owner VENDOR) and *locked* (owner MASTER). Headers show a lock / open-lock badge (green tint when open) and a short notice confirms the change. It uses the existing column setting, so the precedence is unchanged: **hidden > locked row > cell override > row override > column**. A cell with its own explicit setting keeps it; the notice says how many such cells the column has. The vendor API checks the current setting on every write, so a change made while a vendor has the sheet open applies to their next save (403). Presses on a column border (resize / auto-fit) never toggle. The same setting is available in the panel ("Vendors can edit this column").
+
+### Local cache and sync
+1. Every edit updates the grid immediately.
+2. Within ~250 ms (at most every 2 s while typing continues) the pending **diff** is written to IndexedDB (`bhq-sheet-drafts`).
+3. After 15 s without edits the diff is sent to the server in one request; no unsynced change waits longer than **10 minutes**. *Save now* syncs immediately. Leaving the tab/page, and coming back online, also trigger a sync (best effort; the change is already on the device).
+4. Failures keep the draft and retry with growing delays (5 s, 15 s, 45 s ... up to 5 min); *Retry now* resets the delay. Offline, nothing is sent and the status says so.
+5. Only what was actually synced is removed from the cache; edits made while a request is in flight stay.
+
+Status text: *Saving locally…* -> *Saved on this device · syncing soon* -> *Syncing…* -> *All changes saved*, or *Sync failed* (with Retry).
+
+**Integrity.** The server's revision check (admin) and per-answer version check (vendor) are unchanged. A draft is re-applied after a reload only if the sheet's revision is the one it was made against (vendor: each answer's version still matches and the cell is still editable). Otherwise it is **not applied**: the editor shows the server data and offers to discard the old draft. A sync whose reply was lost is recognised on retry (the server already holds the same content) and is not reported as a conflict. Admin master data and vendor responses use separate cache keys (`admin:<user>:...` / `vendor:<user>:<vendor workbook>:...`) and separate endpoints.
+
+**Security.** Drafts contain only unsynced cell edits. IndexedDB is not encrypted: anyone with access to the signed-in browser profile can read it, so it is emptied at sign-out (after trying to sync; if something could not be sent you are asked first), other users' drafts are purged at sign-in, and drafts older than 30 days are ignored.
+
+**Limits.** New/renamed/archived/reordered worksheet *tabs* are not part of a draft and are sent within ~1.5 s instead. Browsers do not guarantee code runs on shutdown (keepalive requests are capped at ~64 KB, larger changes rely on the local copy). Two people editing the same sheet is still "first save wins": the second gets *Reload needed*, their edits stay in the cache and are offered back only if the sheet is unchanged.

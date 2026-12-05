@@ -437,3 +437,86 @@ export function listRuleSegments(sheet: USheet, lastRow: number, lastColumn: num
   }
   return out;
 }
+
+// ================================================================ restoring unsynced local changes
+const isEmptyCell = (c: DocCell) => c.v === null && !c.f && !c.s && !(c.p && Object.keys(c.p).length);
+
+/**
+ * Admin: lays a locally stored diff (what saveSheetDocument would have received) over the server's document.
+ * Cells are matched by row/column ID, never by position, so structural edits in the diff are handled correctly.
+ * Only call this when the diff's baseRevision equals the document's revision.
+ */
+export function applyAdminDraft(doc: LoadedDocument, draft: SaveSheetDocumentInput): LoadedDocument {
+  const byKey = new Map<string, DocCell>();
+  const styles: Record<string, Style> = { ...doc.styles };
+  for (const c of doc.cells) {
+    const row = doc.rows[c.r];
+    const col = doc.columns[c.c];
+    if (row && col) byKey.set(`${row.id}|${col.id}`, c);
+  }
+  for (const c of draft.cells) {
+    const row = draft.rows[c.r];
+    const col = draft.columns[c.c];
+    if (!row || !col) continue;
+    const key = `${row.id}|${col.id}`;
+    if (isEmptyCell(c)) byKey.delete(key);
+    else {
+      let s: string | undefined;
+      if (c.s && draft.styles[c.s]) {
+        s = `draft_${c.s}`;
+        styles[s] = draft.styles[c.s] as Style;
+      }
+      byKey.set(key, { r: 0, c: 0, v: c.v, ...(c.f ? { f: c.f } : {}), ...(s ? { s } : {}), ...(c.p ? { p: c.p } : {}) });
+    }
+  }
+  const rowIndex = new Map(draft.rows.map((r, i) => [r.id, i]));
+  const colIndex = new Map(draft.columns.map((c, i) => [c.id, i]));
+  const cells: DocCell[] = [];
+  for (const [key, c] of byKey) {
+    const [rowId, colId] = key.split('|') as [string, string];
+    const r = rowIndex.get(rowId);
+    const cc = colIndex.get(colId);
+    if (r !== undefined && cc !== undefined) cells.push({ ...c, r, c: cc });
+  }
+  return { ...doc, columns: draft.columns, rows: draft.rows, cells, styles, config: draft.config };
+}
+
+export interface VendorDraftEdit {
+  rowId: string;
+  columnId: string;
+  value: DocCell['v'];
+  formula: string | null;
+  expectedVersion: number;
+}
+/**
+ * Vendor: re-applies stored answers. An answer is skipped (and reported) when the cell is no longer editable here, no
+ * longer exists, or the server's version of it moved on since the answer was typed - newer server data always wins.
+ */
+export function applyVendorDraft(doc: LoadedDocument, edits: VendorDraftEdit[], versions: Map<string, number>): { doc: LoadedDocument; applied: VendorDraftEdit[]; skipped: VendorDraftEdit[] } {
+  const rowIndex = new Map(doc.rows.map((r, i) => [r.id, i]));
+  const colIndex = new Map(doc.columns.map((c, i) => [c.id, i]));
+  const cells = new Map<string, DocCell>(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
+  const applied: VendorDraftEdit[] = [];
+  const skipped: VendorDraftEdit[] = [];
+  for (const e of edits) {
+    const r = rowIndex.get(e.rowId);
+    const c = colIndex.get(e.columnId);
+    const prev = cells.get(`${r}|${c}`);
+    // Never restore an answer into a cell that the Admin has locked or hidden in the meantime.
+    const editable = r !== undefined && c !== undefined && effectiveCellAccess(doc.columns[c]!, doc.rows[r]!, prev?.p ?? null).editable;
+    if (r === undefined || c === undefined || !editable || (versions.get(`${e.rowId}|${e.columnId}`) ?? 0) !== e.expectedVersion) {
+      skipped.push(e);
+      continue;
+    }
+    cells.set(`${r}|${c}`, { ...(prev ?? {}), r, c, v: e.value, ...(e.formula ? { f: e.formula } : { f: undefined }) } as DocCell);
+    applied.push(e);
+  }
+  return { doc: { ...doc, cells: [...cells.values()] }, applied, skipped };
+}
+
+/** True when the server already holds exactly what `local` holds (used to recognise a save whose reply was lost). */
+export function snapshotsEqual(a: Snapshot, b: Snapshot): boolean {
+  if (a.layoutKey !== b.layoutKey || a.cellKeys.size !== b.cellKeys.size) return false;
+  for (const [k, v] of a.cellKeys) if (b.cellKeys.get(k) !== v) return false;
+  return true;
+}

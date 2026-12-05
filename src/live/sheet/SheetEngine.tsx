@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
 import { ConfigPanel } from './ConfigPanel';
 import { SheetController, type EngineApi, type Mode, type SaveState, type SelectionInfo } from './controller';
@@ -12,6 +13,8 @@ export interface SheetEngineProps {
   /** Vendor mode: answered-cell versions per sheet, for conflict detection. */
   vendorVersions?: Record<string, Map<string, number>>;
   readOnly?: boolean;
+  /** Extra namespace for the local cache, e.g. the vendor workbook id. Drafts are keyed by mode, user and this. */
+  cacheKey?: string;
   /** Called when the user must reload (conflict). */
   onReload: () => void;
   onController?: (c: SheetController | null) => void;
@@ -29,16 +32,18 @@ function readPanelPref(): boolean {
 
 const PHASE_TEXT: Record<SaveState['phase'], string> = {
   idle: 'Ready',
-  dirty: 'Unsaved changes',
-  saving: 'Saving…',
+  dirty: 'Saving locally…',
+  local: 'Saved on this device · syncing soon',
+  saving: 'Syncing…',
   saved: 'All changes saved',
-  error: 'Not saved',
+  error: 'Sync failed',
   conflict: 'Reload needed',
   readonly: 'Read only',
 };
 const PHASE_STYLE: Record<SaveState['phase'], string> = {
   idle: 'bg-navy-100 text-navy-700',
   dirty: 'bg-amber-100 text-amber-900',
+  local: 'bg-sky-100 text-sky-900',
   saving: 'bg-blue-100 text-blue-900',
   saved: 'bg-emerald-100 text-emerald-900',
   error: 'bg-red-100 text-red-900',
@@ -46,7 +51,10 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, onReload, onController }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, cacheKey, onReload, onController }: SheetEngineProps) {
+  const { state: auth } = useAuth();
+  const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
+  const [stale, setStale] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const controller = useRef<SheetController | null>(null);
   const [state, setState] = useState<SaveState>({ phase: readOnly ? 'readonly' : 'idle' });
@@ -66,6 +74,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [panelController, setPanelController] = useState<SheetController | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Changes already written to this device ("local") survive closing the tab; only the other states warn.
   useUnsavedGuard(['dirty', 'saving', 'error', 'conflict'].includes(state.phase));
 
   useEffect(() => {
@@ -77,13 +86,16 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       onState: setState,
       onSelection: setSelection,
       onNotice: (m) => setNotice(m),
+      ...(userId ? { userId, cachePrefix: `${mode}:${userId}${cacheKey ? `:${cacheKey}` : ''}` } : {}),
+      onStale: setStale,
+      // Development builds only: lets the browser tests shorten the timers.
+      ...(import.meta.env.DEV ? { sync: (window as unknown as { __BHQ_SYNC?: Record<string, number> }).__BHQ_SYNC } : {}),
     });
     controller.current = c;
     let cancelled = false;
-    c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs)
+    c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs, vendorVersions)
       .then(() => {
         if (cancelled) return;
-        if (vendorVersions) for (const [id, v] of Object.entries(vendorVersions)) c.setVendorVersions(id, v);
         setPanelController(c);
         setReady(true);
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
@@ -94,12 +106,17 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       cancelled = true;
       onController?.(null);
       // Univer unmounts its own React roots on dispose; doing that while React is rendering is unsafe, so defer it.
-      setTimeout(() => c.destroy(), 0);
+      // It first tries to send anything still pending (the change is on this device either way).
+      setTimeout(() => void c.destroyAfterSync(), 0);
       controller.current = null;
     };
     // The editor is created once per mount; the page remounts it (key) to reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    panelController?.setSelectionReporting(panelOpen);
+  }, [panelController, panelOpen]);
 
   useEffect(() => {
     if (!notice) return;
@@ -135,8 +152,22 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           {state.phase === 'conflict' ? (
             <Button variant="secondary" onClick={onReload}>Reload worksheet</Button>
           ) : (
-            <Button variant="secondary" onClick={() => void controller.current?.flush()}>Retry</Button>
+            <Button variant="secondary" onClick={() => void controller.current?.retryNow()}>Retry now</Button>
           )}
+        </div>
+      )}
+      {stale > 0 && (
+        <div role="alert" data-testid="stale-draft" className="flex flex-wrap items-center gap-3 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span>Unsynced changes from an earlier session were found on this device, but the worksheet has changed on the server since, so they were not applied.</span>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              void controller.current?.discardStaleDrafts();
+              setStale(0);
+            }}
+          >
+            Discard them
+          </Button>
         </div>
       )}
       {loadError && <p role="alert" className="p-4 text-sm text-red-800">{loadError}</p>}

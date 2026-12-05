@@ -1,0 +1,133 @@
+/*
+ * Durable local copy of changes that have not reached the database yet.
+ *
+ * - IndexedDB (raw API, no dependency). A record is the DIFF the editor would send, not the whole workbook.
+ * - Every record carries the user it belongs to; another user's records are never read and are purged at sign-in.
+ * - Records are removed on sign-out, after a successful sync, and after 30 days.
+ * - IndexedDB is not encrypted: anyone with access to the signed-in browser profile can read it. That is why it is
+ *   emptied at sign-out and why nothing but unsynced edits (never credentials or tokens) is stored.
+ */
+
+export interface DraftRecord {
+  key: string;
+  userId: string;
+  mode: 'admin' | 'vendor';
+  sheetId: string;
+  /** Admin: the sheet revision the diff is based on. Vendor: 0 (versions are per cell, inside the payload). */
+  baseRevision: number;
+  savedAt: number;
+  payload: unknown;
+}
+
+export interface DraftStore {
+  readonly durable: boolean;
+  get(key: string): Promise<DraftRecord | null>;
+  put(rec: DraftRecord): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Removes every record that does not belong to `userId` (and expired ones). */
+  purgeExcept(userId: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+const DB_NAME = 'bhq-sheet-drafts';
+const STORE = 'drafts';
+const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB is not available'));
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'key' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
+    req.onblocked = () => reject(new Error('IndexedDB is blocked'));
+  });
+}
+
+function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+  return openDb().then(
+    (db) =>
+      new Promise<T | undefined>((resolve, reject) => {
+        const tx = db.transaction(STORE, mode);
+        const req = fn(tx.objectStore(STORE));
+        tx.oncomplete = () => {
+          db.close();
+          resolve(req ? req.result : undefined);
+        };
+        tx.onerror = tx.onabort = () => {
+          db.close();
+          reject(tx.error ?? new Error('IndexedDB transaction failed'));
+        };
+      }),
+  );
+}
+
+export const indexedDbStore: DraftStore = {
+  durable: true,
+  async get(key) {
+    const rec = (await run<DraftRecord>('readonly', (s) => s.get(key))) ?? null;
+    if (rec && Date.now() - rec.savedAt > MAX_AGE_MS) {
+      await this.delete(key);
+      return null;
+    }
+    return rec;
+  },
+  async put(rec) {
+    await run('readwrite', (s) => {
+      s.put(rec);
+    });
+  },
+  async delete(key) {
+    await run('readwrite', (s) => {
+      s.delete(key);
+    });
+  },
+  async purgeExcept(userId) {
+    await run('readwrite', (s) => {
+      const cur = s.openCursor();
+      cur.onsuccess = () => {
+        const c = cur.result;
+        if (!c) return;
+        const r = c.value as DraftRecord;
+        if (r.userId !== userId || Date.now() - r.savedAt > MAX_AGE_MS) c.delete();
+        c.continue();
+      };
+    });
+  },
+  async clear() {
+    await run('readwrite', (s) => {
+      s.clear();
+    });
+  },
+};
+
+/** Used by tests, and when IndexedDB is unavailable (then nothing survives a reload, and the UI says so). */
+export function memoryStore(): DraftStore {
+  const m = new Map<string, DraftRecord>();
+  return {
+    durable: false,
+    get: async (k) => structuredClone(m.get(k) ?? null),
+    put: async (r) => void m.set(r.key, structuredClone(r)),
+    delete: async (k) => void m.delete(k),
+    purgeExcept: async (u) => void [...m].forEach(([k, r]) => r.userId !== u && m.delete(k)),
+    clear: async () => m.clear(),
+  };
+}
+
+// ---------------------------------------------------------------- pending-sync registry (sign-out safety)
+export interface PendingSource {
+  /** Tries to send everything now. Resolves when finished (successfully or not). */
+  flush(): Promise<void>;
+  hasUnsynced(): boolean;
+}
+const sources = new Set<PendingSource>();
+export function registerPending(src: PendingSource): () => void {
+  sources.add(src);
+  return () => void sources.delete(src);
+}
+export const hasUnsyncedWork = () => [...sources].some((s) => s.hasUnsynced());
+export async function flushAllPending(timeoutMs = 8000): Promise<void> {
+  await Promise.race([Promise.allSettled([...sources].map((s) => s.flush())), new Promise((r) => setTimeout(r, timeoutMs))]);
+}

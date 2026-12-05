@@ -37,13 +37,25 @@ export function VendorWorkbookPage() {
     return { docs, versions };
   }, [id, reloadKey]);
 
+  const [engineReady, setEngineReady] = useState<number | null>(null);
+  const released = engineReady === reloadKey;
   const [missing, setMissing] = useState<MissingRequired[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const engineApi = useMemo<EngineApi>(
     () => ({
-      saveResponses: async (sheetId, edits) => ({ versions: (await vendorApi.saveResponses(id, sheetId, { edits })).result.versions }),
+      saveResponses: async (sheetId, edits, opts) => ({ versions: (await vendorApi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
+      loadSheet: async (sheetId) => {
+        const d = (await vendorApi.document(id, sheetId)).document;
+        const versions = new Map<string, number>();
+        for (const c of d.cells) {
+          const row = d.rows[c.r];
+          const col = d.columns[c.c];
+          if (c.ver && row && col) versions.set(`${row.id}|${col.id}`, c.ver);
+        }
+        return { doc: { sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config }, versions };
+      },
     }),
     [id],
   );
@@ -130,23 +142,30 @@ export function VendorWorkbookPage() {
         </div>
       )}
       <div className="h-[calc(100vh-15rem)] min-h-[520px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
-        {loaded.error && !loaded.data ? (
+        {loaded.error && !loaded.data && !released ? (
           <div className="p-4">
             <ErrorNote message={loaded.error} />
           </div>
-        ) : !loaded.data ? (
+        ) : !loaded.data && !released ? (
           <Spinner label="Loading worksheets" />
         ) : (
           <Suspense fallback={<Spinner label="Loading spreadsheet" />}>
             <LazySheetEngine
               key={`${id}-${reloadKey}`}
               mode="vendor"
-              docs={loaded.data.docs}
-              vendorVersions={loaded.data.versions}
+              cacheKey={id}
+              docs={loaded.data?.docs ?? []}
+              vendorVersions={loaded.data?.versions}
               api={engineApi}
               readOnly={!workbook.canEdit}
               onReload={reload}
-              onController={(c) => setController(c)}
+              onController={(c) => {
+                setController(c);
+                if (c) {
+                  setEngineReady(reloadKey);
+                  loaded.clear();
+                }
+              }}
             />
           </Suspense>
         )}

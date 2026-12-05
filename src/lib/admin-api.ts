@@ -57,8 +57,8 @@ export const adminApi = {
 
   // ---- spreadsheet engine (Phase 4B): whole-sheet documents
   getSheetDocument: (sheetId: string) => api.get<{ document: SheetDocument }>(`/api/admin/sheets/${sheetId}/document`),
-  saveSheetDocument: (sheetId: string, body: SaveSheetDocumentInput, opts: { importing?: boolean } = {}) =>
-    api.put<{ result: { revision: number } }>(`/api/admin/sheets/${sheetId}/document${opts.importing ? '?import=1' : ''}`, body),
+  saveSheetDocument: (sheetId: string, body: SaveSheetDocumentInput, opts: { importing?: boolean; keepalive?: boolean | undefined } = {}) =>
+    api.put<{ result: { revision: number } }>(`/api/admin/sheets/${sheetId}/document${opts.importing ? '?import=1' : ''}`, body, opts.keepalive ? { keepalive: true } : {}),
 
   createColumn: (sheetId: string, body: Record<string, unknown>) => api.post<{ column: MasterColumn }>(`/api/admin/sheets/${sheetId}/columns`, body),
   updateColumn: (columnId: string, body: Record<string, unknown>) => api.patch<{ column: MasterColumn }>(`/api/admin/columns/${columnId}`, body),

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SessionUser } from '@shared/schemas/auth';
 import { ApiError, api } from '@/lib/api';
+import { flushAllPending, hasUnsyncedWork, indexedDbStore } from '@/lib/draft-store';
 
 type AuthState =
   | { status: 'loading'; user: null }
@@ -28,7 +29,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     api
       .get<{ user: SessionUser }>('/api/auth/me')
-      .then(({ user }) => !cancelled && setState({ status: 'authenticated', user }))
+      .then(({ user }) => {
+        // Local drafts of anyone else are removed as soon as we know who is signed in.
+        void indexedDbStore.purgeExcept(user.id).catch(() => undefined);
+        if (!cancelled) setState({ status: 'authenticated', user });
+      })
       .catch((e: unknown) => {
         if (!(e instanceof ApiError) || e.status !== 401) console.warn('Session check failed');
         if (!cancelled) setState({ status: 'anonymous', user: null });
@@ -40,11 +45,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const { user } = await api.post<{ user: SessionUser }>('/api/auth/login', { email, password });
+    void indexedDbStore.purgeExcept(user.id).catch(() => undefined);
     setState({ status: 'authenticated', user });
     return user;
   }, []);
 
   const logout = useCallback(async () => {
+    // Try to send unsynced edits first; if some remain (e.g. offline), ask before they are removed from this device.
+    await flushAllPending();
+    if (hasUnsyncedWork() && !window.confirm('Some changes could not be sent to the server yet. If you sign out now they will be discarded from this device. Sign out anyway?')) return;
+    await indexedDbStore.clear().catch(() => undefined);
     try {
       await api.post('/api/auth/logout');
     } finally {

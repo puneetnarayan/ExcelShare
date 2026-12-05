@@ -28,16 +28,22 @@ export function WorkbookEditorPage() {
   const archivedWorkbook = workbook?.status === 'ARCHIVED';
 
   // Every active worksheet is loaded once and handed to the spreadsheet engine; the engine then owns the data.
-  const docs = useLoad<LoadedDocument[]>(async () => {
-    const detail = await adminApi.getWorkbook(id);
-    const active = detail.sheets.filter((s) => !s.archived);
-    const loaded = await Promise.all(active.map((s) => adminApi.getSheetDocument(s.id)));
+  // The worksheet list comes from the workbook request above (no second request for it). The documents are only
+  // refetched when the set of active worksheets changes or the editor is reloaded.
+  const activeKey = wb.data ? wb.data.sheets.filter((s) => !s.archived).map((s) => s.id).join(',') : null;
+  const docs = useLoad<LoadedDocument[] | null>(async () => {
+    if (activeKey === null) return null;
+    const loaded = await Promise.all(activeKey.split(',').filter(Boolean).map((sheetId) => adminApi.getSheetDocument(sheetId)));
     return loaded.map((r) => r.document);
-  }, [id, reloadKey]);
+  }, [id, reloadKey, activeKey]);
+  // Once the editor has taken over the data, the page's own copy is released (the editor keeps its own).
+  const [engineReady, setEngineReady] = useState<number | null>(null);
+  const released = engineReady === reloadKey;
 
   const engineApi = useMemo<EngineApi>(
     () => ({
-      saveSheet: async (sheetId, input) => ({ revision: (await adminApi.saveSheetDocument(sheetId, input)).result.revision }),
+      saveSheet: async (sheetId, input, opts) => ({ revision: (await adminApi.saveSheetDocument(sheetId, input, { keepalive: opts?.keepalive })).result.revision }),
+      loadSheet: async (sheetId) => ({ doc: (await adminApi.getSheetDocument(sheetId)).document }),
       createSheet: async (name) => ({ id: (await adminApi.createSheet(id, name)).sheetId }),
       renameSheet: async (sheetId, name) => void (await adminApi.updateSheet(sheetId, { name })),
       archiveSheet: async (sheetId) => void (await adminApi.updateSheet(sheetId, { archived: true })),
@@ -143,15 +149,28 @@ export function WorkbookEditorPage() {
       )}
 
       <div className="h-[calc(100vh-15rem)] min-h-[560px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
-        {docs.error && !docs.data ? (
+        {docs.error && !docs.data && !released ? (
           <div className="p-4">
             <ErrorNote message={docs.error} />
           </div>
-        ) : !docs.data ? (
+        ) : !docs.data && !released ? (
           <Spinner label="Loading worksheets" />
         ) : (
           <Suspense fallback={<Spinner label="Loading spreadsheet" />}>
-            <LazySheetEngine key={`${id}-${reloadKey}`} mode="admin" docs={docs.data} api={engineApi} readOnly={archivedWorkbook} onReload={reloadEngine} />
+            <LazySheetEngine
+              key={`${id}-${reloadKey}`}
+              mode="admin"
+              docs={docs.data ?? []}
+              api={engineApi}
+              readOnly={archivedWorkbook}
+              onReload={reloadEngine}
+              onController={(c) => {
+                if (c) {
+                  setEngineReady(reloadKey);
+                  docs.clear();
+                }
+              }}
+            />
           </Suspense>
         )}
       </div>

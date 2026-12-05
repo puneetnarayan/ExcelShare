@@ -38,5 +38,5 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
 
-  return { data, error, loading, reload: () => setTick((n) => n + 1) };
+  return { data, error, loading, reload: () => setTick((n) => n + 1), /** Drops the loaded data (frees memory once something else owns a copy). */ clear: () => setData(null) };
 }

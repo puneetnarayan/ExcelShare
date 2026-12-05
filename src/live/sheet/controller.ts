@@ -7,9 +7,14 @@ import {
   type DocRow,
   type SaveSheetDocumentInput,
 } from '../../../shared/sheet-document.js';
+import { indexedDbStore, registerPending, type DraftStore } from '../../lib/draft-store.js';
 import {
   accessAt,
+  applyAdminDraft,
+  applyVendorDraft,
   baselineFromDocument,
+  snapshotsEqual,
+  type VendorDraftEdit,
   columnAt,
   docToUniver,
   layoutNeeds,
@@ -26,7 +31,8 @@ import {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export type Mode = 'admin' | 'vendor';
-export type SavePhase = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict' | 'readonly';
+/** dirty = being written to this device; local = safe on this device, waiting to sync; saving = syncing; saved = on the server. */
+export type SavePhase = 'idle' | 'dirty' | 'local' | 'saving' | 'saved' | 'error' | 'conflict' | 'readonly';
 export interface SaveState {
   phase: SavePhase;
   message?: string;
@@ -51,12 +57,14 @@ export interface VendorEdit {
   expectedVersion: number;
 }
 export interface EngineApi {
-  saveSheet?(sheetId: string, input: SaveSheetDocumentInput): Promise<{ revision: number }>;
+  saveSheet?(sheetId: string, input: SaveSheetDocumentInput, opts?: SyncOptions): Promise<{ revision: number }>;
+  /** Fresh copy from the server; used to recognise a save whose reply was lost (so a retry is not reported as a conflict). */
+  loadSheet?(sheetId: string): Promise<{ doc: LoadedDocument; versions?: Map<string, number> }>;
   createSheet?(name: string): Promise<{ id: string }>;
   renameSheet?(sheetId: string, name: string): Promise<void>;
   archiveSheet?(sheetId: string): Promise<void>;
   reorderSheets?(ids: string[]): Promise<void>;
-  saveResponses?(sheetId: string, edits: VendorEdit[]): Promise<{ versions: { rowId: string; columnId: string; version: number }[] }>;
+  saveResponses?(sheetId: string, edits: VendorEdit[], opts?: SyncOptions): Promise<{ versions: { rowId: string; columnId: string; version: number }[] }>;
 }
 export interface ControllerOptions {
   container: HTMLElement;
@@ -65,8 +73,25 @@ export interface ControllerOptions {
   onState(state: SaveState): void;
   onSelection(info: SelectionInfo | null): void;
   onNotice(message: string): void;
-  /** Idle time before autosave runs. */
-  autosaveMs?: number;
+  /** Signed-in user and the cache namespace (mode + user [+ vendor workbook]); drafts are only ever read back under the same one. */
+  userId?: string;
+  cachePrefix?: string;
+  store?: DraftStore;
+  /** localMs: debounce before the change is written to this device. idleMs: quiet time before syncing. maxMs: longest an unsynced change may wait. */
+  sync?: { localMs?: number; idleMs?: number; maxMs?: number };
+  /** Called once after opening if unsynced local changes from an older version of a sheet were found and NOT applied. */
+  onStale?(count: number): void;
+}
+export interface SyncOptions {
+  keepalive?: boolean;
+}
+export interface SyncMetrics {
+  /** Milliseconds from the first change of a burst until it was durable in IndexedDB. */
+  localPersistMs: number[];
+  /** Milliseconds each successful sync request took. */
+  syncMs: number[];
+  requests: number;
+  failures: number;
 }
 
 interface SheetState {
@@ -88,6 +113,10 @@ const colLetters = (i: number) => {
   for (let x = i + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
   return s;
 };
+function push(arr: number[], v: number) {
+  arr.push(Math.round(v * 10) / 10);
+  if (arr.length > 500) arr.shift();
+}
 const keyOf = (rowId: string, colId: string) => `${rowId}|${colId}`;
 
 export class SheetController {
@@ -98,7 +127,20 @@ export class SheetController {
   private states = new Map<string, SheetState>();
   /** Univer sheet id -> database sheet id (only differs for sheets created in this session). */
   private idMap = new Map<string, string>();
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private maxTimer: ReturnType<typeof setTimeout> | undefined;
+  private localTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryCount = 0;
+  private burstStartedAt = 0;
+  private localFirstAt = 0;
+  private pendingLocal = new Set<string>();
+  private store: DraftStore;
+  private localOk = true;
+  private staleKeys: string[] = [];
+  private skippedAnswers = 0;
+  private unregister: (() => void) | undefined;
+  metrics: SyncMetrics = { localPersistMs: [], syncMs: [], requests: 0, failures: 0 };
   private flushing = false;
   private rerun = false;
   private halted = false;
@@ -108,10 +150,18 @@ export class SheetController {
   private lastNames = new Map<string, string>();
   phase: SavePhase = 'idle';
 
-  constructor(private o: ControllerOptions) {}
+  constructor(private o: ControllerOptions) {
+    this.store = o.store ?? indexedDbStore;
+  }
+  private get cfg() {
+    return { localMs: this.o.sync?.localMs ?? 250, idleMs: this.o.sync?.idleMs ?? 15_000, maxMs: this.o.sync?.maxMs ?? 600_000 };
+  }
+  private draftKey(dbSheetId: string) {
+    return `${this.o.cachePrefix ?? this.o.mode}:${dbSheetId}`;
+  }
 
   // ================================================================ lifecycle
-  async init(docs: LoadedDocument[]) {
+  async init(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>) {
     const [{ createUniver, LocaleType, mergeLocales }, core, coreEn, dv, dvEn, find, findEn] = await Promise.all([
       import('@univerjs/presets'),
       import('@univerjs/preset-sheets-core'),
@@ -136,16 +186,41 @@ export class SheetController {
     });
     this.univer = univer;
     this.api = univerAPI;
-    this.openDocuments(docs);
+    const restored = await this.openDocuments(docs, vendorVersions);
+    if (this.destroyed) return;
     this.settleUntil = Date.now() + 1200;
     this.wire();
     if (this.o.mode === 'admin') for (const id of this.states.keys()) this.refreshHeaders(id);
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
+    this.unregister = registerPending({ flush: () => this.flush(), hasUnsynced: () => this.hasUnsavedChanges() });
+    if (this.staleKeys.length) this.o.onStale?.(this.staleKeys.length);
+    if (this.skippedAnswers) this.o.onNotice(`${this.skippedAnswers} of your earlier answers were not restored because they changed on the server in the meantime.`);
+    if (restored > 0 && this.phase !== 'readonly') {
+      this.o.onNotice(`Restored ${restored} unsynced change${restored === 1 ? '' : 's'} from this device. Syncing now.`);
+      this.markDirty(undefined, false, true);
+    }
+  }
+
+  /** Throws away local changes that were made against an older version of a sheet (they were never applied). */
+  async discardStaleDrafts() {
+    const keys = this.staleKeys;
+    this.staleKeys = [];
+    await Promise.all(keys.map((k) => this.store.delete(k).catch(() => undefined)));
+  }
+
+  /** Sends what is pending (best effort, e.g. when the page is being left) and then disposes the editor. */
+  async destroyAfterSync() {
+    try {
+      if (this.hasUnsavedChanges() && !this.halted) await Promise.race([this.flush(), new Promise((r) => setTimeout(r, 10_000))]);
+    } finally {
+      this.destroy();
+    }
   }
 
   destroy() {
     this.destroyed = true;
-    if (this.timer) clearTimeout(this.timer);
+    this.unregister?.();
+    for (const t of [this.idleTimer, this.maxTimer, this.localTimer, this.retryTimer]) if (t) clearTimeout(t);
     for (const t of this.headerTimers.values()) clearTimeout(t);
     for (const d of this.disposers) d.dispose();
     this.disposers = [];
@@ -156,20 +231,64 @@ export class SheetController {
     }
   }
 
-  private openDocuments(docs: LoadedDocument[]) {
+  /** Opens the sheets, laying any unsynced local changes over the server copy. Returns how many local changes were restored. */
+  private async openDocuments(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>): Promise<number> {
     const styles: Record<string, any> = {};
     const sheets: Record<string, any> = {};
-    docs.forEach((doc, i) => {
-      const converted = docToUniver(doc, { padded: this.o.mode === 'admin', stylePrefix: `${i}_` });
+    let restored = 0;
+    const readOnly = this.o.mode === 'vendor' && docs.length > 0 && (docs[0] as any).readOnly;
+    for (let i = 0; i < docs.length; i++) {
+      const server = docs[i]!;
+      let shown = server;
+      let draftApplied = false;
+      if (!readOnly && this.o.userId) {
+        try {
+          const rec = await this.store.get(this.draftKey(server.sheetId));
+          if (rec && rec.userId === this.o.userId && rec.mode === this.o.mode) {
+            if (this.o.mode === 'admin') {
+              if (rec.baseRevision === server.revision) {
+                shown = applyAdminDraft(server, rec.payload as SaveSheetDocumentInput);
+                restored += Math.max(1, (rec.payload as SaveSheetDocumentInput).cells.length);
+                draftApplied = true;
+              } else if (snapshotsEqual(baselineFromDocument(applyAdminDraft(server, rec.payload as SaveSheetDocumentInput)), baselineFromDocument(server))) {
+                // The server already holds everything in the draft (a sync that finished as the page was closing).
+                await this.store.delete(rec.key);
+              } else this.staleKeys.push(rec.key); // the sheet moved on: never overwrite newer server data
+            } else {
+              const r = applyVendorDraft(server, rec.payload as VendorDraftEdit[], vendorVersions?.[server.sheetId] ?? new Map());
+              if (r.applied.length) {
+                shown = r.doc;
+                restored += r.applied.length;
+                draftApplied = true;
+              }
+              if (!r.applied.length && r.skipped.length) {
+                // Nothing applies any more. If the server already has those very answers, the draft is just a leftover.
+                const same = r.skipped.every((e) => {
+                  const ri = server.rows.findIndex((x) => x.id === e.rowId);
+                  const ci = server.columns.findIndex((x) => x.id === e.columnId);
+                  return ri >= 0 && ci >= 0 && (server.cells.find((c) => c.r === ri && c.c === ci)?.v ?? null) === (e.value ?? null);
+                });
+                if (same) await this.store.delete(rec.key);
+                else this.staleKeys.push(rec.key);
+              } else if (r.skipped.length) this.skippedAnswers += r.skipped.length;
+            }
+          }
+        } catch {
+          /* an unreadable cache is ignored; the server copy is shown */
+        }
+      }
+      const converted = docToUniver(shown, { padded: this.o.mode === 'admin', stylePrefix: `${i}_` });
       Object.assign(styles, converted.styles);
-      sheets[doc.sheetId] = converted.sheet;
-      this.idMap.set(doc.sheetId, doc.sheetId);
-      this.states.set(doc.sheetId, { dbId: doc.sheetId, revision: doc.revision, baseline: baselineFromDocument(doc), name: doc.name, versions: new Map(), dirty: false });
-      this.lastNames.set(doc.sheetId, doc.name);
-    });
+      sheets[server.sheetId] = converted.sheet;
+      this.idMap.set(server.sheetId, server.sheetId);
+      // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
+      this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
+      this.lastNames.set(server.sheetId, server.name);
+    }
     this.lastSheetOrder = docs.map((d) => d.sheetId);
     this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets });
     for (const doc of docs) this.refreshValidation(doc.sheetId);
+    return restored;
   }
 
   /** Vendor documents carry the version of each answered cell; the controller needs them for conflict detection. */
@@ -219,6 +338,28 @@ export class SheetController {
       const d = this.api.addEvent(name, fn);
       if (d) this.disposers.push(d);
     };
+    // Leaving the page or tab, and the network coming back, trigger a sync attempt. Browsers do not guarantee
+    // anything on shutdown, which is why every change is already on this device before this runs.
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' || document.visibilityState === undefined) void this.flush({ keepalive: true });
+    };
+    const onPageHide = () => void this.flush({ keepalive: true });
+    const onOnline = () => void this.retryNow();
+    const onOffline = () => {
+      if (this.hasUnsavedChanges() && this.phase !== 'saving') this.setPhase('local', 'Offline: your changes are saved on this device and will sync when you reconnect.');
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    this.disposers.push({
+      dispose: () => {
+        document.removeEventListener('visibilitychange', onHide);
+        window.removeEventListener('pagehide', onPageHide);
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+      },
+    });
     on(E.CommandExecuted, (e: any) => this.onCommandExecuted(e));
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
     on(E.SelectionChanged, () => this.reportSelection());
@@ -259,29 +400,103 @@ export class SheetController {
     return this.phase !== 'readonly';
   }
 
-  markDirty(sheetId?: string, sheetList = false) {
+  markDirty(sheetId?: string, sheetList = false, urgent = false) {
     if (this.halted || this.phase === 'readonly') return;
+    const ids: string[] = [];
     if (sheetId) {
-      const s = this.states.get(this.idMap.get(sheetId) ?? sheetId);
-      if (s) s.dirty = true;
-      else if (this.o.mode === 'admin') sheetList = true; // a sheet we have not met yet
+      const key = this.idMap.get(sheetId) ?? sheetId;
+      const s = this.states.get(key);
+      if (s) {
+        s.dirty = true;
+        ids.push(key);
+      } else if (this.o.mode === 'admin') sheetList = true; // a sheet we have not met yet
     } else if (!sheetList) {
-      for (const s of this.states.values()) s.dirty = true;
+      for (const [id, s] of this.states) {
+        s.dirty = true;
+        ids.push(id);
+      }
     }
     if (sheetList) this.sheetListDirty = true;
+    if (!this.burstStartedAt) this.burstStartedAt = performance.now();
     this.setPhase('dirty');
-    this.schedule();
+    this.scheduleLocal(ids);
+    // Sheet tabs (create/rename/archive/reorder) are not part of a local draft, so they are sent promptly.
+    this.scheduleSync(urgent || sheetList);
   }
   private sheetListDirty = false;
   /** Mutations during the first moments after the documents are opened come from loading, not from the user. */
   private settleUntil = 0;
 
-  private schedule() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), this.o.autosaveMs ?? 1500);
+  /** Step 1: write the change to this device within a fraction of a second (at most every 2 s while typing continues). */
+  private scheduleLocal(ids: string[]) {
+    for (const id of ids) this.pendingLocal.add(id);
+    if (this.localTimer) clearTimeout(this.localTimer);
+    const now = Date.now();
+    if (!this.localFirstAt) this.localFirstAt = now;
+    const wait = now - this.localFirstAt >= 2000 ? 0 : this.cfg.localMs;
+    this.localTimer = setTimeout(() => void this.persistLocal(), wait);
+  }
+
+  /** Step 2: send to the database after a quiet period, and in any case no later than maxMs after the first unsynced change. */
+  private scheduleSync(urgent: boolean) {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    const idle = urgent || !this.localOk || !this.store.durable || !this.o.userId ? 1500 : this.cfg.idleMs;
+    this.idleTimer = setTimeout(() => void this.flush(), idle);
+    if (!this.maxTimer) {
+      this.maxTimer = setTimeout(() => {
+        this.maxTimer = undefined;
+        void this.flush();
+      }, this.cfg.maxMs);
+    }
+  }
+
+  /** Writes the pending diff of each changed sheet to IndexedDB (and removes the record when nothing is pending). */
+  private async persistLocal(): Promise<void> {
+    this.localFirstAt = 0;
+    const ids = [...this.pendingLocal];
+    this.pendingLocal.clear();
+    if (!ids.length || this.destroyed || !this.o.userId) return;
+    const started = this.burstStartedAt || performance.now();
+    try {
+      for (const id of ids) {
+        const s = this.states.get(id);
+        if (!s) continue;
+        const key = this.draftKey(s.dbId);
+        if (this.o.mode === 'admin') {
+          this.stampIds(id);
+          const snap = this.snapshotApi();
+          const plan = planSave(snap.sheets[id] as USheet, snap.styles, s.baseline, s.revision);
+          if (plan.hasChanges) await this.store.put({ key, userId: this.o.userId, mode: 'admin', sheetId: s.dbId, baseRevision: s.revision, savedAt: Date.now(), payload: plan.input });
+          else await this.store.delete(key);
+        } else {
+          const edits = this.collectVendorEdits(id, s).edits;
+          if (edits.length) await this.store.put({ key, userId: this.o.userId, mode: 'vendor', sheetId: s.dbId, baseRevision: 0, savedAt: Date.now(), payload: edits });
+          else await this.store.delete(key);
+        }
+      }
+      this.localOk = true;
+      this.burstStartedAt = 0;
+      push(this.metrics.localPersistMs, performance.now() - started);
+      if (this.phase === 'dirty' && !this.flushing && !this.sheetListDirty) {
+        this.setPhase('local', navigator.onLine === false ? 'Offline: your changes are saved on this device and will sync when you reconnect.' : undefined);
+      }
+    } catch {
+      // No durable local copy (private mode, quota, blocked): fall back to syncing quickly, and say so.
+      this.localOk = false;
+      this.scheduleSync(true);
+      this.setPhase('dirty', 'Could not save on this device; sending to the server now.');
+    }
+  }
+
+  private wantSelection = false;
+  /** The selection is only reported while something (the settings panel) displays it. */
+  setSelectionReporting(on: boolean) {
+    this.wantSelection = on;
+    if (on) this.reportSelection();
   }
 
   private reportSelection() {
+    if (!this.wantSelection) return;
     try {
       const fSheet = this.wb.getActiveSheet();
       const list = fSheet.getSelection()?.getActiveRangeList?.() ?? [];
@@ -303,22 +518,40 @@ export class SheetController {
   }
 
   // ================================================================ saving
+  private lastShown = '';
   private setPhase(phase: SavePhase, message?: string) {
     this.phase = phase;
+    // Typing fires this for every keystroke; the UI only needs to hear about real changes.
+    const shown = `${phase}|${message ?? ''}`;
+    if (shown === this.lastShown && phase !== 'saved') return;
+    this.lastShown = shown;
     this.o.onState({ phase, ...(message ? { message } : {}), ...(phase === 'saved' ? { savedAt: new Date() } : {}) });
   }
 
   hasUnsavedChanges() {
-    return this.phase === 'dirty' || this.phase === 'saving' || this.phase === 'error' || this.phase === 'conflict';
+    return this.phase === 'dirty' || this.phase === 'local' || this.phase === 'saving' || this.phase === 'error' || this.phase === 'conflict';
   }
 
-  /** Saves everything that changed. Safe to call repeatedly; overlapping calls are merged. */
-  async flush(): Promise<void> {
-    if (this.timer) clearTimeout(this.timer);
-    if (this.halted || this.destroyed || this.phase === 'readonly') return;
+  /** Syncs everything that changed. Safe to call repeatedly; overlapping calls are merged. */
+  async flush(opts: SyncOptions = {}): Promise<void> {
+    for (const t of [this.idleTimer, this.retryTimer]) if (t) clearTimeout(t);
+    this.idleTimer = this.retryTimer = undefined;
+    if (this.halted || this.phase === 'readonly') return;
+    if (this.destroyed && !opts.keepalive) return;
     if (this.flushing) {
       this.rerun = true;
       return;
+    }
+    const pending = this.sheetListDirty || [...this.states.values()].some((s) => s.dirty);
+    if (!pending && this.phase !== 'error') return;
+    if (navigator.onLine === false) {
+      this.setPhase('local', 'Offline: your changes are saved on this device and will sync when you reconnect.');
+      return;
+    }
+    // Make sure what is about to be sent is also on this device first.
+    if (this.localTimer) {
+      clearTimeout(this.localTimer);
+      await this.persistLocal();
     }
     this.flushing = true;
     try {
@@ -327,43 +560,88 @@ export class SheetController {
         this.setPhase('saving');
         if (this.o.mode === 'admin') {
           await this.syncSheetList();
-          for (const [univerId, s] of this.states) if (s.dirty) await this.saveAdminSheet(univerId, s);
+          for (const [univerId, s] of this.states) if (s.dirty) await this.saveAdminSheet(univerId, s, opts);
         } else {
-          for (const [univerId, s] of this.states) if (s.dirty) await this.saveVendorSheet(univerId, s);
+          for (const [univerId, s] of this.states) if (s.dirty) await this.saveVendorSheet(univerId, s, opts);
         }
       } while (this.rerun);
-      this.setPhase('saved');
+      this.retryCount = 0;
+      if (this.maxTimer) clearTimeout(this.maxTimer);
+      this.maxTimer = undefined;
+      this.burstStartedAt = 0;
+      // Drafts are removed only for what actually reached the server; anything typed meanwhile stays on this device.
+      for (const id of this.states.keys()) this.pendingLocal.add(id);
+      await this.persistLocal();
+      this.setPhase(this.states.size && [...this.states.values()].some((s) => s.dirty) ? 'local' : 'saved');
     } catch (err: any) {
+      this.metrics.failures++;
       if (err?.status === 409 && this.o.mode === 'admin') {
         this.halted = true;
-        this.setPhase('conflict', 'This worksheet was changed somewhere else. Reload to continue; your unsaved edits on this screen cannot be merged.');
+        this.setPhase('conflict', 'This worksheet was changed somewhere else. Reload to continue. Your edits stay on this device and are offered back only if the sheet is unchanged.');
       } else if (this.o.mode === 'vendor' && [403, 404, 409, 422].includes(err?.status)) {
         this.halted = true;
         this.setPhase('conflict', `${err.message ?? 'A change was rejected.'} Reload to see the current state.`);
       } else {
-        this.setPhase('error', err?.message ?? 'Saving failed. Your changes are still on this screen; they will be retried.');
+        // Network trouble or a server error: nothing is lost (it is on this device), retry with growing delays.
+        const delay = Math.min(5000 * 3 ** this.retryCount, 300_000);
+        this.retryCount++;
+        this.setPhase('error', `Sync failed. Your changes are saved on this device. Retrying automatically in ${Math.round(delay / 1000)} s.`);
+        this.retryTimer = setTimeout(() => void this.flush(), delay);
       }
     } finally {
       this.flushing = false;
     }
   }
 
-  private async saveAdminSheet(univerId: string, s: SheetState) {
+  /** Manual retry: resets the back-off and tries now. */
+  retryNow() {
+    this.retryCount = 0;
+    return this.flush();
+  }
+
+  private async request<T>(fn: () => Promise<T>): Promise<T> {
+    const t0 = performance.now();
+    this.metrics.requests++;
+    const r = await fn();
+    push(this.metrics.syncMs, performance.now() - t0);
+    return r;
+  }
+
+  private async saveAdminSheet(univerId: string, s: SheetState, opts: SyncOptions) {
     this.stampIds(univerId);
     const snap = this.snapshotApi();
     s.dirty = false;
     const plan = planSave(snap.sheets[univerId] as USheet, snap.styles, s.baseline, s.revision);
     if (!plan.hasChanges) return;
     try {
-      const res = await this.o.api.saveSheet!(s.dbId, plan.input);
+      const res = await this.request(() => this.o.api.saveSheet!(s.dbId, plan.input, opts));
       s.revision = res.revision;
       s.baseline = plan.snapshot;
-    } catch (err) {
+    } catch (err: any) {
       s.dirty = true;
-      throw err;
+      // A retry after a reply that never arrived looks like a conflict (the revision moved because of OUR save).
+      // If the server already holds exactly what we hold, it is not one.
+      if (err?.status === 409 && (await this.alreadyOnServer(s, plan.snapshot))) {
+        s.dirty = false;
+      } else throw err;
     }
     // Edits made while the request was in flight leave the sheet dirty; the loop runs again.
-    if (this.sheetDirtyAfter(univerId, plan.snapshot)) this.rerun = true;
+    if (this.sheetDirtyAfter(univerId, plan.snapshot)) {
+      s.dirty = true;
+      this.rerun = true;
+    }
+  }
+
+  private async alreadyOnServer(s: SheetState, local: Snapshot): Promise<boolean> {
+    try {
+      const fresh = await this.o.api.loadSheet?.(s.dbId);
+      if (!fresh || !snapshotsEqual(baselineFromDocument(fresh.doc), local)) return false;
+      s.revision = fresh.doc.revision;
+      s.baseline = local;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private sheetDirtyAfter(univerId: string, saved: Snapshot): boolean {
@@ -375,10 +653,10 @@ export class SheetController {
     }
   }
 
-  private async saveVendorSheet(univerId: string, s: SheetState) {
+  /** The answers that differ from what the server last confirmed (only cells the vendor may edit). */
+  private collectVendorEdits(univerId: string, s: SheetState) {
     const snap = this.snapshotApi();
     const sheet = snap.sheets[univerId] as USheet;
-    s.dirty = false;
     const { snapshot, cells } = readSheet(sheet, snap.styles);
     const edits: VendorEdit[] = [];
     const seen = new Set<string>();
@@ -396,20 +674,57 @@ export class SheetController {
       const c = snapshot.columns.findIndex((x) => x.id === columnId);
       if (r >= 0 && c >= 0 && accessAt(sheet, r, c).editable) edits.push({ rowId, columnId, value: null, formula: null, expectedVersion: s.versions.get(key) ?? 0 });
     }
+    return { edits, snapshot };
+  }
+
+  private async saveVendorSheet(univerId: string, s: SheetState, opts: SyncOptions) {
+    s.dirty = false;
+    const { edits, snapshot } = this.collectVendorEdits(univerId, s);
     if (!edits.length) {
       s.baseline = snapshot;
       return;
     }
     try {
       for (let i = 0; i < edits.length; i += 1000) {
-        const res = await this.o.api.saveResponses!(s.dbId, edits.slice(i, i + 1000));
+        const slice = edits.slice(i, i + 1000);
+        const res = await this.request(() => this.o.api.saveResponses!(s.dbId, slice, opts));
         for (const v of res.versions) s.versions.set(keyOf(v.rowId, v.columnId), v.version);
       }
       s.baseline = snapshot;
-    } catch (err) {
+    } catch (err: any) {
       s.dirty = true;
-      throw err;
+      if (err?.status === 409 && (await this.vendorAlreadyOnServer(s, edits))) s.dirty = false;
+      else throw err;
     }
+  }
+
+  /** A retried answer whose first attempt actually arrived is not a conflict: the server already has our values. */
+  private async vendorAlreadyOnServer(s: SheetState, edits: VendorEdit[]): Promise<boolean> {
+    try {
+      const fresh = await this.o.api.loadSheet?.(s.dbId);
+      if (!fresh) return false;
+      const doc = fresh.doc;
+      const rowIndex = new Map(doc.rows.map((r, i) => [r.id, i]));
+      const colIndex = new Map(doc.columns.map((c, i) => [c.id, i]));
+      const cellAt = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
+      for (const e of edits) {
+        const r = rowIndex.get(e.rowId);
+        const c = colIndex.get(e.columnId);
+        if (r === undefined || c === undefined) return false;
+        const have = cellAt.get(`${r}|${c}`);
+        if ((have?.v ?? null) !== (e.value ?? null)) return false;
+      }
+      if (fresh.versions) for (const [k, v] of fresh.versions) s.versions.set(k, v);
+      s.baseline = this.collectVendorEditsSnapshot(s);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  private collectVendorEditsSnapshot(s: SheetState): Snapshot {
+    const univerId = [...this.states].find(([, v]) => v === s)?.[0] ?? s.dbId;
+    const snap = this.snapshotApi();
+    return readSheet(snap.sheets[univerId] as USheet, snap.styles).snapshot;
   }
 
   /** Admin: creates, renames, archives and reorders worksheets so the database matches the tabs. */
