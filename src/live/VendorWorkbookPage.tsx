@@ -143,7 +143,7 @@ export function VendorWorkbookPage() {
                     <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
                   </p>
                   {workbook.canEdit && (
-                    <Button data-testid="submit-workbook" disabled={submitting || !loaded.data} onClick={() => void submit(controller)}>
+                    <Button data-testid="submit-workbook" disabled={submitting || !controller} onClick={() => void submit(controller)}>
                       {submitting ? 'Submitting…' : 'Submit workbook'}
                     </Button>
                   )}
