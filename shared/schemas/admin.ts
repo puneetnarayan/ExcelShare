@@ -81,6 +81,8 @@ export interface AdminVendor {
   userCount: number;
   activeUserCount: number;
   workbookCount: number;
+  /** Short list for the vendors table (list endpoint only). */
+  workbooks?: { id: string; code: string; status: string }[];
 }
 export interface AdminUser {
   id: string;

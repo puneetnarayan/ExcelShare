@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import type {
   AdminCategory,
   AdminDashboard,
@@ -24,6 +24,7 @@ import {
   procurementCategories,
   users,
   vendorMembers,
+  vendorWorkbooks,
   vendors,
 } from '../db/schema/index.js';
 import {
@@ -141,7 +142,16 @@ export async function listAdminVendors(
     .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(asc(vendors.name))
     .limit(500);
-  return rows.map(toAdminVendor);
+  const list = rows.map(toAdminVendor);
+  if (list.length) {
+    const wbs = await db
+      .select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code, status: vendorWorkbooks.status, vendorId: vendorWorkbooks.vendorId })
+      .from(vendorWorkbooks)
+      .where(inArray(vendorWorkbooks.vendorId, list.map((v) => v.id)))
+      .orderBy(asc(vendorWorkbooks.code));
+    for (const v of list) v.workbooks = wbs.filter((w) => w.vendorId === v.id).map(({ id, code, status }) => ({ id, code, status }));
+  }
+  return list;
 }
 
 export async function getAdminVendor(db: Database, id: string): Promise<{ vendor: AdminVendor; users: AdminUser[]; workbooks: VendorWorkbookRow[] }> {

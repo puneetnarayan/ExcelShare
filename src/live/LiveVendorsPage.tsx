@@ -68,7 +68,27 @@ export function LiveVendorsPage() {
             },
             { header: 'Contact', cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
             { header: 'Users', cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
-            { header: 'Workbooks', cell: (v) => v.workbookCount },
+            {
+              header: 'Vendor workbooks',
+              cell: (v) =>
+                v.workbooks && v.workbooks.length > 0 ? (
+                  <ul className="space-y-1">
+                    {v.workbooks.map((w) => (
+                      <li key={w.id} className="flex items-center gap-2">
+                        <span className="font-mono text-xs">{w.code}</span>
+                        <Badge tone={statusTone(w.status)}>{w.status.replace('_', ' ')}</Badge>
+                        <Link to={`/admin/vendor-workbooks/${w.id}`}>
+                          <Button size="sm" variant="secondary">
+                            Open
+                          </Button>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="text-navy-500">None assigned</span>
+                ),
+            },
             { header: 'Status', cell: (v) => <Badge tone={statusTone(v.status)}>{v.status}</Badge> },
           ]}
         />
