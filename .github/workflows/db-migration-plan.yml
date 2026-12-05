@@ -1,0 +1,45 @@
+name: Database migration PLAN (read-only)
+
+# PLAN ONLY. This workflow has no apply option and no code path that writes to the database:
+# it validates the target you approved, then reads table names and the migration counter inside a
+# READ ONLY transaction. Manual only: it never runs on push, pull_request or a schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      expected_endpoint:
+        description: 'Neon endpoint id you approved, e.g. ep-cool-darkness-123456 (the first part of the DIRECT host, without "-pooler")'
+        type: string
+        required: true
+      expected_database:
+        description: 'Database name you approved, e.g. neondb'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migration-plan
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: plan (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Show the migration plan (read-only)
+        # Inputs are passed as environment variables, never interpolated into the shell command.
+        env:
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+          EXPECTED_ENDPOINT: ${{ inputs.expected_endpoint }}
+          EXPECTED_DATABASE: ${{ inputs.expected_database }}
+        run: npm run db:migration:plan
