@@ -77,19 +77,21 @@ interface VisitRow {
   activeMs: number;
 }
 
-function openedNotification(w: WorkbookInfo, v: VisitRow, userName: string | null): Notification {
+const person = (name: string | null | undefined, email: string) => (name && name !== email ? `${name} <${email}>` : email);
+
+function openedNotification(w: WorkbookInfo, v: VisitRow, who: string): Notification {
   return {
     dedupeKey: `visit-open:${v.id}`,
     type: 'WORKBOOK_OPENED',
     subject: `${w.vendorName} opened workbook ${w.code}`,
     heading: 'A vendor opened a workbook',
-    facts: [...baseFacts(w), ...(userName ? ([['Opened by', userName]] as [string, string][]) : []), ['Opened at', formatTime(v.openedAt)]],
+    facts: [...baseFacts(w), ['Opened by (vendor user)', who], ['Opened at', formatTime(v.openedAt)]],
     vendorWorkbookId: w.id,
     visitId: v.id,
   };
 }
 
-function closedNotification(w: WorkbookInfo, v: VisitRow): Notification {
+function closedNotification(w: WorkbookInfo, v: VisitRow, users: string[]): Notification {
   const closedAt = v.closedAt ?? v.openedAt;
   const timedOut = v.closeReason === 'TIMEOUT';
   return {
@@ -99,6 +101,7 @@ function closedNotification(w: WorkbookInfo, v: VisitRow): Notification {
     heading: 'A vendor closed a workbook',
     facts: [
       ...baseFacts(w),
+      [users.length > 1 ? 'Vendor users' : 'Vendor user', users.length ? users.join('; ') : 'unknown'],
       ['Opened at', formatTime(v.openedAt)],
       ['Closed at', `${formatTime(closedAt)}${timedOut ? ' - last activity seen' : ''}`],
       ['Time spent working', formatDuration(v.activeMs)],
@@ -162,7 +165,13 @@ async function notifyClosed(db: Database, visits: VisitRow[]): Promise<void> {
   for (const v of visits) {
     try {
       const w = await workbookInfo(db, v.vendorWorkbookId);
-      if (w) await notifyAdmin(db, closedNotification(w, v));
+      if (!w) continue;
+      const rows = await db
+        .selectDistinct({ name: users.displayName, email: users.email })
+        .from(workbookSessions)
+        .innerJoin(users, eq(users.id, workbookSessions.userId))
+        .where(eq(workbookSessions.visitId, v.id));
+      await notifyAdmin(db, closedNotification(w, v, rows.map((r) => person(r.name, r.email))));
     } catch (err) {
       console.error(`[activity] ${CLOSE_NOTIFY_ERR}: ${err instanceof Error ? err.message : 'unknown'}`);
     }
@@ -251,7 +260,7 @@ export async function startActivity(db: Database, user: SessionUser, vendorWorkb
   await notifyClosed(db, closed);
   if (joined.opened) {
     const w = await workbookInfo(db, wb.id);
-    if (w) await notifyAdmin(db, openedNotification(w, joined.visit, user.displayName ?? user.email));
+    if (w) await notifyAdmin(db, openedNotification(w, joined.visit, person(user.displayName, user.email)));
   }
   void sweepFinishedVisits(db, now).catch((e) => console.error(`[activity] sweep failed: ${e instanceof Error ? e.message : 'unknown'}`));
   return { tracked: true as const, visitId: joined.visit.id, heartbeatSeconds: HEARTBEAT_SECONDS };
@@ -288,7 +297,7 @@ export async function heartbeat(db: Database, user: SessionUser, vendorWorkbookI
   await notifyClosed(db, out.closed);
   if (out.joined.opened) {
     const w = await workbookInfo(db, wb.id);
-    if (w) await notifyAdmin(db, openedNotification(w, out.joined.visit, user.displayName ?? user.email));
+    if (w) await notifyAdmin(db, openedNotification(w, out.joined.visit, person(user.displayName, user.email)));
   }
   return { tracked: true as const, visitId: out.joined.visit.id, heartbeatSeconds: HEARTBEAT_SECONDS };
 }
@@ -320,7 +329,7 @@ export async function notifySubmitted(db: Database, vendorWorkbookId: string, ro
       type: 'WORKBOOK_SUBMITTED',
       subject: `${w.vendorName} submitted workbook ${w.code}`,
       heading: 'A vendor submitted a workbook',
-      facts: [...baseFacts(w), ['Submitted by', submittedBy], ['Submitted at', formatTime(submittedAt)], ['Submission round', String(roundNumber)], ['Status', 'SUBMITTED']],
+      facts: [...baseFacts(w), ['Submitted by (vendor user)', submittedBy], ['Submitted at', formatTime(submittedAt)], ['Submission round', String(roundNumber)], ['Status', 'SUBMITTED']],
       vendorWorkbookId,
     });
   } catch (err) {

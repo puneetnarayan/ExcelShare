@@ -128,6 +128,7 @@ describe('Phase 9 - visits, heartbeats and duration', () => {
     await startActivity(db, abbUser, abbWb.id, 'tabBBBBBBBB', at(5)); // second tab: same visit, no second e-mail
     expect(ofType('opened')).toHaveLength(1);
     expect(sent[0]!.to).toEqual(['puneet.admin@gmail.com']);
+    expect(sent[0]!.text).toContain('Opened by (vendor user): ABB User <user@abb.example.test>');
 
     // Both tabs report activity every 30s for 5 minutes. Real working time = 300s, not 600s.
     for (let sec = 30; sec <= 300; sec += 30) {
@@ -150,6 +151,7 @@ describe('Phase 9 - visits, heartbeats and duration', () => {
     await sweepFinishedVisits(db, at(900)); // repeated sweeps never repeat the e-mail
     const closed = ofType('closed');
     expect(closed).toHaveLength(1);
+    expect(closed[0]!.text).toContain('Vendor user: ABB User <user@abb.example.test>');
     expect(closed[0]!.text).toContain('Time spent working');
     expect(closed[0]!.text).toMatch(/Time spent working: 5m 0\ds/);
     const [done] = await db.select().from(s.workbookVisits);

@@ -76,7 +76,7 @@ const submit = defineRoute({
       const id = param(c.params, 'id');
       const result = await submitVendorWorkbook(c.db, c.auth.user, id, meta(c));
       // After the submission is committed. Never throws: an e-mail problem cannot undo or fail a submit.
-      await notifySubmitted(c.db, id, result.roundNumber, new Date(), c.auth.user.displayName || c.auth.user.email);
+      await notifySubmitted(c.db, id, result.roundNumber, new Date(), c.auth.user.displayName && c.auth.user.displayName !== c.auth.user.email ? `${c.auth.user.displayName} <${c.auth.user.email}>` : c.auth.user.email);
       return { ...result };
     },
   }),
