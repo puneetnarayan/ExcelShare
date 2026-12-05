@@ -110,6 +110,7 @@ export const indexedDbStore: DraftStore = {
     });
   },
   async purgeExcept(userId) {
+    clearMarks((k) => k.includes(`:${userId}:`));
     await run('readwrite', (s) => {
       const cur = s.openCursor();
       cur.onsuccess = () => {
@@ -122,6 +123,7 @@ export const indexedDbStore: DraftStore = {
     });
   },
   async clear() {
+    clearMarks();
     await run('readwrite', (s) => {
       s.clear();
     });
@@ -155,4 +157,36 @@ export function registerPending(src: PendingSource): () => void {
 export const hasUnsyncedWork = () => [...sources].some((s) => s.hasUnsynced());
 export async function flushAllPending(timeoutMs = 8000): Promise<void> {
   await Promise.race([Promise.allSettled([...sources].map((s) => s.flush())), new Promise((r) => setTimeout(r, timeoutMs))]);
+}
+
+// ---------------------------------------------------------------- change marks
+/*
+ * Which cells the user has changed (stable `${rowId}|${columnId}` keys, no cell contents). They are tinted in the grid and
+ * stay tinted after saving and after reloading. Kept in localStorage under the same user-scoped prefix as the drafts, and
+ * removed together with them at sign-out.
+ */
+const MARK_PREFIX = 'bhq.marks.';
+const MAX_MARKS = 5000;
+export function loadMarks(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(MARK_PREFIX + key);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+export function saveMarks(key: string, marks: Set<string>): void {
+  try {
+    const list = [...marks].slice(-MAX_MARKS);
+    localStorage.setItem(MARK_PREFIX + key, JSON.stringify(list));
+  } catch {
+    /* storage full or blocked: the tint just does not survive a reload */
+  }
+}
+export function clearMarks(keep?: (key: string) => boolean): void {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(MARK_PREFIX) && !(keep && keep(k.slice(MARK_PREFIX.length)))) localStorage.removeItem(k);
+  } catch {
+    /* ignore */
+  }
 }

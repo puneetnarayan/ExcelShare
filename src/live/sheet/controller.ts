@@ -7,7 +7,7 @@ import {
   type DocRow,
   type SaveSheetDocumentInput,
 } from '../../../shared/sheet-document.js';
-import { indexedDbStore, registerPending, type DraftStore } from '../../lib/draft-store.js';
+import { indexedDbStore, loadMarks, registerPending, saveMarks, type DraftStore } from '../../lib/draft-store.js';
 import {
   accessAt,
   applyAdminDraft,
@@ -190,6 +190,8 @@ export class SheetController {
     if (this.destroyed) return;
     this.settleUntil = Date.now() + 1200;
     this.wire();
+    // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
+    for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
     if (this.o.mode === 'admin') for (const id of this.states.keys()) this.refreshHeaders(id);
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
     this.unregister = registerPending({ flush: () => this.flush(), hasUnsynced: () => this.hasUnsavedChanges() });
@@ -499,6 +501,7 @@ export class SheetController {
   // ================================================================ visual aids (overlays only: never part of the data)
   private guideDisposers: { dispose(): void }[] = [];
   private guideTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Changed cells per sheet as `${rowId}|${columnId}` (stable across reordering); persisted per user and sheet. */
   private touched = new Map<string, Set<string>>();
   private touchedDisposers: { dispose(): void }[] = [];
   private touchedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -540,11 +543,29 @@ export class SheetController {
   }
 
   /** Remembers which cells differ from the last saved/loaded state (kept for the session) and tints them softly. */
-  private noteChangedCells(univerId: string, positions: { r: number; c: number }[]) {
-    if (!positions.length) return;
-    const set = this.touched.get(univerId) ?? new Set<string>();
-    for (const { r, c } of positions) set.add(`${r}:${c}`);
-    this.touched.set(univerId, set);
+  private marksOf(univerId: string): Set<string> {
+    let set = this.touched.get(univerId);
+    if (!set) {
+      const s = this.states.get(univerId);
+      set = s && this.o.userId ? loadMarks(this.draftKey(s.dbId)) : new Set<string>();
+      this.touched.set(univerId, set);
+    }
+    return set;
+  }
+
+  private noteChangedCells(univerId: string, keys: string[]) {
+    if (!keys.length) return;
+    const set = this.marksOf(univerId);
+    let added = false;
+    for (const k of keys) {
+      if (set.has(k)) continue;
+      set.add(k);
+      added = true;
+    }
+    if (added) {
+      const s = this.states.get(univerId);
+      if (s && this.o.userId) saveMarks(this.draftKey(s.dbId), set);
+    }
     if (this.touchedTimer) return;
     this.touchedTimer = setTimeout(() => {
       this.touchedTimer = undefined;
@@ -558,13 +579,21 @@ export class SheetController {
     if (this.destroyed) return;
     try {
       const fSheet = this.wb.getActiveSheet();
-      const set = this.touched.get(fSheet.getSheetId());
-      if (!set) return;
+      const set = this.marksOf(fSheet.getSheetId());
+      if (!set.size) return;
+      const data = this.sheetData(fSheet.getSheetId());
+      const rowIdx = new Map<string, number>();
+      const colIdx = new Map<string, number>();
+      for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
+      for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
       const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
       let n = 0;
       for (const key of set) {
+        const [rid, cid] = key.split('|') as [string, string];
+        const r = rowIdx.get(rid);
+        const c = colIdx.get(cid);
+        if (r === undefined || c === undefined) continue; // row or column no longer here
         if (n++ >= SheetController.MAX_TINTED) break;
-        const [r, c] = key.split(':').map(Number) as [number, number];
         this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(253, 224, 71, 0.28)' }));
       }
     } catch (err) {
@@ -572,11 +601,16 @@ export class SheetController {
     }
   }
 
-  private changedPositions(univerId: string, s: SheetState): { r: number; c: number }[] {
+  private changedPositions(univerId: string, s: SheetState): string[] {
     const snap = this.snapshotApi();
     const { snapshot, cells } = readSheet(snap.sheets[univerId] as USheet, snap.styles);
-    const out: { r: number; c: number }[] = [];
-    for (const c of cells) if (s.baseline.cellKeys.get(c.key) !== snapshot.cellKeys.get(c.key)) out.push({ r: c.r, c: c.c });
+    const out: string[] = [];
+    for (const c of cells) {
+      if (s.baseline.cellKeys.get(c.key) === snapshot.cellKeys.get(c.key)) continue;
+      const rid = snapshot.rows[c.r]?.id;
+      const cid = snapshot.columns[c.c]?.id;
+      if (rid && cid) out.push(`${rid}|${cid}`);
+    }
     return out;
   }
 

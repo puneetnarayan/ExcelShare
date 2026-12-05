@@ -63,6 +63,8 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(readPanelPref);
   const togglePanel = () =>
     setPanelOpen((open) => {
@@ -121,6 +123,20 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   }, [panelController, panelOpen]);
 
   useEffect(() => {
+    if (!toolsOpen) return;
+    const el = host.current;
+    // Clicking the grid closes the dropdown; the ribbon's own pop-ups are outside this element, so they do not.
+    const away = (e: PointerEvent) => !(e.target as HTMLElement).closest("header[data-u-comp='headerbar']") && setToolsOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setToolsOpen(false);
+    el?.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      el?.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [toolsOpen]);
+
+  useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
@@ -128,23 +144,33 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
-      <div className="flex flex-wrap items-center gap-3 border-b border-navy-100 bg-white px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-navy-100 bg-white px-2 py-0.5">
         {toolbarLeading}
-        <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${PHASE_STYLE[state.phase]}`}>
+        <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]}`}>
           {PHASE_TEXT[state.phase]}
           {state.phase === 'saved' && state.savedAt ? ` · ${state.savedAt.toLocaleTimeString()}` : ''}
         </span>
-        <div className="ml-auto flex gap-2">
-          <Button data-testid="search-open" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
+        <div className="ml-auto flex gap-1.5">
+          <Button data-testid="tools-toggle" size="sm" variant="secondary" aria-expanded={toolsOpen} onClick={() => setToolsOpen((o) => !o)} disabled={!ready} title="Formatting, insert, formulas, data and view tools">
+            Tools <span aria-hidden="true">{toolsOpen ? '▴' : '▾'}</span>
+          </Button>
+          <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
             <span aria-hidden="true">🔍 </span>Search
           </Button>
           {mode === 'admin' && !readOnly && (
-            <Button data-testid="settings-toggle" variant="secondary" aria-expanded={panelOpen} aria-controls="settings-panel" onClick={togglePanel} title="Vendor permissions and validation for the selection">
+            <Button data-testid="settings-toggle" size="sm" variant="secondary" aria-expanded={panelOpen} aria-controls="settings-panel" onClick={togglePanel} title="Vendor permissions and validation for the selection">
               <span aria-hidden="true">⚙ </span>Settings
             </Button>
           )}
           {!readOnly && (
-            <Button data-testid="save-now" variant="secondary" disabled={state.phase === 'saved' || state.phase === 'saving' || state.phase === 'conflict'} onClick={() => void controller.current?.flush()}>
+            <Button
+              data-testid="save-now"
+              size="sm"
+              variant="secondary"
+              className={['dirty', 'local', 'error'].includes(state.phase) ? 'heartbeat' : ''}
+              disabled={state.phase === 'saved' || state.phase === 'saving' || state.phase === 'conflict'}
+              onClick={() => void controller.current?.flush()}
+            >
               Save now
             </Button>
           )}
@@ -178,7 +204,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
           {!ready && !loadError && <p className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-sm text-navy-600">Opening spreadsheet…</p>}
-          <div ref={host} data-testid="univer-host" className="absolute inset-0" />
+          <div ref={host} data-testid="univer-host" data-tools={toolsOpen ? 'open' : 'closed'} className="absolute inset-0" />
           {notice && (
             // An overlay, not a banner: a banner would push the grid down and move the column headers under the pointer.
             <div role="status" data-testid="engine-notice" className="pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[90%] -translate-x-1/2 rounded-md bg-navy-900/90 px-3 py-2 text-sm text-white shadow-lg">

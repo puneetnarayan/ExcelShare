@@ -30,3 +30,33 @@
     outline-offset: 2px;
   }
 }
+
+/* Workbook editor: the spreadsheet ribbon is a dropdown (SheetEngine "Tools") instead of two permanent rows. */
+[data-tools='closed'] header[data-u-comp='headerbar'] {
+  display: none;
+}
+[data-tools='open'] header[data-u-comp='headerbar'] {
+  position: absolute !important;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: #fff;
+  box-shadow: 0 8px 20px rgb(15 23 42 / 0.18);
+}
+
+/* "Changes are waiting to be synced": the Save now button beats like a heart. */
+@keyframes heartbeat {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(244 63 94 / 0); }
+  14% { transform: scale(1.1); box-shadow: 0 0 0 4px rgb(244 63 94 / 0.25); }
+  28% { transform: scale(1); box-shadow: 0 0 0 0 rgb(244 63 94 / 0); }
+  42% { transform: scale(1.1); box-shadow: 0 0 0 4px rgb(244 63 94 / 0.25); }
+  70% { transform: scale(1); }
+}
+.heartbeat {
+  animation: heartbeat 1.3s ease-in-out infinite;
+  border-color: rgb(244 63 94 / 0.6) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .heartbeat { animation: none; }
+}
