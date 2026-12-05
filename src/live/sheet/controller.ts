@@ -567,11 +567,55 @@ export class SheetController {
         const target = fSheet.getRange(r1, c1, r2 - r1 + 1, c2 - c1 + 1);
         target.setBackground(color ?? '');
       }
+      if (color === null && this.o.mode === 'admin') {
+        const id = fSheet.getSheetId();
+        const spans = list.map((fr: any) => ({ ...fr.getRange() }));
+        const n = this.dismissChangeMarks(id, spans);
+        // The fill itself is saved a moment later and would tint the cells as "changed": clear that too.
+        for (const delay of [700, 2500]) setTimeout(() => !this.destroyed && this.dismissChangeMarks(id, spans), delay);
+        this.o.onNotice(n ? `Colour cleared, including the changed-cell tint on ${n} cell${n === 1 ? '' : 's'}.` : 'Colour cleared.');
+        return;
+      }
       this.o.onNotice(color ? 'Colour applied.' : 'Colour cleared.');
     } catch (err) {
       if (import.meta.env.DEV) console.error('fill failed', err);
       this.o.onNotice('Could not colour the selection.');
     }
+  }
+
+  /** Changed-cell tints the Admin has cleared: the cell's content at that moment, so only a NEW change tints it again. */
+  private dismissed = new Map<string, Map<string, string | undefined>>();
+
+  /** Admin only: removes the changed-cell tint from the selected cells. Returns how many were cleared. */
+  private dismissChangeMarks(univerId: string, spans: { startRow: number; endRow: number; startColumn: number; endColumn: number }[]): number {
+    const set = this.marksOf(univerId);
+    if (!set.size) return 0;
+    const data = this.sheetData(univerId);
+    const rowIdx = new Map<string, number>();
+    const colIdx = new Map<string, number>();
+    for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
+    for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
+    const snap = this.snapshotApi();
+    const { snapshot } = readSheet(snap.sheets[univerId] as USheet, snap.styles);
+    let sup = this.dismissed.get(univerId);
+    if (!sup) this.dismissed.set(univerId, (sup = new Map()));
+    let cleared = 0;
+    for (const key of [...set]) {
+      const [rid, cid] = key.split('|') as [string, string];
+      const r = rowIdx.get(rid);
+      const c = colIdx.get(cid);
+      if (r === undefined || c === undefined) continue;
+      if (!spans.some((g) => r >= g.startRow && r <= g.endRow && c >= g.startColumn && c <= g.endColumn)) continue;
+      set.delete(key);
+      sup.set(key, snapshot.cellKeys.get(key));
+      cleared++;
+    }
+    if (cleared) {
+      const s = this.states.get(univerId);
+      if (s && this.o.userId) saveMarks(this.draftKey(s.dbId), set);
+      this.paintTouched();
+    }
+    return cleared;
   }
 
   /** Opens Univer's own find dialog (also Ctrl+F). */
@@ -672,8 +716,10 @@ export class SheetController {
     const snap = this.snapshotApi();
     const { snapshot, cells } = readSheet(snap.sheets[univerId] as USheet, snap.styles);
     const out: string[] = [];
+    const sup = this.dismissed.get(univerId);
     for (const c of cells) {
       if (s.baseline.cellKeys.get(c.key) === snapshot.cellKeys.get(c.key)) continue;
+      if (sup?.has(c.key) && sup.get(c.key) === snapshot.cellKeys.get(c.key)) continue;
       const rid = snapshot.rows[c.r]?.id;
       const cid = snapshot.columns[c.c]?.id;
       if (rid && cid) out.push(`${rid}|${cid}`);

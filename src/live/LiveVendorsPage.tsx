@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
-import { ErrorNote, FormRow, SelectField, TextAreaField } from './ui';
+import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, TextAreaField } from './ui';
 
 export function LiveVendorsPage() {
   const [q, setQ] = useState('');
@@ -18,6 +18,7 @@ export function LiveVendorsPage() {
   const [applied, setApplied] = useState({ q: '', status: '' });
   const { data, error, loading, reload } = useLoad(() => adminApi.listVendors(applied.q, applied.status), [applied]);
   const [showForm, setShowForm] = useState(false);
+  const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
   const [delError, setDelError] = useState<string | null>(null);
 
@@ -30,12 +31,14 @@ export function LiveVendorsPage() {
       />
       {showForm && (
         <CreateVendorForm
-          onCreated={() => {
+          onCreated={(login) => {
             setShowForm(false);
+            if (login) setSecret(login);
             reload();
           }}
         />
       )}
+      {secret && <TemporaryPasswordNotice email={secret.email} password={secret.password} onDismiss={() => setSecret(null)} />}
       <form
         className="mb-4 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
@@ -118,8 +121,8 @@ export function LiveVendorsPage() {
   );
 }
 
-function CreateVendorForm({ onCreated }: { onCreated: () => void }) {
-  const [form, setForm] = useState({ code: '', name: '', contactEmail: '', phone: '', notes: '' });
+function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; password: string } | null) => void }) {
+  const [form, setForm] = useState({ code: '', name: '', contactEmail: '', phone: '', notes: '', userName: '', userEmail: '', userPassword: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -129,14 +132,30 @@ function CreateVendorForm({ onCreated }: { onCreated: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await adminApi.createVendor({
+      const made = await adminApi.createVendor({
         code: form.code,
         name: form.name,
         ...(form.contactEmail ? { contactEmail: form.contactEmail } : {}),
         ...(form.phone ? { phone: form.phone } : {}),
         ...(form.notes ? { notes: form.notes } : {}),
       });
-      onCreated();
+      const created = made.vendor;
+      if (form.userEmail.trim() && created) {
+        try {
+          const r = await adminApi.createVendorUser(created.id, {
+            email: form.userEmail.trim(),
+            displayName: form.userName.trim() || form.name,
+            role: 'VENDOR_ADMIN',
+            ...(form.userPassword ? { password: form.userPassword } : {}),
+          });
+          onCreated({ email: r.user.email, password: r.temporaryPassword });
+          return;
+        } catch (err) {
+          setError(`Vendor created, but the login could not be created: ${errorMessage(err)}. Add it from the vendor page.`);
+          return;
+        }
+      }
+      onCreated(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -155,6 +174,12 @@ function CreateVendorForm({ onCreated }: { onCreated: () => void }) {
           <Field label="Phone" value={form.phone} onChange={set('phone')} />
         </FormRow>
         <TextAreaField label="Notes" value={form.notes} onChange={set('notes')} />
+        <p className="text-sm font-medium text-navy-800">Vendor login (optional)</p>
+        <FormRow>
+          <Field label="User name" hint="Full name of the person who will sign in" value={form.userName} onChange={set('userName')} />
+          <Field label="User email (the sign-in name)" type="email" value={form.userEmail} onChange={set('userEmail')} />
+          <Field label="Password" hint="Leave blank to generate one. Shown once; the user must change it at first sign-in." autoComplete="off" value={form.userPassword} onChange={set('userPassword')} />
+        </FormRow>
         <Button type="submit" disabled={busy}>
           {busy ? 'Creating…' : 'Create vendor'}
         </Button>

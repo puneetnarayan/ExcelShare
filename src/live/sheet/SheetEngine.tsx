@@ -259,7 +259,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
                       setColourOpen(false);
                     }}
                   >
-                    No fill
+                    Clear colour and change tint
                   </button>
                 </div>
               )}
