@@ -1,0 +1,301 @@
+import { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import type { CompareValue, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
+import { Badge, statusTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Spinner } from '@/components/ui/Spinner';
+import { adminApi } from '@/lib/admin-api';
+import { useLoad } from '@/lib/use-load';
+import { ReviewActions } from './editor/ReviewActions';
+import { ErrorNote, SelectField } from './ui';
+
+type View = 'all' | 'different' | 'pending';
+const STATUS_LABEL: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', SUBMITTED: 'Submitted', REOPENED: 'Changes requested', ACCEPTED: 'Approved' };
+
+const show = (v: CompareValue) => (v === null ? null : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' ? v.toLocaleString() : v);
+
+/** Admin: compare every vendor's answers for one master workbook side by side. */
+export function LiveComparisonPage() {
+  const [params, setParams] = useSearchParams();
+  const categoryId = params.get('category') ?? '';
+  const workbookId = params.get('workbook') ?? '';
+  const vendorFilter = params.get('vendor') ?? '';
+  const sheetId = params.get('sheet') ?? '';
+  const picked = useMemo(() => (params.get('vendors') ?? '').split(',').filter(Boolean), [params]);
+  const [view, setView] = useState<View>('all');
+
+  const set = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    setParams(next, { replace: true });
+  };
+
+  const categories = useLoad(() => adminApi.listCategories(), []);
+  const vendorList = useLoad(() => adminApi.listVendors(), []);
+  const overview = useLoad(() => adminApi.comparisonOverview(categoryId || undefined, vendorFilter || undefined), [categoryId, vendorFilter]);
+  const cmp = useLoad(() => (workbookId ? adminApi.compare(workbookId, picked, sheetId || undefined) : Promise.resolve(null)), [workbookId, picked.join(','), sheetId]);
+
+  const comparison = cmp.data?.comparison ?? null;
+  const lines = useMemo(() => {
+    if (!comparison) return [];
+    return comparison.lines.filter((l) => (view === 'different' ? l.diff === 'different' : view === 'pending' ? l.values.some((v) => v === null) : true));
+  }, [comparison, view]);
+
+  return (
+    <>
+      <PageHeader title="Compare vendors" description="Vendor answers for the same master workbook, side by side. Only fields vendors can fill are compared." />
+      <Card className="mb-4">
+        <div className="flex flex-wrap items-end gap-3 p-4">
+          <SelectField label="Category" className="w-52" value={categoryId} onChange={(e) => set({ category: e.target.value, workbook: null, vendors: null, sheet: null })}>
+            <option value="">All categories</option>
+            {(categories.data?.categories ?? []).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.code})
+              </option>
+            ))}
+          </SelectField>
+          <SelectField label="Workbook" className="w-72" value={workbookId} onChange={(e) => set({ workbook: e.target.value, vendors: null, sheet: null })}>
+            <option value="">Select a workbook…</option>
+            {(overview.data?.workbooks ?? []).map((w) => (
+              <option key={w.masterWorkbookId} value={w.masterWorkbookId}>
+                {w.name} · {w.categoryCode} · {w.vendorCount} vendor{w.vendorCount === 1 ? '' : 's'}
+              </option>
+            ))}
+          </SelectField>
+          {!workbookId && (
+            <SelectField label="Vendor" className="w-52" value={vendorFilter} onChange={(e) => set({ vendor: e.target.value })}>
+              <option value="">All vendors</option>
+              {(vendorList.data?.vendors ?? []).map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name} ({v.code})
+                </option>
+              ))}
+            </SelectField>
+          )}
+          {comparison && comparison.sheets.length > 1 && (
+            <SelectField label="Worksheet" className="w-44" value={sheetId} onChange={(e) => set({ sheet: e.target.value })}>
+              <option value="">All worksheets</option>
+              {comparison.sheets.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </SelectField>
+          )}
+          {workbookId && (
+            <Button variant="ghost" onClick={() => set({ workbook: null, vendors: null, sheet: null })}>
+              Back to overview
+            </Button>
+          )}
+        </div>
+        {comparison && comparison.assigned.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-navy-100 px-4 py-3 text-sm">
+            <span className="font-medium text-navy-800">Vendors:</span>
+            {comparison.assigned.map((a) => {
+              const on = picked.length === 0 || picked.includes(a.vendorId);
+              return (
+                <label key={a.vendorId} className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() => {
+                      const current = picked.length ? picked : comparison.assigned.map((x) => x.vendorId);
+                      const next = on ? current.filter((id) => id !== a.vendorId) : [...current, a.vendorId];
+                      set({ vendors: next.length === 0 || next.length === comparison.assigned.length ? null : next.join(',') });
+                    }}
+                  />
+                  {a.name} <span className="font-mono text-xs text-navy-500">{a.code}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      <ErrorNote message={overview.error ?? cmp.error} />
+
+      {!workbookId && (
+        <Card title="Workbooks with assigned vendors">
+          {overview.loading && !overview.data ? (
+            <Spinner label="Loading" />
+          ) : (overview.data?.workbooks ?? []).length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-navy-500">No master workbook has vendors assigned yet. Open a master workbook and use “Assign vendors”.</p>
+          ) : (
+            <table className="w-full text-left text-sm">
+              <thead className="bg-navy-50 text-xs uppercase text-navy-600">
+                <tr>
+                  {['Workbook', 'Category', 'Vendors', 'Not started', 'In progress', 'Submitted', 'Approved', 'Changes requested', ''].map((h) => (
+                    <th key={h} className="px-4 py-2 font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-100">
+                {overview.data!.workbooks.map((w) => (
+                  <tr key={w.masterWorkbookId}>
+                    <td className="px-4 py-2 font-medium">{w.name}</td>
+                    <td className="px-4 py-2">
+                      {w.categoryName} ({w.categoryCode})
+                    </td>
+                    <td className="px-4 py-2">{w.vendorCount}</td>
+                    <td className="px-4 py-2">{w.notStarted}</td>
+                    <td className="px-4 py-2">{w.inProgress}</td>
+                    <td className="px-4 py-2">{w.submitted}</td>
+                    <td className="px-4 py-2">{w.accepted}</td>
+                    <td className="px-4 py-2">{w.reopened}</td>
+                    <td className="px-4 py-2">
+                      <Button size="sm" data-testid="compare-open" onClick={() => set({ workbook: w.masterWorkbookId, vendors: null, sheet: null })}>
+                        Compare
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      )}
+
+      {workbookId && cmp.loading && !comparison && <Spinner label="Loading comparison" />}
+      {comparison && (
+        <>
+          <p className="mb-3 text-sm text-navy-600">
+            <span className="font-medium text-navy-900">{comparison.master.name}</span> · {comparison.master.categoryName} ({comparison.master.categoryCode}) · {comparison.vendors.length} vendor{comparison.vendors.length === 1 ? '' : 's'} shown
+          </p>
+          {comparison.vendors.length === 0 ? (
+            <Card>
+              <p className="px-5 py-8 text-center text-sm text-navy-500">No vendors to compare. Assign vendors to this workbook, or tick at least one vendor above.</p>
+            </Card>
+          ) : (
+            <>
+              <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {comparison.vendors.map((v) => (
+                  <VendorCard key={v.vendorWorkbookId} v={v} onChanged={cmp.reload} />
+                ))}
+              </div>
+
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                {(
+                  [
+                    ['all', `All fields (${comparison.totals.lines})`],
+                    ['different', `Differences (${comparison.totals.different})`],
+                    ['pending', `Pending answers (${comparison.lines.filter((l) => l.values.some((x) => x === null)).length})`],
+                  ] as const
+                ).map(([k, label]) => (
+                  <Button key={k} size="sm" variant={view === k ? 'primary' : 'secondary'} data-testid={`view-${k}`} onClick={() => setView(k)}>
+                    {label}
+                  </Button>
+                ))}
+                <span className="ml-2 text-xs text-navy-500">
+                  <Swatch className="bg-amber-100" /> values differ · <Swatch className="bg-emerald-100" /> lowest number · <Swatch className="bg-rose-100" /> highest number · <span className="text-red-700">pending</span> = not answered
+                </span>
+              </div>
+              {comparison.truncated && <p className="mb-2 text-xs text-amber-800">Showing the first {comparison.lines.length} fields only. Pick a single worksheet to see the rest.</p>}
+
+              <div className="overflow-x-auto rounded-lg border border-navy-200 bg-white">
+                <table className="min-w-full text-left text-sm" data-testid="comparison-table">
+                  <thead className="sticky top-0 bg-navy-50 text-xs text-navy-700">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Item</th>
+                      <th className="px-3 py-2 font-medium">Field</th>
+                      {comparison.vendors.map((v) => (
+                        <th key={v.vendorWorkbookId} className="min-w-36 px-3 py-2 font-medium">
+                          <Link className="underline-offset-2 hover:underline" to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
+                            {v.vendorName}
+                          </Link>
+                          <div className="font-mono text-[10px] font-normal text-navy-500">{v.workbookCode}</div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.length === 0 && (
+                      <tr>
+                        <td colSpan={2 + comparison.vendors.length} className="px-4 py-8 text-center text-navy-500">
+                          {view === 'different' ? 'No differences between the selected vendors.' : view === 'pending' ? 'Every compared field is answered.' : 'No fields to compare.'}
+                        </td>
+                      </tr>
+                    )}
+                    {lines.map((l) => (
+                      <LineRow key={`${l.sheetId}|${l.rowId}|${l.columnId}`} l={l} vendors={comparison.vendors} showSheet={comparison.sheets.length > 1 && !sheetId} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+const Swatch = ({ className }: { className: string }) => <span className={`inline-block h-3 w-3 rounded-sm align-middle ring-1 ring-navy-200 ${className}`} />;
+
+function LineRow({ l, vendors, showSheet }: { l: ComparisonLine; vendors: ComparisonVendor[]; showSheet: boolean }) {
+  const rowTone = l.diff === 'different' ? 'bg-amber-50' : '';
+  return (
+    <tr className={`border-t border-navy-100 ${rowTone}`} data-diff={l.diff}>
+      <td className="px-3 py-2 align-top">
+        <div className="font-medium text-navy-900">{l.context.length ? l.context.map((c) => String(show(c.value))).join(' · ') : `Row ${l.row}`}</div>
+        <div className="text-[11px] text-navy-500">
+          {showSheet ? `${l.sheetName} · ` : ''}row {l.row}
+        </div>
+      </td>
+      <td className="px-3 py-2 align-top">
+        {l.field}
+        {l.required && <span className="ml-1 text-red-700" title="Mandatory">*</span>}
+      </td>
+      {l.values.map((v, i) => {
+        const cls = l.lowest.includes(i) ? 'bg-emerald-100 font-medium' : l.highest.includes(i) ? 'bg-rose-100' : '';
+        const text = show(v);
+        return (
+          <td key={vendors[i]!.vendorWorkbookId} className={`px-3 py-2 align-top ${cls}`} data-testid="cmp-cell">
+            {text === null ? <span className="text-red-700">pending</span> : <span className="whitespace-pre-wrap break-words">{text}</span>}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+
+function VendorCard({ v, onChanged }: { v: ComparisonVendor; onChanged: () => void }) {
+  return (
+    <div className="rounded-lg border border-navy-200 bg-white p-3" data-testid="vendor-card">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="font-medium text-navy-900">{v.vendorName}</p>
+          <p className="font-mono text-[11px] text-navy-500">{v.workbookCode}</p>
+        </div>
+        <Badge tone={statusTone(v.status)}>{STATUS_LABEL[v.status] ?? v.status}</Badge>
+      </div>
+      <div className="mt-3">
+        <div className="flex justify-between text-xs text-navy-600">
+          <span>Completion</span>
+          <span data-testid="completion">{v.completionPct}%</span>
+        </div>
+        <div className="mt-1 h-2 overflow-hidden rounded-full bg-navy-100">
+          <div className={`h-full ${v.completionPct === 100 ? 'bg-emerald-500' : 'bg-blue-500'}`} style={{ width: `${v.completionPct}%` }} />
+        </div>
+        <p className="mt-1 text-xs text-navy-500">
+          {v.filledCells} of {v.inputCells} fields answered · {v.pendingRequired > 0 ? <span className="text-red-700">{v.pendingRequired} mandatory pending</span> : 'no mandatory pending'}
+        </p>
+        {v.submission && <p className="text-xs text-navy-500">Submission round {v.submission.round}: {v.submission.status.toLowerCase()}</p>}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`}>
+          <Button size="sm" variant="secondary" data-testid="open-vendor-workbook">
+            Open workbook
+          </Button>
+        </Link>
+        <ReviewActions workbookId={v.vendorWorkbookId} status={v.status} onDone={() => onChanged()} />
+      </div>
+    </div>
+  );
+}

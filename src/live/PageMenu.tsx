@@ -25,7 +25,7 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const links: [string, string][] = user.role === 'ADMIN'
-    ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Procurement categories'], ['/admin/workbooks', 'Master workbooks']]
+    ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Procurement categories'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors']]
     : [['/vendor', 'My workbooks']];
   return (
     <div ref={box} className="relative">

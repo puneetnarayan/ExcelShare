@@ -1,0 +1,87 @@
+import { z } from 'zod';
+
+export const comparisonOverviewQuerySchema = z.object({
+  categoryId: z.uuid().optional(),
+  vendorId: z.uuid().optional(),
+});
+
+export const comparisonQuerySchema = z.object({
+  /** Comma-separated vendor ids; omitted = every vendor assigned to the workbook. */
+  vendorIds: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined))
+    .pipe(z.array(z.uuid()).max(100).optional()),
+  sheetId: z.uuid().optional(),
+});
+
+export type CompareValue = string | number | boolean | null;
+
+export interface ComparisonOverviewRow {
+  masterWorkbookId: string;
+  name: string;
+  code: string;
+  status: string;
+  categoryId: string;
+  categoryCode: string;
+  categoryName: string;
+  vendorCount: number;
+  notStarted: number;
+  inProgress: number;
+  submitted: number;
+  accepted: number;
+  reopened: number;
+}
+
+export interface ComparisonVendor {
+  vendorWorkbookId: string;
+  vendorId: string;
+  vendorCode: string;
+  vendorName: string;
+  workbookCode: string;
+  fileName: string;
+  status: string;
+  submission: { round: number; status: string; submittedAt: string } | null;
+  lastActivityAt: string | null;
+  /** Fields the vendor can fill (visible + editable), across the compared worksheets. */
+  inputCells: number;
+  filledCells: number;
+  completionPct: number;
+  requiredCells: number;
+  requiredFilled: number;
+  /** Required fields still empty. */
+  pendingRequired: number;
+}
+
+export type LineDiff = 'same' | 'different' | 'partial' | 'empty';
+
+export interface ComparisonLine {
+  sheetId: string;
+  sheetName: string;
+  rowId: string;
+  columnId: string;
+  /** 1-based, as the vendor sees it. */
+  row: number;
+  field: string;
+  dataType: string;
+  required: boolean;
+  /** Master values of the same row (item names, specifications) to identify the line. */
+  context: { header: string; value: CompareValue }[];
+  /** One entry per vendor, in the order of `vendors`. */
+  values: CompareValue[];
+  diff: LineDiff;
+  /** Numeric fields: indexes (into `vendors`) of the lowest / highest value when values differ. */
+  lowest: number[];
+  highest: number[];
+}
+
+export interface Comparison {
+  master: { id: string; name: string; code: string; status: string; categoryCode: string; categoryName: string };
+  sheets: { id: string; name: string }[];
+  /** Every vendor assigned to this workbook (for the vendor filter). */
+  assigned: { vendorId: string; code: string; name: string }[];
+  vendors: ComparisonVendor[];
+  lines: ComparisonLine[];
+  totals: { lines: number; different: number; partial: number; same: number; empty: number };
+  truncated: boolean;
+}

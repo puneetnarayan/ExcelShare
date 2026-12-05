@@ -8,6 +8,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { ChangePasswordPage } from '@/live/ChangePasswordPage';
 import { LiveAdminDashboard } from '@/live/LiveAdminDashboard';
+import { LiveComparisonPage } from '@/live/LiveComparisonPage';
 import { LiveCategoriesPage } from '@/live/LiveCategoriesPage';
 import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
 import { WorkbookEditorPage } from '@/live/WorkbookEditorPage';
@@ -51,6 +52,7 @@ export function App() {
           <Route path="/admin" element={<LiveAdminDashboard />} />
           <Route path="/admin/vendors" element={<LiveVendorsPage />} />
           <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
+          <Route path="/admin/compare" element={<LiveComparisonPage />} />
           <Route path="/admin/categories" element={<LiveCategoriesPage />} />
           <Route path="/admin/workbooks" element={<LiveMasterWorkbooksPage />} />
           <Route path="/admin/workbooks/:id" element={<WorkbookEditorPage />} />

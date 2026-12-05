@@ -21,11 +21,13 @@ import {
   updateWorkbookSchema,
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
+import { comparisonOverviewQuerySchema, comparisonQuerySchema } from '../../shared/schemas/comparison.js';
 import { assignVendorsSchema } from '../../shared/schemas/assignment.js';
 import { reviewSchema } from '../../shared/schemas/review.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
 import { notFound, validationFailed } from '../http/errors.js';
+import { compareWorkbook, comparisonOverview } from '../services/comparison.js';
 import { createRouter } from '../http/router.js';
 import { defineRoute, endpoint, json } from '../http/route.js';
 import {
@@ -190,6 +192,34 @@ const masterWorkbookItem = defineRoute({
   }),
 });
 
+const comparisonOverviewRoute = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'comparison:read' },
+    handler: async ({ db, url }) => {
+      const parsed = comparisonOverviewQuerySchema.safeParse({
+        categoryId: url.searchParams.get('categoryId') || undefined,
+        vendorId: url.searchParams.get('vendorId') || undefined,
+      });
+      if (!parsed.success) throw validationFailed(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+      return { workbooks: await comparisonOverview(db, parsed.data) };
+    },
+  }),
+});
+
+const comparisonRoute = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'comparison:read' },
+    handler: async ({ db, url, params }) => {
+      const parsed = comparisonQuerySchema.safeParse({
+        vendorIds: url.searchParams.get('vendorIds') || undefined,
+        sheetId: url.searchParams.get('sheetId') || undefined,
+      });
+      if (!parsed.success) throw validationFailed(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+      return { comparison: await compareWorkbook(db, idParam(params), parsed.data) };
+    },
+  }),
+});
+
 const workbookAssignments = defineRoute({
   GET: endpoint({
     policy: { permission: 'masterWorkbooks:read' },
@@ -338,6 +368,8 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/categories/:id', route: categoryItem },
   { pattern: '/api/admin/master-workbooks', route: masterWorkbooksCollection },
   { pattern: '/api/admin/master-workbooks/:id', route: masterWorkbookItem },
+  { pattern: '/api/admin/comparison', route: comparisonOverviewRoute },
+  { pattern: '/api/admin/comparison/:id', route: comparisonRoute },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },

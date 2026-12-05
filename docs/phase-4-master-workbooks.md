@@ -179,3 +179,13 @@ The left menu is collapsed on every page; the ☰ button in the header opens/clo
 - **Delete icon** (trash) on categories, workbooks, vendors and vendor users. It archives / deactivates after a confirmation: every foreign key and the audit log are `restrict`, so nothing is physically erased. Restore with Activate / Restore.
 - **Vendor users**: Admin creates them on the vendor page (Add user). The Admin may type the first password or leave it blank for a generated one; it is shown once, never emailed, and the user must change it at first sign-in.
 - **Sheet (Admin)**: Freeze menu has Unfreeze rows / Unfreeze columns; a Colour menu fills selected cells, rows or columns with a pastel (column names are not coloured) or clears the fill.
+
+## Phase 7: vendor comparison dashboard
+
+- **Where**: Admin menu > *Compare vendors* (`/admin/compare`). Filters: category, workbook, vendor (overview), plus vendor tick-boxes and worksheet inside a comparison. State is kept in the URL (`?workbook=&vendors=&sheet=`).
+- **API** (Admin only, read-only, permission `comparison:read`): `GET /api/admin/comparison?categoryId=&vendorId=` (workbooks with assigned vendors and status counts) and `GET /api/admin/comparison/:masterId?vendorIds=a,b&sheetId=`.
+- **What is compared**: every field a vendor can fill (visible + vendor-editable per `effectiveCellAccess`), one line per row x field, with the master row's values as context. Master-only, locked and hidden cells are never included. A default value counts as answered (same rule as Submit).
+- **Per vendor**: status, latest submission round, completion % (answered / fillable fields), mandatory fields still pending, Open workbook (`/admin/vendor-workbooks/:id`) and approve / request changes / reopen.
+- **Differences**: lines are marked *different* (>=2 distinct answers, case-insensitive), *partial* (some vendors have not answered), *same* or *empty*; for number / currency fields the lowest and highest values are highlighted. Views: all / differences only / pending answers.
+- **Correctness**: vendors come only from ACTIVE assignments of that master; answers are read through each vendor's own `vendor_sheets`, so values cannot cross vendors or workbooks. Revoked assignments are excluded. Capped at 5 000 lines per request (pick one worksheet for more).
+- Admin-entered overrides in cells that are locked for vendors are not part of the comparison (those fields are not vendor-fillable).

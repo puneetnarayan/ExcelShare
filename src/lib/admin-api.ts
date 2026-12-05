@@ -1,3 +1,4 @@
+import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
 import type {
   AdminCategory,
@@ -51,6 +52,18 @@ export const adminApi = {
   getWorkbook: (id: string) => api.get<WorkbookDetail>(`/api/admin/master-workbooks/${id}`),
   updateWorkbook: (id: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/master-workbooks/${id}`, body),
 
+  comparisonOverview: (categoryId?: string, vendorId?: string) => {
+    const q = new URLSearchParams();
+    if (categoryId) q.set('categoryId', categoryId);
+    if (vendorId) q.set('vendorId', vendorId);
+    return api.get<{ workbooks: ComparisonOverviewRow[] }>(`/api/admin/comparison${q.size ? `?${q}` : ''}`);
+  },
+  compare: (masterId: string, vendorIds?: string[], sheetId?: string) => {
+    const q = new URLSearchParams();
+    if (vendorIds?.length) q.set('vendorIds', vendorIds.join(','));
+    if (sheetId) q.set('sheetId', sheetId);
+    return api.get<{ comparison: Comparison }>(`/api/admin/comparison/${masterId}${q.size ? `?${q}` : ''}`);
+  },
   getAssignments: (workbookId: string) => api.get<AssignmentOverview>(`/api/admin/master-workbooks/${workbookId}/assignments`),
   assignVendors: (workbookId: string, vendorIds: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds }),
   createSheet: (workbookId: string, name: string) => api.post<WorkbookDetail & { sheetId: string }>(`/api/admin/master-workbooks/${workbookId}/sheets`, { name }),
