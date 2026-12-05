@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
@@ -21,6 +23,14 @@ export function LiveAdminDashboard() {
             <StatCard label="Procurement categories" value={data.categories.total} hint={`${data.categories.active} active`} />
             <StatCard label="Master workbooks" value={data.masterWorkbooks.total} />
           </div>
+          <Card title="Compare vendors" className="mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-navy-700">
+              <p>See every vendor's answers for the same master workbook side by side: status, completion, pending fields and differences.</p>
+              <Link to="/admin/compare">
+                <Button data-testid="dashboard-compare">Open comparison</Button>
+              </Link>
+            </div>
+          </Card>
           <Card title="Recent activity">
             {data.recentActivities.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-navy-500">No activity recorded yet.</p>
