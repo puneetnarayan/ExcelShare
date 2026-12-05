@@ -60,3 +60,9 @@
 @media (prefers-reduced-motion: reduce) {
   .heartbeat { animation: none; }
 }
+
+/* Vendors cannot format cells: no fill-colour or text-colour buttons in their toolbar. */
+[data-mode='vendor'] [data-u-command='sheet.command.set-background-color'],
+[data-mode='vendor'] [data-u-command='sheet.command.set-range-text-color'] {
+  display: none !important;
+}
