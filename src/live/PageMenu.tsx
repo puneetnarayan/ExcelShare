@@ -29,11 +29,11 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
     : [['/vendor', 'My workbooks']];
   return (
     <div ref={box} className="relative">
-      <Button data-testid="page-menu" variant="secondary" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
+      <Button data-testid="page-menu" size="sm" variant="secondary" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
         <span aria-hidden="true">☰</span> Menu
       </Button>
       {open && (
-        <div role="menu" data-testid="page-menu-panel" className="absolute left-0 top-11 z-50 w-80 max-w-[90vw] space-y-3 rounded-lg border border-navy-200 bg-white p-3 shadow-xl">
+        <div role="menu" data-testid="page-menu-panel" className="absolute left-0 top-8 z-50 w-80 max-w-[90vw] space-y-3 rounded-lg border border-navy-200 bg-white p-3 shadow-xl">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-navy-900">{title}</span>
             {badge}

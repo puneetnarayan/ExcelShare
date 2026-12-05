@@ -11,12 +11,13 @@ export function Button({
   variant = 'primary',
   className = '',
   type = 'button',
+  size = 'md',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'md' | 'sm' }) {
   return (
     <button
       type={type}
-      className={`inline-flex h-9 items-center justify-center gap-2 rounded-md px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed ${styles[variant]} ${className}`}
+      className={`inline-flex items-center justify-center rounded-md font-medium ${size === 'sm' ? 'h-7 gap-1 px-2.5 text-xs' : 'h-9 gap-2 px-3.5 text-sm'} transition-colors disabled:cursor-not-allowed ${styles[variant]} ${className}`}
       {...props}
     />
   );
