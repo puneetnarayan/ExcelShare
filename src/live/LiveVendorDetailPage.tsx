@@ -1,0 +1,251 @@
+import { useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import type { AdminUser } from '@shared/schemas/admin';
+import { Badge, statusTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { DataTable } from '@/components/ui/DataTable';
+import { Field } from '@/components/ui/Field';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Spinner } from '@/components/ui/Spinner';
+import { adminApi } from '@/lib/admin-api';
+import { errorMessage, useLoad } from '@/lib/use-load';
+import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, formatDate } from './ui';
+
+const ROLE_LABEL = { VENDOR_ADMIN: 'Vendor administrator', VENDOR_MEMBER: 'Vendor member', ADMIN: 'Administrator' } as const;
+
+export function LiveVendorDetailPage() {
+  const { id = '' } = useParams();
+  const { data, error, loading, reload } = useLoad(() => adminApi.getVendor(id), [id]);
+  const vendorList = useLoad(() => adminApi.listVendors(), []);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
+  const [showUserForm, setShowUserForm] = useState(false);
+
+  async function run(fn: () => Promise<void>) {
+    setActionError(null);
+    try {
+      await fn();
+      reload();
+    } catch (e) {
+      setActionError(errorMessage(e));
+    }
+  }
+
+  if (loading && !data) return <Spinner label="Loading vendor" />;
+  if (error || !data) {
+    return (
+      <>
+        <ErrorNote message={error ?? 'Vendor not found'} />
+        <Link to="/admin/vendors" className="text-sm underline">
+          Back to vendors
+        </Link>
+      </>
+    );
+  }
+  const { vendor, users } = data;
+  const otherVendors = (vendorList.data?.vendors ?? []).filter((v) => v.id !== vendor.id && v.status !== 'ARCHIVED');
+
+  const userActions = (u: AdminUser) => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button variant="secondary" onClick={() => void run(async () => void (await adminApi.updateUser(u.id, { isActive: !u.isActive })))}>
+        {u.isActive ? 'Deactivate' : 'Activate'}
+      </Button>
+      <Button
+        variant="secondary"
+        onClick={() =>
+          void run(async () => {
+            const r = await adminApi.resetUserPassword(u.id);
+            setSecret({ email: r.user.email, password: r.temporaryPassword });
+          })
+        }
+      >
+        Reset password
+      </Button>
+      {otherVendors.length > 0 && (
+        <select
+          aria-label={`Move ${u.displayName} to another vendor`}
+          className="h-9 rounded-md border border-navy-200 bg-white px-2 text-sm"
+          value=""
+          onChange={(e) => e.target.value && void run(async () => void (await adminApi.updateUser(u.id, { vendorId: e.target.value })))}
+        >
+          <option value="">Move to…</option>
+          {otherVendors.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      <PageHeader
+        title={vendor.name}
+        description={`${vendor.code}${vendor.legalName ? ` · ${vendor.legalName}` : ''}`}
+        actions={
+          <>
+            <Badge tone={statusTone(vendor.status)}>{vendor.status}</Badge>
+            {vendor.status !== 'ACTIVE' && (
+              <Button variant="secondary" onClick={() => void run(async () => void (await adminApi.updateVendor(vendor.id, { status: 'ACTIVE' })))}>
+                Activate
+              </Button>
+            )}
+            {vendor.status === 'ACTIVE' && (
+              <Button variant="secondary" onClick={() => void run(async () => void (await adminApi.updateVendor(vendor.id, { status: 'SUSPENDED' })))}>
+                Suspend
+              </Button>
+            )}
+            {vendor.status !== 'ARCHIVED' && (
+              <Button variant="secondary" onClick={() => void run(async () => void (await adminApi.updateVendor(vendor.id, { status: 'ARCHIVED' })))}>
+                Archive
+              </Button>
+            )}
+          </>
+        }
+      />
+      <p className="-mt-3 mb-4 text-xs text-navy-500">
+        <Link to="/admin/vendors" className="underline">
+          ← All vendors
+        </Link>
+      </p>
+      <ErrorNote message={actionError} />
+      {secret && <TemporaryPasswordNotice email={secret.email} password={secret.password} onDismiss={() => setSecret(null)} />}
+
+      <EditVendorCard key={`${vendor.id}-${vendor.name}-${vendor.contactEmail}-${vendor.phone}`} vendor={vendor} onSaved={reload} />
+
+      <Card
+        title={`Users (${users.length})`}
+        className="mt-6"
+        action={
+          vendor.status !== 'ARCHIVED' && (
+            <Button onClick={() => setShowUserForm((v) => !v)}>{showUserForm ? 'Close' : 'Add user'}</Button>
+          )
+        }
+      >
+        {showUserForm && (
+          <AddUserForm
+            vendorId={vendor.id}
+            onCreated={(email, password) => {
+              setSecret({ email, password });
+              setShowUserForm(false);
+              reload();
+            }}
+          />
+        )}
+        <DataTable
+          rows={users}
+          rowKey={(u) => u.id}
+          empty="This vendor has no users yet."
+          columns={[
+            { header: 'Name', cell: (u) => <span className="font-medium">{u.displayName}</span> },
+            { header: 'Email', cell: (u) => <span className="text-navy-600">{u.email}</span> },
+            { header: 'Role', cell: (u) => ROLE_LABEL[u.role] },
+            {
+              header: 'Status',
+              cell: (u) => (
+                <div className="flex flex-wrap gap-1">
+                  <Badge tone={u.isActive ? 'success' : 'danger'}>{u.isActive ? 'ACTIVE' : 'INACTIVE'}</Badge>
+                  {u.mustChangePassword && <Badge tone="warning">TEMP PASSWORD</Badge>}
+                </div>
+              ),
+            },
+            { header: 'Last sign-in', cell: (u) => <span className="text-xs text-navy-600">{formatDate(u.lastLoginAt)}</span> },
+            { header: 'Actions', cell: userActions },
+          ]}
+        />
+      </Card>
+    </>
+  );
+}
+
+function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; name: string; legalName: string | null; contactEmail: string | null; phone: string | null; notes: string | null }; onSaved: () => void }) {
+  const [form, setForm] = useState({
+    name: vendor.name,
+    legalName: vendor.legalName ?? '',
+    contactEmail: vendor.contactEmail ?? '',
+    phone: vendor.phone ?? '',
+    notes: vendor.notes ?? '',
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
+    setSaved(false);
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+  };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await adminApi.updateVendor(vendor.id, form);
+      setSaved(true);
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card title="Vendor details">
+      <form onSubmit={submit} className="space-y-4 p-5">
+        <ErrorNote message={error} />
+        <FormRow>
+          <Field label="Name" value={form.name} onChange={set('name')} required />
+          <Field label="Legal name" value={form.legalName} onChange={set('legalName')} />
+          <Field label="Contact email" type="email" value={form.contactEmail} onChange={set('contactEmail')} />
+          <Field label="Phone" value={form.phone} onChange={set('phone')} />
+        </FormRow>
+        <Field label="Notes" value={form.notes} onChange={set('notes')} />
+        <div className="flex items-center gap-3">
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Save changes'}
+          </Button>
+          {saved && <span className="text-sm text-emerald-700">Saved</span>}
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (email: string, password: string) => void }) {
+  const [form, setForm] = useState({ displayName: '', email: '', role: 'VENDOR_MEMBER' });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await adminApi.createVendorUser(vendorId, form);
+      onCreated(r.user.email, r.temporaryPassword);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} className="space-y-4 border-b border-navy-100 p-5">
+      <ErrorNote message={error} />
+      <FormRow>
+        <Field label="Full name" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} required />
+        <Field label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+        <SelectField label="Role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+          <option value="VENDOR_MEMBER">Vendor member</option>
+          <option value="VENDOR_ADMIN">Vendor administrator</option>
+        </SelectField>
+      </FormRow>
+      <p className="text-xs text-navy-500">A one-time temporary password is generated for the user. No email is sent.</p>
+      <Button type="submit" disabled={busy}>
+        {busy ? 'Creating…' : 'Create user'}
+      </Button>
+    </form>
+  );
+}

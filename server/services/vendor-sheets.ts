@@ -1,0 +1,511 @@
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
+import { can } from '../authz/permissions.js';
+import { loadAccessibleVendorWorkbook } from '../authz/vendor-access.js';
+import type { SessionUser } from '../../shared/schemas/auth.js';
+import {
+  checkValidationRule,
+  effectiveCellAccess,
+  effectiveValidation,
+  type CellSettings,
+  type DocColumn,
+  type DocRow,
+  type SaveVendorResponsesInput,
+  type SheetConfig,
+  type VendorCell,
+  type VendorSheetDocument,
+} from '../../shared/sheet-document.js';
+import type { Database } from '../db/client.js';
+import {
+  cellChangeHistory,
+  masterCells,
+  masterColumns,
+  masterRows,
+  masterSheets,
+  masterWorkbooks,
+  procurementCategories,
+  submissions,
+  vendorResponses,
+  vendorSheets,
+  vendorWorkbooks,
+} from '../db/schema/index.js';
+import { conflict, forbidden, notFound, validationFailed } from '../http/errors.js';
+import { recordActivity } from './audit.js';
+import type { AuditMeta } from './admin.js';
+import { getSheetDocument } from './sheet-document.js';
+
+/*
+ * Vendor side of the spreadsheet engine.
+ *
+ * Isolation rules (all enforced here, on the server):
+ *  - A vendor reaches a workbook only through loadAccessibleVendorWorkbook (404 for anyone
+ *    else's, so existence is not revealed).
+ *  - Hidden columns/cells are REMOVED from the response; their values never leave the server.
+ *  - Master (non-editable) cells are sent as values only: master formulas stay private.
+ *  - Every write is checked cell by cell with effectiveCellAccess + validation. One bad cell
+ *    rejects the whole batch (nothing is partially applied).
+ *  - Vendor data goes ONLY to vendor_responses. master_cells is never written from here.
+ */
+
+const EDITABLE_STATUSES = new Set(['NOT_STARTED', 'IN_PROGRESS', 'REOPENED']);
+
+export interface VendorWorkbookListItem {
+  id: string;
+  code: string;
+  name: string;
+  fileName: string;
+  status: string;
+  vendorId: string;
+  packageCode: string;
+  packageName: string;
+  sheets: { id: string; name: string }[];
+}
+
+async function listSheetsFor(db: Database, vendorWorkbookId: string) {
+  return db
+    .select({
+      id: masterSheets.id,
+      name: masterSheets.name,
+      position: masterSheets.position,
+    })
+    .from(vendorSheets)
+    .innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId))
+    .where(and(eq(vendorSheets.vendorWorkbookId, vendorWorkbookId), isNull(vendorSheets.archivedAt), isNull(masterSheets.archivedAt)))
+    .orderBy(asc(masterSheets.position));
+}
+
+export async function listVendorWorkbooks(db: Database, user: SessionUser): Promise<VendorWorkbookListItem[]> {
+  const rows = await db
+    .select({
+      id: vendorWorkbooks.id,
+      code: vendorWorkbooks.code,
+      name: vendorWorkbooks.name,
+      status: vendorWorkbooks.status,
+      vendorId: vendorWorkbooks.vendorId,
+      packageCode: procurementCategories.code,
+      packageName: procurementCategories.name,
+    })
+    .from(vendorWorkbooks)
+    .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+    // A vendor user only ever lists their OWN vendor's workbooks; the id comes from the session.
+    .where(user.role === 'ADMIN' ? undefined : eq(vendorWorkbooks.vendorId, user.vendor?.id ?? '00000000-0000-0000-0000-000000000000'))
+    .orderBy(asc(vendorWorkbooks.code));
+  const out: VendorWorkbookListItem[] = [];
+  for (const r of rows)
+    out.push({
+      ...r,
+      fileName: `${r.code}.xlsx`,
+      sheets: await listSheetsFor(db, r.id),
+    });
+  return out;
+}
+
+export async function getVendorWorkbook(db: Database, user: SessionUser, vendorWorkbookId: string) {
+  const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
+  const [pkg] = await db
+    .select({
+      code: procurementCategories.code,
+      name: procurementCategories.name,
+    })
+    .from(masterWorkbooks)
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+    .where(eq(masterWorkbooks.id, wb.masterWorkbookId))
+    .limit(1);
+  return {
+    id: wb.id,
+    code: wb.code,
+    name: wb.name,
+    fileName: `${wb.code}.xlsx`,
+    status: wb.status,
+    packageCode: pkg?.code ?? '',
+    packageName: pkg?.name ?? '',
+    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status),
+    sheets: await listSheetsFor(db, wb.id),
+  };
+}
+
+async function requireVendorSheet(db: Database, vendorWorkbookId: string, masterSheetId: string) {
+  const [vs] = await db
+    .select()
+    .from(vendorSheets)
+    .where(
+      and(
+        eq(vendorSheets.vendorWorkbookId, vendorWorkbookId),
+        eq(vendorSheets.masterSheetId, masterSheetId),
+        isNull(vendorSheets.archivedAt),
+      ),
+    )
+    .limit(1);
+  if (!vs) throw notFound();
+  return vs;
+}
+
+const isEmptyValue = (v: CellScalar | undefined) => v === null || v === undefined || v === '';
+
+// ================================================================== read
+export async function getVendorSheetDocument(
+  db: Database,
+  user: SessionUser,
+  vendorWorkbookId: string,
+  masterSheetId: string,
+): Promise<VendorSheetDocument> {
+  const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
+  const vs = await requireVendorSheet(db, wb.id, masterSheetId);
+  const master = await getSheetDocument(db, masterSheetId);
+  const responses = await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id));
+  const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
+
+  // Hidden columns are dropped; remember how master column indexes map to the filtered ones.
+  const colMap = new Map<number, number>();
+  const columns: DocColumn[] = [];
+  master.columns.forEach((c, i) => {
+    if (!c.visibleToVendors) return;
+    colMap.set(i, columns.length);
+    columns.push(c);
+  });
+  const rows = master.rows;
+  const cellByPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
+
+  const cells: VendorCell[] = [];
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!;
+    for (const [oldC, newC] of colMap) {
+      const col = master.columns[oldC]!;
+      const m = cellByPos.get(`${r}|${oldC}`);
+      const settings = m?.p ?? null;
+      const access = effectiveCellAccess(col, row, settings);
+      if (!access.visible) continue; // hidden cell: nothing about it is sent
+      const resp = respByKey.get(`${row.id}|${col.id}`);
+      if (!access.editable) {
+        if (m) {
+          const out: VendorCell = { r, c: newC, v: m.v };
+          if (m.s) out.s = m.s; // master formulas are NOT sent, only the value
+          cells.push(out);
+        }
+        continue;
+      }
+      const fallback = settings?.defaultValue ?? col.defaultValue ?? m?.v ?? null;
+      const out: VendorCell = { r, c: newC, v: resp ? resp.value : fallback };
+      if (resp?.formula) out.f = resp.formula;
+      if (m?.s) out.s = m.s;
+      if (settings) out.p = settings;
+      if (resp) out.ver = resp.version;
+      if (!isEmptyValue(out.v) || out.f || out.s || out.p || out.ver) cells.push(out);
+      else
+        cells.push({
+          r,
+          c: newC,
+          v: null,
+          ...(settings ? { p: settings } : {}),
+        });
+    }
+  }
+
+  // Merges that touch a hidden column are dropped; the rest are re-indexed.
+  const merges: SheetConfig['merges'] = [];
+  for (const m of master.config.merges) {
+    let intact = true;
+    for (let c = m.c1; c <= m.c2; c++) if (!colMap.has(c)) intact = false;
+    if (intact)
+      merges.push({
+        r1: m.r1,
+        r2: m.r2,
+        c1: colMap.get(m.c1)!,
+        c2: colMap.get(m.c2)!,
+      });
+  }
+  const freezeColumns = [...colMap.keys()].filter((i) => i < master.config.freezeColumns).length;
+
+  const styleKeys = new Set(cells.map((c) => c.s).filter((s): s is string => !!s));
+  const styles = Object.fromEntries(Object.entries(master.styles).filter(([k]) => styleKeys.has(k)));
+
+  return {
+    vendorWorkbookId: wb.id,
+    masterSheetId,
+    name: master.name,
+    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status),
+    columns,
+    rows,
+    cells,
+    styles,
+    config: { merges, freezeRows: master.config.freezeRows, freezeColumns },
+  };
+}
+
+// ================================================================== write
+export async function saveVendorResponses(
+  db: Database,
+  user: SessionUser,
+  vendorWorkbookId: string,
+  masterSheetId: string,
+  input: SaveVendorResponsesInput,
+  meta: AuditMeta,
+): Promise<{
+  saved: number;
+  unchanged: number;
+  versions: { rowId: string; columnId: string; version: number }[];
+}> {
+  const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
+  if (!can(user.role, 'vendorResponses:write')) throw forbidden();
+  const vs = await requireVendorSheet(db, wb.id, masterSheetId);
+
+  return db.transaction(async (tx) => {
+    // Lock the vendor workbook so a submission cannot interleave with edits.
+    const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
+    if (!locked) throw notFound();
+    if (!EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has been submitted and can no longer be edited.');
+
+    const rowIds = [...new Set(input.edits.map((e) => e.rowId))];
+    const colIds = [...new Set(input.edits.map((e) => e.columnId))];
+    const [rows, cols, masterCellRows, existing] = await Promise.all([
+      tx
+        .select()
+        .from(masterRows)
+        .where(and(eq(masterRows.sheetId, masterSheetId), isNull(masterRows.archivedAt), inArray(masterRows.id, rowIds))),
+      tx
+        .select()
+        .from(masterColumns)
+        .where(and(eq(masterColumns.sheetId, masterSheetId), isNull(masterColumns.archivedAt), inArray(masterColumns.id, colIds))),
+      tx
+        .select({
+          rowId: masterCells.rowId,
+          columnId: masterCells.columnId,
+          settings: masterCells.settings,
+        })
+        .from(masterCells)
+        .where(and(eq(masterCells.sheetId, masterSheetId), inArray(masterCells.rowId, rowIds))),
+      tx
+        .select()
+        .from(vendorResponses)
+        .where(and(eq(vendorResponses.vendorSheetId, vs.id), inArray(vendorResponses.masterRowId, rowIds))),
+    ]);
+    const rowById = new Map(rows.map((r) => [r.id, r]));
+    const colById = new Map(cols.map((c) => [c.id, c]));
+    const settingsByKey = new Map(masterCellRows.map((c) => [`${c.rowId}|${c.columnId}`, (c.settings ?? {}) as CellSettings]));
+    const existingByKey = new Map(existing.map((e) => [`${e.masterRowId}|${e.masterColumnId}`, e]));
+
+    const writes: (typeof vendorResponses.$inferInsert)[] = [];
+    const history: (typeof cellChangeHistory.$inferInsert)[] = [];
+    const versions: { rowId: string; columnId: string; version: number }[] = [];
+    let unchanged = 0;
+    const seen = new Set<string>();
+
+    for (const [i, edit] of input.edits.entries()) {
+      const key = `${edit.rowId}|${edit.columnId}`;
+      const at = `edits.${i}`;
+      if (seen.has(key)) throw validationFailed([{ path: at, message: 'The same cell is listed twice' }]);
+      seen.add(key);
+      const row = rowById.get(edit.rowId);
+      const col = colById.get(edit.columnId);
+      // Unknown ids and ids of other sheets look identical: nothing is revealed.
+      if (!row || !col) throw notFound('Cell not found');
+      const settings = settingsByKey.get(key) ?? null;
+      const docCol: DocColumn = {
+        id: col.id,
+        header: col.header,
+        dataType: col.dataType,
+        owner: col.owner,
+        isRequired: col.isRequired,
+        visibleToVendors: col.visibleToVendors,
+        width: col.width,
+        choices: (col.options as { choices?: string[] }).choices ?? [],
+        defaultValue: null,
+        currency: null,
+        validation: ((col.options as { validation?: DocColumn['validation'] }).validation ?? null) as DocColumn['validation'],
+      };
+      const docRow: Pick<DocRow, 'isLocked' | 'vendorEditable' | 'isRequired'> = row;
+      const access = effectiveCellAccess(docCol, docRow, settings);
+      if (!access.visible) throw notFound('Cell not found');
+      if (!access.editable) throw forbidden('This cell is locked and cannot be edited.');
+
+      // ---- value rules: column type first, then the cell/column validation rule ------------------
+      let value: CellScalar = edit.value === '' ? null : edit.value;
+      if ((col.dataType === 'TEXT' || col.dataType === 'LONG_TEXT') && value !== null && typeof value !== 'string') {
+        const asText = checkCellValue({ dataType: col.dataType }, String(value));
+        if (!asText.ok) throw validationFailed([{ path: `${at}.value`, message: asText.message }]);
+      } else {
+        const check = checkCellValue({ dataType: col.dataType, choices: docCol.choices }, value);
+        if (!check.ok) throw validationFailed([{ path: `${at}.value`, message: check.message }]);
+        value = check.value;
+      }
+      const rule = effectiveValidation(docCol, settings);
+      if (rule) {
+        const message = checkValidationRule(rule, value);
+        if (message) throw validationFailed([{ path: `${at}.value`, message }]);
+      }
+
+      const old = existingByKey.get(key);
+      const currentVersion = old?.version ?? 0;
+      if (edit.expectedVersion !== undefined && edit.expectedVersion !== currentVersion) {
+        throw conflict('This cell was changed by someone else. Reload to see the latest value.', {
+          rowId: edit.rowId,
+          columnId: edit.columnId,
+          currentVersion,
+        });
+      }
+      const formula = edit.formula ?? null;
+      if (old && (old.value ?? null) === value && (old.formula ?? null) === formula) {
+        unchanged++;
+        continue;
+      }
+      if (!old && value === null && !formula) {
+        unchanged++;
+        continue;
+      }
+      const version = currentVersion + 1;
+      writes.push({
+        vendorSheetId: vs.id,
+        masterSheetId,
+        masterRowId: row.id,
+        masterColumnId: col.id,
+        value,
+        formula,
+        version,
+        updatedBy: user.id,
+      });
+      versions.push({ rowId: row.id, columnId: col.id, version });
+      history.push({
+        scope: 'VENDOR',
+        masterWorkbookId: wb.masterWorkbookId,
+        vendorWorkbookId: wb.id,
+        sheetId: masterSheetId,
+        rowId: row.id,
+        columnId: col.id,
+        oldValue: old?.value ?? null,
+        newValue: value,
+        oldFormula: old?.formula ?? null,
+        newFormula: formula,
+        cellVersion: version,
+        source: 'UI',
+        changedBy: user.id,
+        changedByRole: user.role,
+      });
+    }
+
+    const now = new Date();
+    for (let i = 0; i < writes.length; i += 500) {
+      await tx
+        .insert(vendorResponses)
+        .values(writes.slice(i, i + 500))
+        .onConflictDoUpdate({
+          target: [vendorResponses.vendorSheetId, vendorResponses.masterRowId, vendorResponses.masterColumnId],
+          set: {
+            value: sql`excluded.value`,
+            formula: sql`excluded.formula`,
+            version: sql`${vendorResponses.version} + 1`,
+            updatedBy: user.id,
+            updatedAt: now,
+          },
+        });
+    }
+    for (let i = 0; i < history.length; i += 500) await tx.insert(cellChangeHistory).values(history.slice(i, i + 500));
+    if (writes.length) {
+      await tx
+        .update(vendorWorkbooks)
+        .set({
+          lastActivityAt: now,
+          updatedAt: now,
+          ...(locked.status === 'NOT_STARTED' ? { status: 'IN_PROGRESS' as const } : {}),
+        })
+        .where(eq(vendorWorkbooks.id, wb.id));
+      await recordActivity(tx as unknown as Database, {
+        actorUserId: user.id,
+        actorRole: user.role,
+        ...meta,
+        action: 'vendor_responses.saved',
+        entityType: 'vendor_workbook',
+        entityId: wb.id,
+        masterWorkbookId: wb.masterWorkbookId,
+        metadata: { masterSheetId, cells: writes.length },
+      });
+    }
+    return { saved: writes.length, unchanged, versions };
+  });
+}
+
+// ================================================================== submit
+export interface MissingRequiredCell {
+  masterSheetId: string;
+  sheetName: string;
+  rowId: string;
+  columnId: string;
+  /** 1-based position, as the vendor sees it. */
+  row: number;
+  column: number;
+}
+
+/** Lists required cells that are still empty (a default value counts as filled). */
+export async function findMissingRequired(db: Database, user: SessionUser, vendorWorkbookId: string): Promise<MissingRequiredCell[]> {
+  const sheets = await listSheetsFor(db, vendorWorkbookId);
+  const missing: MissingRequiredCell[] = [];
+  for (const sheet of sheets) {
+    const doc = await getVendorSheetDocument(db, user, vendorWorkbookId, sheet.id);
+    const byPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
+    doc.rows.forEach((row, r) => {
+      doc.columns.forEach((col, c) => {
+        const cell = byPos.get(`${r}|${c}`);
+        const access = effectiveCellAccess(col, row, cell?.p ?? null);
+        if (access.editable && access.required && isEmptyValue(cell?.v)) {
+          missing.push({
+            masterSheetId: sheet.id,
+            sheetName: sheet.name,
+            rowId: row.id,
+            columnId: col.id,
+            row: r + 1,
+            column: c + 1,
+          });
+        }
+      });
+    });
+  }
+  return missing;
+}
+
+export async function submitVendorWorkbook(db: Database, user: SessionUser, vendorWorkbookId: string, meta: AuditMeta) {
+  const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
+  if (!can(user.role, 'vendorWorkbooks:submit')) throw forbidden();
+  if (!EDITABLE_STATUSES.has(wb.status)) throw conflict('This workbook has already been submitted.');
+  const missing = await findMissingRequired(db, user, vendorWorkbookId);
+  if (missing.length) {
+    throw conflict(`${missing.length} required cell(s) are still empty.`, {
+      missing: missing.slice(0, 200),
+      missingCount: missing.length,
+    });
+  }
+  return db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
+    if (!locked || !EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has already been submitted.');
+    const [last] = await tx
+      .select({ max: sql<number | null>`max(${submissions.roundNumber})` })
+      .from(submissions)
+      .where(eq(submissions.vendorWorkbookId, wb.id));
+    const roundNumber = (last?.max ?? 0) + 1;
+    await tx.insert(submissions).values({
+      vendorWorkbookId: wb.id,
+      roundNumber,
+      status: 'SUBMITTED',
+      syncedVersion: locked.syncedVersion,
+      submittedBy: user.id,
+    });
+    await tx
+      .update(vendorWorkbooks)
+      .set({
+        status: 'SUBMITTED',
+        updatedAt: new Date(),
+        lastActivityAt: new Date(),
+      })
+      .where(eq(vendorWorkbooks.id, wb.id));
+    await recordActivity(tx as unknown as Database, {
+      actorUserId: user.id,
+      actorRole: user.role,
+      ...meta,
+      action: 'vendor_workbook.submitted',
+      entityType: 'vendor_workbook',
+      entityId: wb.id,
+      masterWorkbookId: wb.masterWorkbookId,
+      metadata: { roundNumber },
+    });
+    return { status: 'SUBMITTED' as const, roundNumber };
+  });
+}
