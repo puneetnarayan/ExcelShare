@@ -172,8 +172,8 @@ describe('Phase 5: vendor assignment and workbook generation', () => {
     });
     expect(save.status, JSON.stringify(save.body)).toBe(200);
     expect(await masterCellCount()).toBe(masterBefore);
-    const masterGrid = JSON.stringify((await ok(admin(`/api/admin/sheets/${m1.sheetId}/document`))));
-    expect(masterGrid).not.toContain('123');
+    const masterDoc = (await ok(admin(`/api/admin/sheets/${m1.sheetId}/document`))).document;
+    expect(masterDoc.cells.some((c: any) => c.v === 123)).toBe(false); // ids/timestamps may contain "123", so compare values
     const sieDoc = (await as(siemensCookie, `/api/vendor/workbooks/${sieWb.id}/sheets/${m1.sheetId}/document`)).body.document;
     expect(sieDoc.cells.find((c: any) => c.r === 0 && c.c === 1)?.v ?? null).not.toBe(123);
     // Siemens cannot open or write ABB's workbook (404, existence not revealed)
