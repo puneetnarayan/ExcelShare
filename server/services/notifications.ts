@@ -1,0 +1,215 @@
+import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+import { notificationLog, users } from '../db/schema/index.js';
+
+/**
+ * Admin e-mail notifications through Resend.
+ *
+ *  - The API key is read from RESEND_API_KEY on the server only. It is never logged, never put in
+ *    an error message, never stored and never sent to the browser.
+ *  - Every notification is written to `notification_log` (UNIQUE dedupe key) BEFORE it is sent, so
+ *    the same event can never produce two e-mails, even with concurrent requests or retried cron runs.
+ *  - Sending NEVER throws into the caller: a vendor's save/submit/heartbeat must not fail because an
+ *    e-mail could not be sent. Failures are logged and retried by the scheduled job.
+ *  - Recipients are only the Admin account(s) (or NOTIFICATION_ADMIN_EMAIL when set); never vendors.
+ */
+
+export const SENDER = 'BHQ Vendor Portal <onboarding@resend.dev>';
+const RESEND_URL = 'https://api.resend.com/emails';
+export const MAX_ATTEMPTS = 5;
+/** A PENDING row older than this means the function died between "claimed" and "sent". */
+const PENDING_RETRY_AFTER_MS = 5 * 60_000;
+const RETRY_WINDOW_MS = 48 * 3_600_000;
+
+export interface OutgoingEmail {
+  to: string[];
+  subject: string;
+  html: string;
+  text: string;
+  /** Sent as Resend's Idempotency-Key so a retry after an ambiguous failure cannot double-send. */
+  idempotencyKey: string;
+}
+export interface EmailTransport {
+  send(message: OutgoingEmail): Promise<{ id: string | null }>;
+}
+
+/** Resend REST transport. `fetchImpl` is injectable for tests. */
+export function resendTransport(apiKey: string, fetchImpl: typeof fetch = fetch): EmailTransport {
+  return {
+    async send(message) {
+      const res = await fetchImpl(RESEND_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': message.idempotencyKey.slice(0, 256),
+        },
+        body: JSON.stringify({ from: SENDER, to: message.to, subject: message.subject, html: message.html, text: message.text }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const body = (await res.json().catch(() => null)) as { id?: string; message?: string; name?: string } | null;
+      if (!res.ok) {
+        // Only the provider's own error text; the request (and so the key) is never echoed.
+        throw new Error(`Resend responded ${res.status}${body?.name ? ` ${body.name}` : ''}${body?.message ? `: ${body.message}` : ''}`.slice(0, 300));
+      }
+      return { id: body?.id ?? null };
+    },
+  };
+}
+
+let testTransport: EmailTransport | null | undefined;
+/** Tests only: replaces the transport (null = behave as if no API key is configured). */
+export function setEmailTransportForTests(t: EmailTransport | null | undefined): void {
+  testTransport = t;
+}
+function getTransport(env: NodeJS.ProcessEnv): EmailTransport | null {
+  if (testTransport !== undefined) return testTransport;
+  const key = env.RESEND_API_KEY?.trim();
+  return key ? resendTransport(key) : null;
+}
+
+/** Addresses that must never receive real mail (test records and reserved domains). */
+const UNDELIVERABLE = /\.(test|invalid|example|localhost)$|@example\.(com|org|net)$/i;
+
+export async function resolveRecipients(db: Database, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const override = env.NOTIFICATION_ADMIN_EMAIL?.trim();
+  const list = override
+    ? override.split(/[,;]/).map((s) => s.trim()).filter(Boolean)
+    : (await db.select({ email: users.email }).from(users).where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true)))).map((r) => r.email);
+  return [...new Set(list.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e));
+}
+
+export const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`;
+  return `${s}s`;
+}
+
+/** Times are shown in the Admin's time zone (default IST) with the zone named, so they are unambiguous. */
+export function formatTime(d: Date, env: NodeJS.ProcessEnv = process.env): string {
+  const timeZone = env.NOTIFICATION_TIMEZONE?.trim() || 'Asia/Kolkata';
+  try {
+    return `${new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium', timeStyle: 'medium', hour12: false }).format(d)} (${timeZone})`;
+  } catch {
+    return `${d.toISOString()} (UTC)`;
+  }
+}
+
+export interface Notification {
+  /** Stable per real-world event, e.g. `visit-open:<visitId>`. */
+  dedupeKey: string;
+  type: 'WORKBOOK_OPENED' | 'WORKBOOK_SUBMITTED' | 'WORKBOOK_CLOSED' | 'WORKBOOK_NOT_OPENED' | 'TEST';
+  subject: string;
+  /** Label/value rows shown in the message. */
+  heading: string;
+  facts: [string, string][];
+  note?: string;
+  vendorWorkbookId?: string | null;
+  visitId?: string | null;
+}
+
+const envPrefix = (env: NodeJS.ProcessEnv) => (env.VERCEL_ENV && env.VERCEL_ENV !== 'production' ? `[${env.VERCEL_ENV}] ` : '');
+
+function render(n: Notification, env: NodeJS.ProcessEnv) {
+  const subject = `${envPrefix(env)}${n.subject}`.slice(0, 200);
+  const rows = n.facts
+    .map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#555;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:4px 0;font-weight:600">${escapeHtml(v)}</td></tr>`)
+    .join('');
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111"><h2 style="margin:0 0 12px">${escapeHtml(n.heading)}</h2><table style="border-collapse:collapse">${rows}</table>${n.note ? `<p style="margin-top:16px;color:#444">${escapeHtml(n.note)}</p>` : ''}<p style="margin-top:20px;color:#888;font-size:12px">BHQ Vendor Management - automatic notification</p></div>`;
+  const text = `${n.heading}\n\n${n.facts.map(([k, v]) => `${k}: ${v}`).join('\n')}${n.note ? `\n\n${n.note}` : ''}\n\nBHQ Vendor Management - automatic notification`;
+  return { subject, html, text };
+}
+
+export type NotifyResult = 'sent' | 'duplicate' | 'failed' | 'skipped';
+
+const log = (level: 'info' | 'warn' | 'error', msg: string, fields: Record<string, unknown>) =>
+  console[level](`[notify] ${msg} ${JSON.stringify(fields)}`);
+
+/** Attempts to deliver one already-claimed log row and records the outcome. Never throws. */
+async function deliver(db: Database, row: { id: string; dedupeKey: string; type: string; subject: string; html: string; text: string; attempts: number }, env: NodeJS.ProcessEnv): Promise<NotifyResult> {
+  try {
+    const transport = getTransport(env);
+    if (!transport) {
+      await db.update(notificationLog).set({ status: 'SKIPPED', lastError: 'RESEND_API_KEY is not configured', attempts: row.attempts + 1 }).where(eq(notificationLog.id, row.id));
+      log('warn', 'skipped: RESEND_API_KEY is not configured', { type: row.type, key: row.dedupeKey });
+      return 'skipped';
+    }
+    const to = await resolveRecipients(db, env);
+    if (!to.length) {
+      await db.update(notificationLog).set({ status: 'SKIPPED', lastError: 'No deliverable Admin e-mail address', attempts: row.attempts + 1 }).where(eq(notificationLog.id, row.id));
+      log('warn', 'skipped: no deliverable Admin recipient', { type: row.type, key: row.dedupeKey });
+      return 'skipped';
+    }
+    const { id } = await transport.send({ to, subject: row.subject, html: row.html, text: row.text, idempotencyKey: row.dedupeKey });
+    await db.update(notificationLog).set({ status: 'SENT', sentAt: new Date(), providerId: id, lastError: null, attempts: row.attempts + 1 }).where(eq(notificationLog.id, row.id));
+    log('info', 'sent', { type: row.type, key: row.dedupeKey, recipients: to.length });
+    return 'sent';
+  } catch (err) {
+    const message = (err instanceof Error ? err.message : 'unknown error').slice(0, 300);
+    try {
+      await db.update(notificationLog).set({ status: 'FAILED', lastError: message, attempts: row.attempts + 1 }).where(eq(notificationLog.id, row.id));
+    } catch {
+      /* the original failure is already logged below */
+    }
+    log('error', 'send failed', { type: row.type, key: row.dedupeKey, attempt: row.attempts + 1, error: message });
+    return 'failed';
+  }
+}
+
+/** Claims the dedupe key, then sends. Safe to call from request handlers: never throws. */
+export async function notifyAdmin(db: Database, n: Notification, env: NodeJS.ProcessEnv = process.env): Promise<NotifyResult> {
+  try {
+    const msg = render(n, env);
+    const [claimed] = await db
+      .insert(notificationLog)
+      .values({ dedupeKey: n.dedupeKey, type: n.type, vendorWorkbookId: n.vendorWorkbookId ?? null, visitId: n.visitId ?? null, subject: msg.subject, html: msg.html, text: msg.text })
+      .onConflictDoNothing({ target: notificationLog.dedupeKey })
+      .returning();
+    if (!claimed) {
+      log('info', 'duplicate suppressed', { type: n.type, key: n.dedupeKey });
+      return 'duplicate';
+    }
+    return await deliver(db, claimed, env);
+  } catch (err) {
+    log('error', 'could not record notification', { type: n.type, key: n.dedupeKey, error: err instanceof Error ? err.message.slice(0, 300) : 'unknown' });
+    return 'failed';
+  }
+}
+
+/** Retries FAILED rows and PENDING rows orphaned by a crashed function. Returns how many were sent. */
+export async function retryNotifications(db: Database, now: Date = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ attempted: number; sent: number }> {
+  const rows = await db
+    .select()
+    .from(notificationLog)
+    .where(
+      and(
+        lt(notificationLog.attempts, MAX_ATTEMPTS),
+        sql`${notificationLog.createdAt} > ${new Date(now.getTime() - RETRY_WINDOW_MS)}`,
+        or(
+          eq(notificationLog.status, 'FAILED'),
+          and(eq(notificationLog.status, 'PENDING'), lt(notificationLog.updatedAt, new Date(now.getTime() - PENDING_RETRY_AFTER_MS))),
+        ),
+      ),
+    )
+    .limit(50);
+  let sent = 0;
+  for (const row of rows) if ((await deliver(db, row, env)) === 'sent') sent++;
+  return { attempted: rows.length, sent };
+}
+
+export async function recentNotifications(db: Database, vendorWorkbookIds: string[], limit = 30) {
+  if (!vendorWorkbookIds.length) return [];
+  return db
+    .select({ id: notificationLog.id, type: notificationLog.type, status: notificationLog.status, subject: notificationLog.subject, attempts: notificationLog.attempts, lastError: notificationLog.lastError, createdAt: notificationLog.createdAt, sentAt: notificationLog.sentAt, vendorWorkbookId: notificationLog.vendorWorkbookId })
+    .from(notificationLog)
+    .where(inArray(notificationLog.vendorWorkbookId, vendorWorkbookIds))
+    .orderBy(sql`${notificationLog.createdAt} desc`)
+    .limit(limit);
+}

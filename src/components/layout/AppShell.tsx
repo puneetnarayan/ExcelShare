@@ -16,6 +16,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: '/admin/categories', label: 'Procurement categories' },
   { to: '/admin/workbooks', label: 'Master workbooks' },
   { to: '/admin/compare', label: 'Compare vendors' },
+  { to: '/admin/activity', label: 'Vendor activity' },
 ];
 const VENDOR_NAV: NavItem[] = [{ to: '/vendor', label: 'My workbooks', end: true }];
 

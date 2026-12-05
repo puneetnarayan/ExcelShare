@@ -1,4 +1,10 @@
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { activityQuerySchema, reminderSchema } from '../../shared/schemas/activity.js';
+import { notificationLog } from '../db/schema/index.js';
+import { getReminder, listActivity, runScheduledJob, setReminder, workbookHistory } from '../services/activity.js';
+import { notifyAdmin } from '../services/notifications.js';
 import {
   createCategorySchema,
   createVendorUserSchema,
@@ -203,6 +209,62 @@ const exportLogRoute = defineRoute({
   }),
 });
 
+const activityList = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'activity:read' },
+    handler: async ({ db, url }) => {
+      const q = activityQuerySchema.safeParse(Object.fromEntries(url.searchParams));
+      if (!q.success) throw validationFailed(q.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+      return { items: await listActivity(db, q.data) };
+    },
+  }),
+});
+const activityHistory = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'activity:read' },
+    handler: async ({ db, params }) => ({ ...(await workbookHistory(db, idParam(params))) }),
+  }),
+});
+const reminderRoute = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'activity:read' },
+    handler: async ({ db, params }) => ({ reminder: await getReminder(db, idParam(params)) }),
+  }),
+  PUT: endpoint({
+    policy: { permission: 'activity:write' },
+    body: reminderSchema,
+    handler: async (c) => ({ reminder: await setReminder(c.db, c.auth.user, idParam(c.params), c.body) }),
+  }),
+});
+const testEmailRoute = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'activity:write' },
+    handler: async ({ db }) => {
+      const key = `test:${randomUUID()}`;
+      const result = await notifyAdmin(db, { dedupeKey: key, type: 'TEST', subject: 'Test notification', heading: 'Test notification', facts: [['Sent at', new Date().toISOString()]], note: 'If you received this, Admin e-mail notifications are working.' });
+      const [row] = await db.select({ lastError: notificationLog.lastError }).from(notificationLog).where(eq(notificationLog.dedupeKey, key)).limit(1);
+      return { result, error: row?.lastError ?? null };
+    },
+  }),
+});
+/** Called by the Vercel scheduler with `Authorization: Bearer $CRON_SECRET`; refuses everything else. */
+const cronRoute = defineRoute({
+  GET: endpoint({
+    policy: 'public',
+    handler: async ({ request, db }) => {
+      const secret = process.env.CRON_SECRET?.trim();
+      if (!secret || secret.length < 16) {
+        console.error('[cron] CRON_SECRET is not configured (min 16 characters); refusing to run');
+        return json(503, { error: { code: 'service_unavailable', message: 'Scheduled job is not configured' } });
+      }
+      const given = Buffer.from(request.headers.get('authorization') ?? '');
+      const want = Buffer.from(`Bearer ${secret}`);
+      if (given.length !== want.length || !timingSafeEqual(given, want)) return json(401, { error: { code: 'unauthorized', message: 'Unauthorized' } });
+      return { ok: true, ...(await runScheduledJob(db)) };
+    },
+  }),
+});
+
 const comparisonOverviewRoute = defineRoute({
   GET: endpoint({
     policy: { permission: 'comparison:read' },
@@ -380,6 +442,11 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/master-workbooks', route: masterWorkbooksCollection },
   { pattern: '/api/admin/master-workbooks/:id', route: masterWorkbookItem },
   { pattern: '/api/admin/exports', route: exportLogRoute },
+  { pattern: '/api/admin/activity', route: activityList },
+  { pattern: '/api/admin/vendor-workbooks/:id/activity', route: activityHistory },
+  { pattern: '/api/admin/vendor-workbooks/:id/reminder', route: reminderRoute },
+  { pattern: '/api/admin/notifications/test', route: testEmailRoute },
+  { pattern: '/api/admin/cron/notifications', route: cronRoute },
   { pattern: '/api/admin/comparison', route: comparisonOverviewRoute },
   { pattern: '/api/admin/comparison/:id', route: comparisonRoute },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
