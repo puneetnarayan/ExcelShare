@@ -39,6 +39,8 @@ export const updateWorkbookSchema = z
     categoryId: z.uuid().optional(),
     /** true = archive, false = restore. Nothing is ever deleted. */
     archived: archivedFlag,
+    /** true = publish the current working copy (DRAFT -> PUBLISHED, or a new published version). */
+    publish: z.literal(true).optional(),
   })
   .refine(atLeastOne, REQUIRE_ONE);
 export type UpdateWorkbookInput = z.infer<typeof updateWorkbookSchema>;

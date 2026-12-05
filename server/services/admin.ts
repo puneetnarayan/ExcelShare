@@ -10,6 +10,7 @@ import type {
   UpdateUserInput,
   UpdateVendorInput,
 } from '../../shared/schemas/admin.js';
+import type { VendorWorkbookRow } from '../../shared/schemas/assignment.js';
 import type { CreateVendorInput } from '../../shared/schemas/vendor.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { hashPassword } from '../auth/password.js';
@@ -32,6 +33,7 @@ import {
   assertTestEmailForCreate,
 } from '../config/test-records.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
+import { listVendorWorkbooks } from './assignments.js';
 import { recordActivity } from './audit.js';
 import { isUniqueViolation } from './vendors.js';
 
@@ -109,6 +111,7 @@ const vendorColumns = {
   createdAt: vendors.createdAt,
   userCount: sql<number>`count(${users.id})::int`,
   activeUserCount: sql<number>`count(${users.id}) filter (where ${users.isActive})::int`,
+  workbookCount: sql<number>`(select count(*)::int from vendor_workbooks vw where vw.vendor_id = ${vendors.id})`,
 };
 
 const toAdminVendor = (r: { createdAt: Date } & Omit<AdminVendor, 'createdAt'>): AdminVendor => ({
@@ -141,10 +144,10 @@ export async function listAdminVendors(
   return rows.map(toAdminVendor);
 }
 
-export async function getAdminVendor(db: Database, id: string): Promise<{ vendor: AdminVendor; users: AdminUser[] }> {
+export async function getAdminVendor(db: Database, id: string): Promise<{ vendor: AdminVendor; users: AdminUser[]; workbooks: VendorWorkbookRow[] }> {
   const [row] = await vendorsWithCounts(db).where(eq(vendors.id, id)).limit(1);
   if (!row) throw notFound('Vendor not found');
-  return { vendor: toAdminVendor(row), users: await listVendorUsers(db, id) };
+  return { vendor: toAdminVendor(row), users: await listVendorUsers(db, id), workbooks: await listVendorWorkbooks(db, id) };
 }
 
 export async function createAdminVendor(db: Database, input: CreateVendorInput, actor: SessionUser, meta: AuditMeta) {

@@ -22,6 +22,7 @@ export function WorkbookEditorPage() {
   const { toasts, push, dismiss } = useToasts();
   const [editingDetails, setEditingDetails] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -137,7 +138,16 @@ export function WorkbookEditorPage() {
                   <p className="text-xs text-navy-500">
                     <span className="font-mono">{workbook.code}</span> · {workbook.categoryName} ({workbook.categoryCode}) · {workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`} · created {formatDate(workbook.createdAt)} · last modified {formatDate(workbook.updatedAt)}
                   </p>
-                  <Button data-testid="assign-open" onClick={() => setAssigning(true)}>
+                  {!archivedWorkbook && (
+                    <Button
+                      data-testid="publish-open"
+                      onClick={() => setConfirmPublish(true)}
+                      disabled={busy}
+                    >
+                      {workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
+                    </Button>
+                  )}
+                  <Button data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
                     Assign vendors
                   </Button>
                   <div className="flex gap-2">
@@ -184,6 +194,20 @@ export function WorkbookEditorPage() {
             wb.reload();
           }}
         />
+      )}
+      {confirmPublish && (
+        <ConfirmDialog
+          title={`Publish “${workbook.name}”?`}
+          confirmLabel="Publish"
+          busy={busy}
+          onCancel={() => setConfirmPublish(false)}
+          onConfirm={() => {
+            setConfirmPublish(false);
+            void act(() => adminApi.updateWorkbook(id, { publish: true }), 'Workbook published');
+          }}
+        >
+          Marks the current saved content as the published version (status PUBLISHED). Unsaved changes in the sheet are not included, so use Save first. You can keep editing and publish again later.
+        </ConfirmDialog>
       )}
       {confirmArchive && (
         <ConfirmDialog

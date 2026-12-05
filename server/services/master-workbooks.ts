@@ -398,7 +398,13 @@ export async function updateWorkbook(db: Database, id: string, input: UpdateWork
       changed.push('category');
     }
     let action = 'master_workbook.updated';
-    if (input.archived === true && wb.status !== 'ARCHIVED') {
+    if (input.publish === true) {
+      if (wb.status === 'ARCHIVED') throw conflict('This workbook is archived. Restore it before publishing.');
+      patch.status = 'PUBLISHED';
+      patch.currentVersion = workingVersion(wb);
+      action = 'master_workbook.published';
+      changed.push(`version ${patch.currentVersion}`);
+    } else if (input.archived === true && wb.status !== 'ARCHIVED') {
       patch.status = 'ARCHIVED';
       patch.archivedAt = new Date();
       action = 'master_workbook.archived';

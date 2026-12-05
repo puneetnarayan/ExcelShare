@@ -41,3 +41,21 @@ export interface AssignmentOverview {
 export interface AssignVendorsResult extends AssignmentOverview {
   results: { vendorId: string; outcome: 'created' | 'reactivated' | 'unchanged'; workbookCode: string; sheetsAdded: number }[];
 }
+
+/** One vendor workbook as listed on the vendor's own page in the Vendors tab. */
+export interface VendorWorkbookRow {
+  vendorWorkbookId: string;
+  workbookCode: string;
+  fileName: string;
+  workbookStatus: string;
+  assignmentStatus: string;
+  masterWorkbookId: string;
+  masterName: string;
+  masterStatus: string;
+  categoryCode: string;
+  categoryName: string;
+  lastActivityAt: string | null;
+  assignedAt: string;
+  sheetCount: number;
+  submission: { round: number; status: string; submittedAt: string; reviewedAt: string | null } | null;
+}

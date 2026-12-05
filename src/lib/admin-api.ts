@@ -1,4 +1,4 @@
-import type { AssignmentOverview, AssignVendorsResult } from '@shared/schemas/assignment';
+import type { AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
 import type {
   AdminCategory,
   AdminDashboard,
@@ -26,7 +26,7 @@ export const adminApi = {
     const qs = p.toString();
     return api.get<{ vendors: AdminVendor[] }>(`/api/admin/vendors${qs ? `?${qs}` : ''}`);
   },
-  getVendor: (id: string) => api.get<{ vendor: AdminVendor; users: AdminUser[] }>(`/api/admin/vendors/${id}`),
+  getVendor: (id: string) => api.get<{ vendor: AdminVendor; users: AdminUser[]; workbooks: VendorWorkbookRow[] }>(`/api/admin/vendors/${id}`),
   createVendor: (body: Record<string, unknown>) => api.post<{ vendor: AdminVendor }>('/api/admin/vendors', body),
   updateVendor: (id: string, body: Record<string, unknown>) => api.patch<{ vendor: AdminVendor }>(`/api/admin/vendors/${id}`, body),
 

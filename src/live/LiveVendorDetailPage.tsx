@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { ReviewActions } from './editor/ReviewActions';
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, formatDate } from './ui';
 
 const ROLE_LABEL = { VENDOR_ADMIN: 'Vendor administrator', VENDOR_MEMBER: 'Vendor member', ADMIN: 'Administrator' } as const;
@@ -43,7 +44,7 @@ export function LiveVendorDetailPage() {
       </>
     );
   }
-  const { vendor, users } = data;
+  const { vendor, users, workbooks } = data;
   const otherVendors = (vendorList.data?.vendors ?? []).filter((v) => v.id !== vendor.id && v.status !== 'ARCHIVED');
 
   const userActions = (u: AdminUser) => (
@@ -115,6 +116,49 @@ export function LiveVendorDetailPage() {
       {secret && <TemporaryPasswordNotice email={secret.email} password={secret.password} onDismiss={() => setSecret(null)} />}
 
       <EditVendorCard key={`${vendor.id}-${vendor.name}-${vendor.contactEmail}-${vendor.phone}`} vendor={vendor} onSaved={reload} />
+
+      <Card title={`Workbooks (${workbooks.length})`} className="my-6">
+        <DataTable
+          rows={workbooks}
+          rowKey={(w) => w.vendorWorkbookId}
+          empty="No workbooks assigned yet. Open a master workbook and use “Assign vendors”."
+          columns={[
+            {
+              header: 'Workbook',
+              cell: (w) => (
+                <Link className="font-medium text-navy-800 underline-offset-2 hover:underline" to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`}>
+                  {w.fileName}
+                </Link>
+              ),
+            },
+            { header: 'Category', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
+            {
+              header: 'Master workbook',
+              cell: (w) => (
+                <Link className="underline-offset-2 hover:underline" to={`/admin/workbooks/${w.masterWorkbookId}`}>
+                  {w.masterName}
+                </Link>
+              ),
+            },
+            { header: 'Status', cell: (w) => <Badge tone={statusTone(w.workbookStatus)}>{w.workbookStatus.replace('_', ' ')}</Badge> },
+            { header: 'Submission', cell: (w) => (w.submission ? `Round ${w.submission.round} · ${w.submission.status}` : '—') },
+            { header: 'Last activity', cell: (w) => (w.lastActivityAt ? formatDate(w.lastActivityAt) : '—') },
+            {
+              header: '',
+              cell: (w) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Link to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`}>
+                    <Button size="sm" variant="secondary">
+                      Open
+                    </Button>
+                  </Link>
+                  <ReviewActions workbookId={w.vendorWorkbookId} status={w.workbookStatus} onDone={() => reload()} />
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Card>
 
       <Card
         title={`Users (${users.length})`}

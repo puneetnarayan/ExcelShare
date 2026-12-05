@@ -68,6 +68,7 @@ export function LiveVendorsPage() {
             },
             { header: 'Contact', cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
             { header: 'Users', cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
+            { header: 'Workbooks', cell: (v) => v.workbookCount },
             { header: 'Status', cell: (v) => <Badge tone={statusTone(v.status)}>{v.status}</Badge> },
           ]}
         />

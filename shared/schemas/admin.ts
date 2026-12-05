@@ -80,6 +80,7 @@ export interface AdminVendor {
   createdAt: string;
   userCount: number;
   activeUserCount: number;
+  workbookCount: number;
 }
 export interface AdminUser {
   id: string;

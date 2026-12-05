@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { buildVendorWorkbookCode } from '../../shared/naming.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
-import type { AssignableVendor, AssignmentOverview, AssignmentRow, AssignVendorsInput, AssignVendorsResult } from '../../shared/schemas/assignment.js';
+import type { AssignableVendor, AssignmentOverview, AssignmentRow, AssignVendorsInput, AssignVendorsResult, VendorWorkbookRow } from '../../shared/schemas/assignment.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
 import {
@@ -199,4 +199,61 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
     throw err;
   }
   return { ...(await getAssignments(db, masterId)), results };
+}
+
+/** Every workbook generated for one vendor (all master workbooks / categories), newest assignment first. */
+export async function listVendorWorkbooks(db: Database, vendorId: string): Promise<VendorWorkbookRow[]> {
+  const rows = await db
+    .select({
+      vendorWorkbookId: vendorWorkbooks.id,
+      workbookCode: vendorWorkbooks.code,
+      workbookStatus: vendorWorkbooks.status,
+      lastActivityAt: vendorWorkbooks.lastActivityAt,
+      assignmentStatus: vendorAssignments.status,
+      assignedAt: vendorAssignments.assignedAt,
+      masterWorkbookId: masterWorkbooks.id,
+      masterName: masterWorkbooks.name,
+      masterStatus: masterWorkbooks.status,
+      categoryCode: procurementCategories.code,
+      categoryName: procurementCategories.name,
+    })
+    .from(vendorWorkbooks)
+    .innerJoin(vendorAssignments, eq(vendorAssignments.id, vendorWorkbooks.assignmentId))
+    .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+    .where(eq(vendorWorkbooks.vendorId, vendorId))
+    .orderBy(desc(vendorAssignments.assignedAt))
+    .limit(500);
+  const ids = rows.map((r) => r.vendorWorkbookId);
+  const sheetCounts = new Map<string, number>();
+  const latest = new Map<string, VendorWorkbookRow['submission']>();
+  if (ids.length) {
+    const counts = await db
+      .select({ id: vendorSheets.vendorWorkbookId, n: sql<number>`count(*)::int` })
+      .from(vendorSheets)
+      .where(and(inArray(vendorSheets.vendorWorkbookId, ids), isNull(vendorSheets.archivedAt)))
+      .groupBy(vendorSheets.vendorWorkbookId);
+    for (const c of counts) sheetCounts.set(c.id, c.n);
+    const subs = await db.select().from(submissions).where(inArray(submissions.vendorWorkbookId, ids)).orderBy(desc(submissions.roundNumber));
+    for (const s of subs) {
+      if (latest.has(s.vendorWorkbookId)) continue;
+      latest.set(s.vendorWorkbookId, { round: s.roundNumber, status: s.status, submittedAt: s.submittedAt.toISOString(), reviewedAt: s.reviewedAt?.toISOString() ?? null });
+    }
+  }
+  return rows.map((r) => ({
+    vendorWorkbookId: r.vendorWorkbookId,
+    workbookCode: r.workbookCode,
+    fileName: `${r.workbookCode}.xlsx`,
+    workbookStatus: r.workbookStatus,
+    assignmentStatus: r.assignmentStatus,
+    masterWorkbookId: r.masterWorkbookId,
+    masterName: r.masterName,
+    masterStatus: r.masterStatus,
+    categoryCode: r.categoryCode,
+    categoryName: r.categoryName,
+    lastActivityAt: r.lastActivityAt?.toISOString() ?? null,
+    assignedAt: r.assignedAt.toISOString(),
+    sheetCount: sheetCounts.get(r.vendorWorkbookId) ?? 0,
+    submission: latest.get(r.vendorWorkbookId) ?? null,
+  }));
 }

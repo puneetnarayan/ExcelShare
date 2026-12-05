@@ -253,3 +253,41 @@ describe('Phase 5: vendor assignment and workbook generation', () => {
     expect((await db.select().from(s.vendorAssignments).where(eq(s.vendorAssignments.masterWorkbookId, m.id))).length).toBe(0);
   });
 });
+
+describe('Master workbook publish and the Vendors tab', () => {
+  it('publishes a DRAFT master (DRAFT -> PUBLISHED), bumps the version and records an audit entry', async () => {
+    const m = await master(await category('BHQ_PUB'), 'Publish master');
+    const before = await ok(admin(`/api/admin/master-workbooks/${m.id}`));
+    expect(before.workbook.status).toBe('DRAFT');
+    expect(before.workbook.currentVersion).toBe(0);
+    const pub = await ok(admin(`/api/admin/master-workbooks/${m.id}`, 'PATCH', { publish: true }));
+    expect(pub.workbook.status).toBe('PUBLISHED');
+    expect(pub.workbook.currentVersion).toBe(1);
+    const again = await ok(admin(`/api/admin/master-workbooks/${m.id}`, 'PATCH', { publish: true }));
+    expect(again.workbook.currentVersion).toBe(2);
+    const log = await db.select().from(s.activityLogs).where(eq(s.activityLogs.action, 'master_workbook.published'));
+    expect(log.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('refuses to publish an archived workbook and vendors cannot publish', async () => {
+    const m = await master(await category('BHQ_PUB2'), 'Archived master');
+    await ok(admin(`/api/admin/master-workbooks/${m.id}`, 'PATCH', { archived: true }));
+    expect((await admin(`/api/admin/master-workbooks/${m.id}`, 'PATCH', { publish: true })).status).toBe(409);
+    const v = await as(vendorCookie, `/api/admin/master-workbooks/${m.id}`, 'PATCH', { publish: true });
+    expect([401, 403]).toContain(v.status);
+  });
+
+  it("lists a vendor's assigned workbooks on the vendor detail and a count in the vendor list", async () => {
+    const m = await master(await category('BHQ_VT'), 'Vendors tab master');
+    await ok(assign(m.id, [abbId]));
+    const d = await ok(admin(`/api/admin/vendors/${abbId}`));
+    const w = (d.workbooks as any[]).find((x) => x.workbookCode === 'BHQ_VT_ABB');
+    expect(w).toMatchObject({ fileName: 'BHQ_VT_ABB.xlsx', workbookStatus: 'NOT_STARTED', masterWorkbookId: m.id, categoryCode: 'BHQ_VT', sheetCount: 1, submission: null });
+    expect((d.workbooks as any[]).every((x) => x.workbookCode)).toBe(true);
+    const list = await ok(admin('/api/admin/vendors'));
+    const abb = (list.vendors as any[]).find((v) => v.id === abbId);
+    expect(abb.workbookCount).toBe(d.workbooks.length);
+    const sie = await ok(admin(`/api/admin/vendors/${suspendedId}`));
+    expect(sie.workbooks).toEqual([]);
+  });
+});
