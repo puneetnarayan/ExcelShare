@@ -21,13 +21,13 @@ import {
   updateWorkbookSchema,
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
-import { comparisonOverviewQuerySchema, comparisonQuerySchema } from '../../shared/schemas/comparison.js';
+import { comparisonOverviewQuerySchema, comparisonQuerySchema, exportLogSchema } from '../../shared/schemas/comparison.js';
 import { assignVendorsSchema } from '../../shared/schemas/assignment.js';
 import { reviewSchema } from '../../shared/schemas/review.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
 import { notFound, validationFailed } from '../http/errors.js';
-import { compareWorkbook, comparisonOverview } from '../services/comparison.js';
+import { compareWorkbook, comparisonOverview, recordExport } from '../services/comparison.js';
 import { createRouter } from '../http/router.js';
 import { defineRoute, endpoint, json } from '../http/route.js';
 import {
@@ -189,6 +189,17 @@ const masterWorkbookItem = defineRoute({
     policy: { permission: 'masterWorkbooks:write' },
     body: updateWorkbookSchema,
     handler: async (c) => ({ ...(await updateWorkbook(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+});
+
+const exportLogRoute = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'export:run' },
+    body: exportLogSchema,
+    handler: async (c) => {
+      await recordExport(c.db, c.auth.user, meta(c), c.body);
+      return json(201, { ok: true });
+    },
   }),
 });
 
@@ -368,6 +379,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/categories/:id', route: categoryItem },
   { pattern: '/api/admin/master-workbooks', route: masterWorkbooksCollection },
   { pattern: '/api/admin/master-workbooks/:id', route: masterWorkbookItem },
+  { pattern: '/api/admin/exports', route: exportLogRoute },
   { pattern: '/api/admin/comparison', route: comparisonOverviewRoute },
   { pattern: '/api/admin/comparison/:id', route: comparisonRoute },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },

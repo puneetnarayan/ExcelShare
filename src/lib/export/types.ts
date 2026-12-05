@@ -1,0 +1,28 @@
+import type { CellScalar } from '../../../shared/cell-values.js';
+import type { CellSettings, DocColumn, DocRow, SheetConfig } from '../../../shared/sheet-document.js';
+
+/** One worksheet to export. Both the master SheetDocument and the vendor document fit this shape. */
+export interface ExportSheet {
+  name: string;
+  columns: DocColumn[];
+  rows: DocRow[];
+  cells: { r: number; c: number; v: CellScalar; f?: string | null | undefined; s?: string | null | undefined; p?: CellSettings | null | undefined }[];
+  styles: Record<string, Record<string, unknown>>;
+  config: SheetConfig;
+}
+
+export interface ExportInfo {
+  title: string;
+  /** Label / value pairs shown at the top of the info sheet and the first PDF page. */
+  facts: [string, string][];
+}
+
+export interface WorkbookExport {
+  info: ExportInfo;
+  sheets: ExportSheet[];
+}
+
+export interface ExportOptions {
+  /** Add an "Export info" sheet (xlsx) describing the workbook and each column (owner, mandatory, options). */
+  infoSheet: boolean;
+}
