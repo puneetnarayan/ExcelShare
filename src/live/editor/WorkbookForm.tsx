@@ -7,6 +7,7 @@ import { ErrorNote, SelectField, TextAreaField } from '../ui';
 
 export interface WorkbookFormValues {
   name: string;
+  code?: string;
   description: string;
   categoryId: string;
 }
@@ -50,6 +51,7 @@ export function WorkbookForm({
       <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={submitLabel} className="w-full max-w-lg space-y-4 rounded-lg bg-white p-5 shadow-xl">
         <h2 className="text-base font-semibold text-navy-900">{submitLabel}</h2>
         <ErrorNote message={error} />
+        {initial.code !== undefined && <Field label="Workbook code" hint="A label only: linked vendor workbooks keep working if you change it" value={v.code ?? ''} onChange={(e) => setV({ ...v, code: e.target.value.toUpperCase() })} maxLength={60} />}
         <Field label="Workbook name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={200} autoFocus placeholder="e.g. PLC Master Specification" />
         <TextAreaField label="Description (optional)" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} maxLength={2000} />
         <SelectField label="Category" value={v.categoryId} onChange={(e) => setV({ ...v, categoryId: e.target.value })}>

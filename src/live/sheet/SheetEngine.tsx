@@ -24,6 +24,17 @@ export interface SheetEngineProps {
   saveLabel?: string;
 }
 
+const PASTELS: [string, string][] = [
+  ['Yellow', '#fef9c3'],
+  ['Green', '#dcfce7'],
+  ['Blue', '#dbeafe'],
+  ['Pink', '#fce7f3'],
+  ['Orange', '#ffedd5'],
+  ['Purple', '#ede9fe'],
+  ['Teal', '#ccfbf1'],
+  ['Grey', '#f1f5f9'],
+];
+
 const PANEL_KEY = 'bhq.settingsPanelOpen';
 /** The panel starts closed; once the user opens it, that choice is remembered for the rest of the browser session. */
 function readPanelPref(): boolean {
@@ -68,6 +79,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
   const [toolsOpen, setToolsOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
+  const [colourOpen, setColourOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(readPanelPref);
   const togglePanel = () =>
     setPanelOpen((open) => {
@@ -140,16 +152,24 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   }, [toolsOpen]);
 
   useEffect(() => {
-    if (!freezeOpen) return;
-    const away = (e: MouseEvent) => !(e.target as HTMLElement).closest('[data-testid="freeze-menu"],[data-testid="freeze-toggle"]') && setFreezeOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setFreezeOpen(false);
+    if (!freezeOpen && !colourOpen) return;
+    const away = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('[data-testid="freeze-menu"],[data-testid="freeze-toggle"],[data-testid="colour-menu"],[data-testid="colour-toggle"]')) return;
+      setFreezeOpen(false);
+      setColourOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setFreezeOpen(false);
+      setColourOpen(false);
+    };
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', esc);
     return () => {
       document.removeEventListener('mousedown', away);
       document.removeEventListener('keydown', esc);
     };
-  }, [freezeOpen]);
+  }, [freezeOpen, colourOpen]);
 
   useEffect(() => {
     if (!notice) return;
@@ -181,6 +201,8 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
                       ['row', 'Freeze up to selected row'],
                       ['column', 'Freeze up to selected column'],
                       ['cell', 'Freeze up to selected cell (row + column)'],
+                      ['unrows', 'Unfreeze rows'],
+                      ['uncolumns', 'Unfreeze columns'],
                       ['none', 'Unfreeze all'],
                     ] as const
                   ).map(([kind, label]) => (
@@ -198,6 +220,47 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
                       {label}
                     </button>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+          {mode === 'admin' && !readOnly && (
+            <div className="relative">
+              <Button data-testid="colour-toggle" size="sm" variant="secondary" aria-expanded={colourOpen} aria-haspopup="true" disabled={!ready} onClick={() => setColourOpen((o) => !o)} title="Colour the selected cells, rows or columns (column names are not coloured)">
+                <span aria-hidden="true">🎨 </span>Colour <span aria-hidden="true">▾</span>
+              </Button>
+              {colourOpen && (
+                <div role="menu" data-testid="colour-menu" className="absolute right-0 top-8 z-40 w-48 rounded-md border border-navy-200 bg-white p-2 text-sm shadow-lg">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {PASTELS.map(([name, hex]) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        role="menuitem"
+                        title={name}
+                        aria-label={`Fill ${name}`}
+                        data-testid={`colour-${name.toLowerCase()}`}
+                        className="h-7 rounded border border-navy-200"
+                        style={{ backgroundColor: hex }}
+                        onClick={() => {
+                          controller.current?.fillSelection(hex);
+                          setColourOpen(false);
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="colour-clear"
+                    className="mt-2 block w-full rounded px-2 py-1 text-left text-navy-800 hover:bg-navy-50"
+                    onClick={() => {
+                      controller.current?.fillSelection(null);
+                      setColourOpen(false);
+                    }}
+                  >
+                    No fill
+                  </button>
                 </div>
               )}
             </div>

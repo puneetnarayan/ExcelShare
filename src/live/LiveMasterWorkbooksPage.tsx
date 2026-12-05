@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, statusTone } from '@/components/ui/Badge';
+import { TrashButton } from '@/components/ui/TrashButton';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
@@ -129,9 +130,7 @@ export function LiveMasterWorkbooksPage() {
                       Restore
                     </Button>
                   ) : (
-                    <Button variant="ghost" onClick={() => setToArchive(w)}>
-                      Archive
-                    </Button>
+                    <TrashButton label={`Delete workbook ${w.code}`} onClick={() => setToArchive(w)} />
                   )}
                 </div>
               ),
@@ -162,8 +161,8 @@ export function LiveMasterWorkbooksPage() {
       )}
       {toArchive && (
         <ConfirmDialog
-          title={`Archive “${toArchive.name}”?`}
-          confirmLabel="Archive workbook"
+          title={`Delete “${toArchive.name}”?`}
+          confirmLabel="Delete workbook"
           danger
           busy={busy}
           onCancel={() => setToArchive(null)}

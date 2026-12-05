@@ -35,6 +35,8 @@ export type CreateWorkbookInput = z.infer<typeof createWorkbookSchema>;
 export const updateWorkbookSchema = z
   .object({
     name: workbookNameSchema.optional(),
+    /** Workbook code (a label; every link uses stable ids). */
+    code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{2,60}$/, 'Use 2-60 characters: A-Z, 0-9 and underscore').optional(),
     description: optionalText(2000),
     categoryId: z.uuid().optional(),
     /** true = archive, false = restore. Nothing is ever deleted. */

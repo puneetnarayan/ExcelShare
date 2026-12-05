@@ -183,12 +183,12 @@ export function WorkbookEditorPage() {
       {assigning && <AssignVendorsDialog workbookId={id} readOnly={archivedWorkbook} onClose={() => setAssigning(false)} onAssigned={(m) => push('success', m)} />}
       {editingDetails && (
         <WorkbookForm
-          initial={{ name: workbook.name, description: workbook.description ?? '', categoryId: workbook.categoryId }}
+          initial={{ name: workbook.name, code: workbook.code, description: workbook.description ?? '', categoryId: workbook.categoryId }}
           categories={categories.data?.categories ?? []}
           submitLabel="Save details"
           onCancel={() => setEditingDetails(false)}
           onSubmit={async (v) => {
-            await adminApi.updateWorkbook(id, { name: v.name, description: v.description, categoryId: v.categoryId });
+            await adminApi.updateWorkbook(id, { name: v.name, ...(v.code && v.code !== workbook.code ? { code: v.code } : {}), description: v.description, categoryId: v.categoryId });
             setEditingDetails(false);
             push('success', 'Workbook details saved');
             wb.reload();

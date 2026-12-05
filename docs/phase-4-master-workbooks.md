@@ -172,3 +172,10 @@ The left menu is collapsed on every page; the ☰ button in the header opens/clo
 
 - **Publish**: the master editor's menu has *Publish workbook* (*Publish changes* once published). It sends `PATCH /api/admin/master-workbooks/:id { publish: true }`, sets status `PUBLISHED` and `currentVersion = workingVersion` (so v1, v2, ...), and writes a `master_workbook.published` audit entry. Archived workbooks cannot be published; the Preview TEST_ guard applies. Only content saved before publishing is included.
 - **Vendors tab**: the vendors list shows a Workbooks count; the vendor page lists every workbook generated for that vendor (category, master, status, latest submission, Open, and approve / request changes / reopen). `GET /api/admin/vendors/:id` returns `workbooks`.
+
+## Editable codes, delete icons, vendor passwords, colour and unfreeze
+
+- **Codes are editable** for categories, vendors and master workbooks. Changing a category or vendor code renames the vendor workbooks built from it (`<category>_<vendor>`, `_2` on collision); all links use ids, so nothing breaks. Duplicates return 409; Preview still requires `TEST_` codes.
+- **Delete icon** (trash) on categories, workbooks, vendors and vendor users. It archives / deactivates after a confirmation: every foreign key and the audit log are `restrict`, so nothing is physically erased. Restore with Activate / Restore.
+- **Vendor users**: Admin creates them on the vendor page (Add user). The Admin may type the first password or leave it blank for a generated one; it is shown once, never emailed, and the user must change it at first sign-in.
+- **Sheet (Admin)**: Freeze menu has Unfreeze rows / Unfreeze columns; a Colour menu fills selected cells, rows or columns with a pastel (column names are not coloured) or clears the fill.

@@ -34,7 +34,7 @@ import {
   assertTestEmailForCreate,
 } from '../config/test-records.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
-import { listVendorWorkbooks } from './assignments.js';
+import { listVendorWorkbooks, syncVendorWorkbookCodes } from './assignments.js';
 import { recordActivity } from './audit.js';
 import { isUniqueViolation } from './vendors.js';
 
@@ -192,6 +192,10 @@ export async function createAdminVendor(db: Database, input: CreateVendorInput, 
 export async function updateAdminVendor(db: Database, id: string, input: UpdateVendorInput, actor: SessionUser, meta: AuditMeta) {
   await assertVendorIsTestRecord(db, id);
   const patch: Partial<typeof vendors.$inferInsert> = { updatedAt: new Date() };
+  if (input.code !== undefined) {
+    assertTestCodeForCreate(input.code, 'vendor');
+    patch.code = input.code;
+  }
   if (input.name !== undefined) patch.name = input.name;
   if (input.legalName !== undefined) patch.legalName = input.legalName;
   if (input.contactEmail !== undefined) patch.contactEmail = input.contactEmail;
@@ -201,8 +205,15 @@ export async function updateAdminVendor(db: Database, id: string, input: UpdateV
     patch.status = input.status;
     patch.archivedAt = input.status === 'ARCHIVED' ? new Date() : null;
   }
-  const [row] = await db.update(vendors).set(patch).where(eq(vendors.id, id)).returning({ id: vendors.id, status: vendors.status });
+  let row: { id: string; status: string } | undefined;
+  try {
+    [row] = await db.update(vendors).set(patch).where(eq(vendors.id, id)).returning({ id: vendors.id, status: vendors.status });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw conflict(`A vendor with code ${input.code} already exists`);
+    throw err;
+  }
   if (!row) throw notFound('Vendor not found');
+  if (input.code !== undefined) await syncVendorWorkbookCodes(db, { vendorId: id });
   await audit(db, actor, meta, {
     action: input.status !== undefined ? 'vendor.status_changed' : 'vendor.updated',
     entityType: 'vendor',
@@ -284,7 +295,7 @@ export async function createVendorUser(
   if (!vendor) throw notFound('Vendor not found');
   if (vendor.status === 'ARCHIVED') throw conflict('Cannot add users to an archived vendor');
 
-  const temporaryPassword = generateTemporaryPassword();
+  const temporaryPassword = input.password ?? generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
   let userId: string;
   try {
@@ -444,18 +455,25 @@ export async function updateCategory(db: Database, id: string, input: UpdateCate
   if (!existing) throw notFound('Category not found');
   assertTestCodeForChange(existing.code, 'category');
   const patch: Partial<typeof procurementCategories.$inferInsert> = { updatedAt: new Date() };
+  if (input.code !== undefined) {
+    assertTestCodeForCreate(input.code, 'category');
+    patch.code = input.code;
+  }
   if (input.name !== undefined) patch.name = input.name;
   if (input.description !== undefined) patch.description = input.description;
   if (input.status !== undefined) {
     patch.status = input.status;
     patch.archivedAt = input.status === 'ARCHIVED' ? new Date() : null;
   }
-  const [row] = await db
-    .update(procurementCategories)
-    .set(patch)
-    .where(eq(procurementCategories.id, id))
-    .returning({ id: procurementCategories.id });
+  let row: { id: string } | undefined;
+  try {
+    [row] = await db.update(procurementCategories).set(patch).where(eq(procurementCategories.id, id)).returning({ id: procurementCategories.id });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw conflict(`A category with code ${input.code} already exists`);
+    throw err;
+  }
   if (!row) throw notFound('Category not found');
+  if (input.code !== undefined) await syncVendorWorkbookCodes(db, { categoryId: id });
   await audit(db, actor, meta, {
     action: input.status !== undefined ? 'category.status_changed' : 'category.updated',
     entityType: 'procurement_category',

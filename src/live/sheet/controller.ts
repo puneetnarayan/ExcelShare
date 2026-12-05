@@ -511,13 +511,23 @@ export class SheetController {
    * Freezes the rows above and including the active cell's row and/or the columns up to and including its column
    * (Univer's own menu only offers the first row / column). Stored with the sheet like any other freeze.
    */
-  freezeTo(kind: 'row' | 'column' | 'cell' | 'none') {
+  freezeTo(kind: 'row' | 'column' | 'cell' | 'none' | 'unrows' | 'uncolumns') {
     try {
       const fSheet = this.wb.getActiveSheet();
       if (kind === 'none') {
         fSheet.setFrozenRows(0);
         fSheet.setFrozenColumns(0);
         this.o.onNotice('Freeze removed.');
+        return;
+      }
+      if (kind === 'unrows') {
+        fSheet.setFrozenRows(0);
+        this.o.onNotice('Frozen rows removed. Frozen columns are unchanged.');
+        return;
+      }
+      if (kind === 'uncolumns') {
+        fSheet.setFrozenColumns(0);
+        this.o.onNotice('Frozen columns removed. Frozen rows are unchanged.');
         return;
       }
       const cell = fSheet.getSelection()?.getCurrentCell?.();
@@ -531,6 +541,36 @@ export class SheetController {
     } catch (err) {
       if (import.meta.env.DEV) console.error('freeze failed', err);
       this.o.onNotice('Could not freeze here.');
+    }
+  }
+
+  /**
+   * Admin: fills the selected cells / rows / columns with a pastel colour (null = clear the fill).
+   * Only grid cells are painted; the column header bar (column names) is never touched.
+   */
+  fillSelection(color: string | null) {
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      const list = fSheet.getSelection()?.getActiveRangeList?.() ?? [];
+      if (!list.length) {
+        this.o.onNotice('Select cells, rows or columns first.');
+        return;
+      }
+      const data = this.sheetData(this.activeSheetId());
+      for (const fr of list) {
+        const r = fr.getRange();
+        const r1 = Math.max(0, r.startRow);
+        const c1 = Math.max(0, r.startColumn);
+        const r2 = Math.min(r.endRow, data.rowCount - 1);
+        const c2 = Math.min(r.endColumn, data.columnCount - 1);
+        if (r2 < r1 || c2 < c1) continue;
+        const target = fSheet.getRange(r1, c1, r2 - r1 + 1, c2 - c1 + 1);
+        target.setBackground(color ?? '');
+      }
+      this.o.onNotice(color ? 'Colour applied.' : 'Colour cleared.');
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('fill failed', err);
+      this.o.onNotice('Could not colour the selection.');
     }
   }
 

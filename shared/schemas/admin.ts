@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { RECORD_STATUSES, VENDOR_STATUSES } from '../constants.js';
-import { emailSchema } from './auth.js';
+import { emailSchema, newPasswordSchema } from './auth.js';
 import { createVendorSchema } from './vendor.js';
 
 const optionalText = (max: number) =>
@@ -9,7 +9,7 @@ const optionalText = (max: number) =>
 const VENDOR_USER_ROLES = ['VENDOR_ADMIN', 'VENDOR_MEMBER'] as const;
 
 export const updateVendorSchema = createVendorSchema
-  .omit({ code: true, contactEmail: true })
+  .omit({ contactEmail: true })
   .partial()
   .extend({
     legalName: optionalText(300),
@@ -31,6 +31,8 @@ export const createVendorUserSchema = z.object({
   email: emailSchema,
   displayName: z.string().trim().min(2).max(200),
   role: z.enum(VENDOR_USER_ROLES).default('VENDOR_MEMBER'),
+  /** Optional: an Admin-chosen first password. Omitted = the server generates one. Either way the user must change it at first login. */
+  password: newPasswordSchema.optional(),
 });
 export type CreateVendorUserInput = z.infer<typeof createVendorUserSchema>;
 
@@ -60,6 +62,7 @@ export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 
 export const updateCategorySchema = z
   .object({
+    code: categoryCode.optional(),
     name: z.string().trim().min(2).max(200).optional(),
     description: optionalText(1000),
     status: z.enum(RECORD_STATUSES).optional(),

@@ -5,9 +5,11 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
+import { TrashButton } from '@/components/ui/TrashButton';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { ConfirmDialog } from './editor/ConfirmDialog';
 import { ErrorNote, FormRow, SelectField, TextAreaField } from './ui';
 
 export function LiveVendorsPage() {
@@ -16,6 +18,8 @@ export function LiveVendorsPage() {
   const [applied, setApplied] = useState({ q: '', status: '' });
   const { data, error, loading, reload } = useLoad(() => adminApi.listVendors(applied.q, applied.status), [applied]);
   const [showForm, setShowForm] = useState(false);
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [delError, setDelError] = useState<string | null>(null);
 
   return (
     <>
@@ -50,7 +54,7 @@ export function LiveVendorsPage() {
           Apply
         </Button>
       </form>
-      <ErrorNote message={error} />
+      <ErrorNote message={error ?? delError} />
       <Card>
         <DataTable
           rows={data?.vendors ?? []}
@@ -90,9 +94,26 @@ export function LiveVendorsPage() {
                 ),
             },
             { header: 'Status', cell: (v) => <Badge tone={statusTone(v.status)}>{v.status}</Badge> },
+            { header: '', cell: (v) => (v.status !== 'ARCHIVED' ? <TrashButton label={`Delete vendor ${v.code}`} onClick={() => setToDelete({ id: v.id, name: v.name })} /> : null) },
           ]}
         />
       </Card>
+      {toDelete && (
+        <ConfirmDialog
+          title={`Delete vendor “${toDelete.name}”?`}
+          confirmLabel="Delete vendor"
+          danger
+          onCancel={() => setToDelete(null)}
+          onConfirm={() => {
+            const t = toDelete;
+            setToDelete(null);
+            setDelError(null);
+            adminApi.updateVendor(t.id, { status: 'ARCHIVED' }).then(reload, (e) => setDelError(errorMessage(e)));
+          }}
+        >
+          The vendor is archived and its users can no longer sign in. Its workbooks, answers and history are kept, and you can restore it from the vendor page with Activate.
+        </ConfirmDialog>
+      )}
     </>
   );
 }

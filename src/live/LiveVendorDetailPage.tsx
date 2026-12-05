@@ -6,10 +6,12 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
+import { TrashButton } from '@/components/ui/TrashButton';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { ConfirmDialog } from './editor/ConfirmDialog';
 import { ReviewActions } from './editor/ReviewActions';
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, formatDate } from './ui';
 
@@ -22,6 +24,7 @@ export function LiveVendorDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [showUserForm, setShowUserForm] = useState(false);
+  const [deleting, setDeleting] = useState<'vendor' | { id: string; name: string } | null>(null);
 
   async function run(fn: () => Promise<void>) {
     setActionError(null);
@@ -63,6 +66,7 @@ export function LiveVendorDetailPage() {
       >
         Reset password
       </Button>
+      {u.isActive && <TrashButton label={`Delete user ${u.email}`} onClick={() => setDeleting({ id: u.id, name: u.email })} />}
       {otherVendors.length > 0 && (
         <select
           aria-label={`Move ${u.displayName} to another vendor`}
@@ -100,9 +104,7 @@ export function LiveVendorDetailPage() {
               </Button>
             )}
             {vendor.status !== 'ARCHIVED' && (
-              <Button variant="secondary" onClick={() => void run(async () => void (await adminApi.updateVendor(vendor.id, { status: 'ARCHIVED' })))}>
-                Archive
-              </Button>
+              <TrashButton label={`Delete vendor ${vendor.code}`} onClick={() => setDeleting('vendor')} />
             )}
           </>
         }
@@ -115,7 +117,7 @@ export function LiveVendorDetailPage() {
       <ErrorNote message={actionError} />
       {secret && <TemporaryPasswordNotice email={secret.email} password={secret.password} onDismiss={() => setSecret(null)} />}
 
-      <EditVendorCard key={`${vendor.id}-${vendor.name}-${vendor.contactEmail}-${vendor.phone}`} vendor={vendor} onSaved={reload} />
+      <EditVendorCard key={`${vendor.id}-${vendor.code}-${vendor.name}-${vendor.contactEmail}-${vendor.phone}`} vendor={vendor} onSaved={reload} />
 
       <Card title={`Workbooks (${workbooks.length})`} className="my-6">
         <DataTable
@@ -201,12 +203,33 @@ export function LiveVendorDetailPage() {
           ]}
         />
       </Card>
+      {deleting && (
+        <ConfirmDialog
+          title={deleting === 'vendor' ? `Delete vendor “${vendor.name}”?` : `Delete user ${deleting.name}?`}
+          confirmLabel={deleting === 'vendor' ? 'Delete vendor' : 'Delete user'}
+          danger
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => {
+            const d = deleting;
+            setDeleting(null);
+            void run(async () => {
+              if (d === 'vendor') await adminApi.updateVendor(vendor.id, { status: 'ARCHIVED' });
+              else await adminApi.updateUser(d.id, { isActive: false });
+            });
+          }}
+        >
+          {deleting === 'vendor'
+            ? 'The vendor is archived and its users can no longer sign in. Workbooks, answers and history are kept; use Activate to restore it.'
+            : 'The user is deactivated and can no longer sign in. Their history is kept; use Activate to restore access.'}
+        </ConfirmDialog>
+      )}
     </>
   );
 }
 
-function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; name: string; legalName: string | null; contactEmail: string | null; phone: string | null; notes: string | null }; onSaved: () => void }) {
+function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: string; name: string; legalName: string | null; contactEmail: string | null; phone: string | null; notes: string | null }; onSaved: () => void }) {
   const [form, setForm] = useState({
+    code: vendor.code,
     name: vendor.name,
     legalName: vendor.legalName ?? '',
     contactEmail: vendor.contactEmail ?? '',
@@ -240,6 +263,7 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; name: strin
       <form onSubmit={submit} className="space-y-4 p-5">
         <ErrorNote message={error} />
         <FormRow>
+          <Field label="Code" hint="Changing it renames this vendor's workbooks (e.g. BHQ_PLC_ABB)" value={form.code} onChange={(e) => set('code')({ target: { value: e.target.value.toUpperCase() } })} required />
           <Field label="Name" value={form.name} onChange={set('name')} required />
           <Field label="Legal name" value={form.legalName} onChange={set('legalName')} />
           <Field label="Contact email" type="email" value={form.contactEmail} onChange={set('contactEmail')} />
@@ -258,7 +282,7 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; name: strin
 }
 
 function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (email: string, password: string) => void }) {
-  const [form, setForm] = useState({ displayName: '', email: '', role: 'VENDOR_MEMBER' });
+  const [form, setForm] = useState({ displayName: '', email: '', role: 'VENDOR_MEMBER', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -267,7 +291,8 @@ function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (em
     setBusy(true);
     setError(null);
     try {
-      const r = await adminApi.createVendorUser(vendorId, form);
+      const { password, ...rest } = form;
+      const r = await adminApi.createVendorUser(vendorId, password ? { ...rest, password } : rest);
       onCreated(r.user.email, r.temporaryPassword);
     } catch (err) {
       setError(errorMessage(err));
@@ -286,7 +311,8 @@ function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (em
           <option value="VENDOR_ADMIN">Vendor administrator</option>
         </SelectField>
       </FormRow>
-      <p className="text-xs text-navy-500">A one-time temporary password is generated for the user. No email is sent.</p>
+      <Field label="Password (optional)" type="text" autoComplete="off" hint="Leave blank to generate one. Either way the user must change it at first sign-in." value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+      <p className="text-xs text-navy-500">The password is shown to you once after creating the user. No email is sent: pass it to the vendor yourself.</p>
       <Button type="submit" disabled={busy}>
         {busy ? 'Creating…' : 'Create user'}
       </Button>

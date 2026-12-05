@@ -4,9 +4,11 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
+import { TrashButton } from '@/components/ui/TrashButton';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { ConfirmDialog } from './editor/ConfirmDialog';
 import { ErrorNote, FormRow } from './ui';
 
 export function LiveCategoriesPage() {
@@ -14,6 +16,7 @@ export function LiveCategoriesPage() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
 
   async function run(fn: () => Promise<unknown>) {
     setActionError(null);
@@ -59,10 +62,11 @@ export function LiveCategoriesPage() {
                   <CategoryForm
                     inline
                     submitLabel="Save"
+                    codeEditable
                     initial={{ code: c.code, name: c.name, description: c.description ?? '' }}
                     onCancel={() => setEditing(null)}
                     onSubmit={async (v) => {
-                      await adminApi.updateCategory(c.id, { name: v.name, description: v.description });
+                      await adminApi.updateCategory(c.id, { code: v.code, name: v.name, description: v.description });
                       setEditing(null);
                       reload();
                     }}
@@ -89,12 +93,28 @@ export function LiveCategoriesPage() {
                   >
                     {c.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                   </Button>
+                  {c.status === 'ACTIVE' && <TrashButton label={`Delete category ${c.code}`} onClick={() => setToDelete({ id: c.id, name: c.name })} />}
                 </div>
               ),
             },
           ]}
         />
       </Card>
+      {toDelete && (
+        <ConfirmDialog
+          title={`Delete category “${toDelete.name}”?`}
+          confirmLabel="Delete category"
+          danger
+          onCancel={() => setToDelete(null)}
+          onConfirm={() => {
+            const t = toDelete;
+            setToDelete(null);
+            void run(() => adminApi.updateCategory(t.id, { status: 'ARCHIVED' }));
+          }}
+        >
+          The category is archived and can no longer receive new workbooks. Its existing workbooks and history are kept for the audit trail, and you can bring it back with Activate.
+        </ConfirmDialog>
+      )}
     </>
   );
 }
@@ -134,7 +154,7 @@ function CategoryForm({
     <form onSubmit={submit} className="space-y-3">
       <ErrorNote message={error} />
       <FormRow>
-        {codeEditable && <Field label="Code" hint="e.g. PLC, CCTV, TRANSFORMERS" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />}
+        {codeEditable && <Field label="Code" hint={codeEditable && initial.code ? "Changing the code also renames the vendor workbooks of this category" : "e.g. PLC, CCTV, TRANSFORMERS"} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />}
         <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
         <Field label="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </FormRow>

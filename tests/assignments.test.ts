@@ -291,3 +291,37 @@ describe('Master workbook publish and the Vendors tab', () => {
     expect(sie.workbooks).toEqual([]);
   });
 });
+
+describe('Editable codes and Admin-chosen passwords', () => {
+  it('correcting a category code renames the vendor workbooks that were built from it', async () => {
+    const cat = await category('BHQ_WRONG');
+    const m = await master(cat, 'Code fix master');
+    await ok(assign(m.id, [abbId, siemensId]));
+    const r = await ok(admin(`/api/admin/categories/${cat}`, 'PATCH', { code: 'BHQ_RIGHT' }));
+    expect(r.category.code).toBe('BHQ_RIGHT');
+    const codes = (await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.masterWorkbookId, m.id))).map((w) => w.code).sort();
+    expect(codes).toEqual(['BHQ_RIGHT_ABB', 'BHQ_RIGHT_SIEMENS']);
+    const dup = await admin(`/api/admin/categories/${cat}`, 'PATCH', { code: 'BHQ_PLC' });
+    expect(dup.status).toBe(409);
+  });
+
+  it('correcting a vendor code renames its workbooks; a master workbook code can be edited', async () => {
+    const [v] = await db.insert(s.vendors).values({ code: 'WRONGV', name: 'Typo Co' }).returning();
+    const m = await master(await category('BHQ_VC'), 'Vendor code master');
+    await ok(assign(m.id, [v!.id]));
+    expect((await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.vendorId, v!.id)))[0]!.code).toBe('BHQ_VC_WRONGV');
+    await ok(admin(`/api/admin/vendors/${v!.id}`, 'PATCH', { code: 'RIGHTV' }));
+    expect((await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.vendorId, v!.id)))[0]!.code).toBe('BHQ_VC_RIGHTV');
+    const w = await ok(admin(`/api/admin/master-workbooks/${m.id}`, 'PATCH', { code: 'bhq_vc_fixed' }));
+    expect(w.workbook.code).toBe('BHQ_VC_FIXED');
+  });
+
+  it('lets the Admin set the first password of a vendor user (still forced to change it)', async () => {
+    const r = await ok(admin(`/api/admin/vendors/${abbId}/users`, 'POST', { email: 'manual@abb.example.test', displayName: 'Manual User', password: 'Chosen-Passw0rd-Long!' }), 201);
+    expect(r.user.mustChangePassword).toBe(true);
+    const cookie = await login('manual@abb.example.test', 'Chosen-Passw0rd-Long!');
+    expect(cookie).toContain('=');
+    const short = await admin(`/api/admin/vendors/${abbId}/users`, 'POST', { email: 'short@abb.example.test', displayName: 'Short', password: 'abc' });
+    expect(short.status).toBe(422);
+  });
+});

@@ -109,12 +109,12 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
 }
 
 /** Picks <package>_<vendor>, adding _2, _3 ... only if another master workbook of the same category already took it. */
-async function freeCode(db: Database, packageCode: string, vendorCode: string): Promise<string> {
+async function freeCode(db: Database, packageCode: string, vendorCode: string, selfId?: string): Promise<string> {
   const base = buildVendorWorkbookCode(packageCode, vendorCode);
   for (let n = 1; n < 100; n++) {
     const candidate = n === 1 ? base : `${base}_${n}`;
     const [hit] = await db.select({ id: vendorWorkbooks.id }).from(vendorWorkbooks).where(sql`lower(${vendorWorkbooks.code}) = lower(${candidate})`).limit(1);
-    if (!hit) return candidate;
+    if (!hit || hit.id === selfId) return candidate;
   }
   throw conflict('Could not find a free workbook code for this vendor');
 }
@@ -256,4 +256,31 @@ export async function listVendorWorkbooks(db: Database, vendorId: string): Promi
     sheetCount: sheetCounts.get(r.vendorWorkbookId) ?? 0,
     submission: latest.get(r.vendorWorkbookId) ?? null,
   }));
+}
+
+/**
+ * After a category code or vendor code is corrected, renames the affected vendor workbooks
+ * (<category code>_<vendor code>[_n]) so the corrected code is carried through. Links use ids, so nothing breaks.
+ */
+export async function syncVendorWorkbookCodes(db: Database, scope: { categoryId?: string; vendorId?: string }): Promise<number> {
+  const conds = [];
+  if (scope.categoryId) conds.push(eq(masterWorkbooks.categoryId, scope.categoryId));
+  if (scope.vendorId) conds.push(eq(vendorWorkbooks.vendorId, scope.vendorId));
+  if (!conds.length) return 0;
+  const rows = await db
+    .select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code, catCode: procurementCategories.code, vendorCode: vendors.code })
+    .from(vendorWorkbooks)
+    .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+    .innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId))
+    .where(and(...conds));
+  let renamed = 0;
+  for (const r of rows) {
+    const base = buildVendorWorkbookCode(r.catCode, r.vendorCode);
+    if (r.code.toLowerCase() === base.toLowerCase() || new RegExp(`^${base}_\\d+$`, 'i').test(r.code)) continue;
+    const code = await freeCode(db, r.catCode, r.vendorCode, r.id);
+    await db.update(vendorWorkbooks).set({ code, name: code }).where(eq(vendorWorkbooks.id, r.id));
+    renamed++;
+  }
+  return renamed;
 }

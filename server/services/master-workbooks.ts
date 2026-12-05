@@ -380,11 +380,16 @@ export async function updateWorkbook(db: Database, id: string, input: UpdateWork
       updatedAt: new Date(),
     };
     const changed: string[] = [];
-    const editing = input.name !== undefined || input.description !== undefined || input.categoryId !== undefined;
+    const editing = input.name !== undefined || input.code !== undefined || input.description !== undefined || input.categoryId !== undefined;
     if (editing && wb.status === 'ARCHIVED' && input.archived !== false) throw conflict('This workbook is archived. Restore it before editing.');
     if (input.name !== undefined) {
       patch.name = input.name;
       changed.push('name');
+    }
+    if (input.code !== undefined && input.code !== wb.code) {
+      assertTestCodeForCreate(input.code, 'workbook');
+      patch.code = input.code;
+      changed.push('code');
     }
     if (input.description !== undefined) {
       patch.description = input.description;
@@ -413,7 +418,12 @@ export async function updateWorkbook(db: Database, id: string, input: UpdateWork
       patch.archivedAt = null;
       action = 'master_workbook.restored';
     }
-    await tx.update(masterWorkbooks).set(patch).where(eq(masterWorkbooks.id, id));
+    try {
+      await tx.update(masterWorkbooks).set(patch).where(eq(masterWorkbooks.id, id));
+    } catch (err) {
+      if (isUniqueViolation(err)) throw conflict('Another workbook already uses this code.');
+      throw err;
+    }
     await audit(asDb(tx), actor, meta, {
       action,
       entityType: 'master_workbook',
