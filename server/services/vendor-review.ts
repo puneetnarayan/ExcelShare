@@ -1,3 +1,4 @@
+import { overlayWorkDates } from './work-dates.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { effectiveCellAccess, type CellSettings, type SaveVendorResponsesInput, type VendorSheetDocument, type VendorCell } from '../../shared/sheet-document.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
@@ -84,8 +85,10 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
-  const columns = master.columns.map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true }));
-  const rows = master.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: true }));
+  // The Admin edits everything, but the header icons still show what is locked FOR THE VENDOR (vendorLocked).
+  const flatCols = master.columns.map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true, vendorLocked: c.owner !== 'VENDOR' || !c.visibleToVendors }));
+  const flatRows = master.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: true, vendorLocked: r.isLocked }));
+  const { columns, rows } = await overlayWorkDates(db, wb.id, vs.id, flatCols, flatRows);
   const cells: VendorCell[] = [];
   for (let r = 0; r < rows.length; r++) {
     for (let c = 0; c < columns.length; c++) {

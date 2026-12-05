@@ -1,3 +1,4 @@
+import { formatHeaderDate } from '../../../shared/header-date.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import { checkCellValue } from '../../../shared/cell-values.js';
 import {
@@ -31,6 +32,15 @@ import {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export type Mode = 'admin' | 'vendor';
+
+interface HeaderDate {
+  at: string;
+  kind: 'changed' | 'submitted';
+}
+/** Locked rows/columns get a warm header colour; unlocked columns keep the green one (unlocked rows are left plain). */
+const LOCKED_HEADER = '#fecdd3';
+const OPEN_HEADER = '#d1fae5';
+const ROW_HEADER_WIDTH = 112;
 /** dirty = being written to this device; local = safe on this device, waiting to sync; saving = syncing; saved = on the server. */
 export type SavePhase = 'idle' | 'dirty' | 'local' | 'saving' | 'saved' | 'error' | 'conflict' | 'readonly';
 export interface SaveState {
@@ -188,11 +198,12 @@ export class SheetController {
     this.api = univerAPI;
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
+    for (const d of docs) this.rememberDates(d);
     this.settleUntil = Date.now() + 1200;
     this.wire();
     // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
     for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
-    if (this.o.mode === 'admin') for (const id of this.states.keys()) this.refreshHeaders(id);
+    for (const id of this.states.keys()) this.refreshHeaders(id);
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
     this.unregister = registerPending({ flush: () => this.flush(), hasUnsynced: () => this.hasUnsavedChanges() });
     if (this.staleKeys.length) this.o.onStale?.(this.staleKeys.length);
@@ -369,13 +380,14 @@ export class SheetController {
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
     on(E.SelectionChanged, () => this.reportSelection());
     on(E.ActiveSheetChanged, () => {
-      if (this.o.mode === 'admin') this.refreshHeaders(this.activeSheetId());
+      this.refreshHeaders(this.activeSheetId());
       this.reportSelection();
       this.scheduleGuides();
       this.paintTouched();
     });
     if (this.o.mode === 'admin') {
-      on(E.ColumnHeaderPointerDown, (e: any) => this.onHeaderPress(e));
+      on(E.ColumnHeaderPointerDown, (e: any) => this.onHeaderPress('col', e?.column));
+      on(E.RowHeaderPointerDown, (e: any) => this.onHeaderPress('row', e?.row));
       this.o.container.addEventListener('pointerdown', this.onPointerDownCapture, true);
       this.disposers.push({ dispose: () => this.o.container.removeEventListener('pointerdown', this.onPointerDownCapture, true) });
       on(E.SheetCreated, () => this.markDirty(undefined, true));
@@ -511,9 +523,13 @@ export class SheetController {
    * Freezes the rows above and including the active cell's row and/or the columns up to and including its column
    * (Univer's own menu only offers the first row / column). Stored with the sheet like any other freeze.
    */
-  freezeTo(kind: 'row' | 'column' | 'cell' | 'none' | 'unrows' | 'uncolumns') {
+  freezeTo(kind: 'row' | 'column' | 'cell' | 'none' | 'unrows' | 'uncolumns' | 'selrows' | 'selcolumns' | 'unselrows' | 'unselcolumns') {
     try {
       const fSheet = this.wb.getActiveSheet();
+      if (kind === 'selrows' || kind === 'selcolumns' || kind === 'unselrows' || kind === 'unselcolumns') {
+        this.freezeSelection(fSheet, kind);
+        return;
+      }
       if (kind === 'none') {
         fSheet.setFrozenRows(0);
         fSheet.setFrozenColumns(0);
@@ -542,6 +558,43 @@ export class SheetController {
       if (import.meta.env.DEV) console.error('freeze failed', err);
       this.o.onNotice('Could not freeze here.');
     }
+  }
+
+  /**
+   * Freeze / unfreeze the selected whole rows or columns. A frozen area always starts at the top-left corner of the
+   * sheet, so "freeze selected rows 3-5" freezes rows 1-5, and "unfreeze selected row 3" leaves rows 1-2 frozen
+   * and releases row 3 and everything below it that was frozen.
+   */
+  private freezeSelection(fSheet: any, kind: 'selrows' | 'selcolumns' | 'unselrows' | 'unselcolumns') {
+    const list: any[] = fSheet.getSelection()?.getActiveRangeList?.() ?? [];
+    if (!list.length) {
+      this.o.onNotice('Select the rows or columns first (click their numbers or letters).');
+      return;
+    }
+    const ranges = list.map((fr) => fr.getRange());
+    const rows = kind === 'selrows' || kind === 'unselrows';
+    const first = Math.min(...ranges.map((r) => (rows ? r.startRow : r.startColumn)));
+    const last = Math.max(...ranges.map((r) => (rows ? r.endRow : r.endColumn)));
+    const name = (i: number) => (rows ? `${i + 1}` : colLetters(i));
+    const noun = rows ? 'row' : 'column';
+    const frozen = rows ? fSheet.getFrozenRows?.() ?? 0 : fSheet.getFrozenColumns?.() ?? 0;
+    if (kind === 'selrows' || kind === 'selcolumns') {
+      if (last + 1 <= frozen) {
+        this.o.onNotice(`The selected ${noun}s are already frozen.`);
+        return;
+      }
+      if (rows) fSheet.setFrozenRows(last + 1);
+      else fSheet.setFrozenColumns(last + 1);
+      this.o.onNotice(first === 0 ? `Frozen: ${noun}s ${name(0)} to ${name(last)}.` : `Frozen: ${noun}s ${name(0)} to ${name(last)} (a frozen area always starts at the top-left, so ${noun}s above the selection are included).`);
+      return;
+    }
+    if (first >= frozen) {
+      this.o.onNotice(`The selected ${noun}${first === last ? '' : 's'} ${first === last ? 'is' : 'are'} not frozen.`);
+      return;
+    }
+    if (rows) fSheet.setFrozenRows(first);
+    else fSheet.setFrozenColumns(first);
+    this.o.onNotice(first === 0 ? `Unfrozen all ${noun}s.` : `Unfrozen from ${noun} ${name(first)} onwards; ${first === 1 ? `${noun} ${name(0)} stays` : `${noun}s ${name(0)} to ${name(first - 1)} stay`} frozen.`);
   }
 
   /**
@@ -666,6 +719,7 @@ export class SheetController {
 
   private noteChangedCells(univerId: string, keys: string[]) {
     if (!keys.length) return;
+    this.stampChanged(univerId, keys);
     const set = this.marksOf(univerId);
     let added = false;
     for (const k of keys) {
@@ -1122,22 +1176,22 @@ export class SheetController {
   // ---------------------------------------------------------------- column lock toggle
   private pressOnResize = false;
   private lastPress: { x: number; y: number } | null = null;
-  private headerPress: { sheet: string; col: number; at: number; x: number; y: number } | null = null;
+  private headerPress: { sheet: string; kind: 'col' | 'row'; index: number; at: number; x: number; y: number } | null = null;
 
-  /** Univer tells us a column header was pressed (and which column). Remembered for a possible second press. */
-  private onHeaderPress(e: any) {
-    if (this.phase === 'readonly' || typeof e?.column !== 'number' || this.pressOnResize || !this.lastPress) {
+  /** Univer tells us a column/row header was pressed (and which). Remembered for a possible second press. */
+  private onHeaderPress(kind: 'col' | 'row', index: unknown) {
+    if (this.phase === 'readonly' || typeof index !== 'number' || this.pressOnResize || !this.lastPress) {
       this.headerPress = null;
       return;
     }
-    this.headerPress = { sheet: this.activeSheetId(), col: e.column, at: Date.now(), ...this.lastPress };
+    this.headerPress = { sheet: this.activeSheetId(), kind, index, at: Date.now(), ...this.lastPress };
   }
 
   /**
    * Runs before Univer sees any press (capture phase). A second press on the same header spot within 400 ms is a
-   * double-click: it is swallowed here (Univer would otherwise start dragging the already-selected column and never
-   * finish, so the next click would MOVE the column) and toggles the column's vendor editing instead.
-   * Presses on a column border (cursor is a resize cursor) are left alone: they resize or auto-fit.
+   * double-click: it is swallowed here (Univer would otherwise start dragging the already-selected column/row and never
+   * finish, so the next click would MOVE it) and toggles vendor editing of that column / row instead.
+   * Presses on a header border (cursor is a resize cursor) are left alone: they resize or auto-fit.
    */
   private onPointerDownCapture = (ev: Event) => {
     const t = ev.target as Element | null;
@@ -1151,8 +1205,17 @@ export class SheetController {
     if (Date.now() - first.at > 400 || first.sheet !== this.activeSheetId() || Math.abs(pe.clientX - first.x) > 4 || Math.abs(pe.clientY - first.y) > 4) return;
     ev.stopImmediatePropagation();
     ev.preventDefault();
-    this.toggleColumnLock(first.sheet, first.col);
+    if (first.kind === 'col') this.toggleColumnLock(first.sheet, first.index);
+    else this.toggleRowLock(first.sheet, first.index);
   };
+
+  /** Flips a row's lock (vendors cannot edit any cell of a locked row). Only the row's own flag changes. */
+  toggleRowLock(univerId: string, row: number) {
+    const locked = rowAt(this.sheetData(univerId), row).isLocked;
+    this.patchRows(univerId, [row], { isLocked: !locked });
+    this.scheduleHeaders(univerId);
+    this.o.onNotice(`Row ${row + 1} is now ${locked ? 'unlocked (vendors can edit it where its columns allow)' : 'locked for vendors (read-only)'}.`);
+  }
 
   /**
    * Flips the column's vendor-editable setting (column owner MASTER <-> VENDOR). Only the column is changed:
@@ -1169,6 +1232,42 @@ export class SheetController {
       `Column ${colLetters(col)} is now ${next === 'VENDOR' ? 'editable by vendors (unlocked)' : 'locked for vendors (read-only)'}.` +
         (overrides ? ` ${overrides} cell${overrides === 1 ? '' : 's'} with their own setting keep it.` : ''),
     );
+  }
+
+  // ---------------------------------------------------------------- header dates
+  /** "Changed on" / "Submitted on" per column and row id, from the server and updated as the user edits. */
+  private dates = new Map<string, { cols: Map<string, HeaderDate>; rows: Map<string, HeaderDate> }>();
+  /** The Admin's view of a vendor workbook: what is locked FOR THE VENDOR (the Admin can edit everything). */
+  private vendorLocks = new Map<string, { cols: Map<string, boolean>; rows: Map<string, boolean> }>();
+
+  private rememberDates(d: LoadedDocument) {
+    const cols = new Map<string, HeaderDate>();
+    const rows = new Map<string, HeaderDate>();
+    const colLocks = new Map<string, boolean>();
+    const rowLocks = new Map<string, boolean>();
+    for (const c of d.columns) {
+      if (c.changedAt) cols.set(c.id, { at: c.changedAt, kind: c.changedKind === 'submitted' ? 'submitted' : 'changed' });
+      if (c.vendorLocked !== undefined) colLocks.set(c.id, c.vendorLocked);
+    }
+    for (const r of d.rows) {
+      if (r.changedAt) rows.set(r.id, { at: r.changedAt, kind: r.changedKind === 'submitted' ? 'submitted' : 'changed' });
+      if (r.vendorLocked !== undefined) rowLocks.set(r.id, r.vendorLocked);
+    }
+    this.dates.set(d.sheetId, { cols, rows });
+    if (colLocks.size || rowLocks.size) this.vendorLocks.set(d.sheetId, { cols: colLocks, rows: rowLocks });
+  }
+
+  /** A just-made edit dates its column and row today (the server date replaces this after the next load). */
+  private stampChanged(univerId: string, keys: string[]) {
+    let entry = this.dates.get(univerId);
+    if (!entry) this.dates.set(univerId, (entry = { cols: new Map(), rows: new Map() }));
+    const at = new Date().toISOString();
+    for (const k of keys) {
+      const [rid, cid] = k.split('|') as [string, string];
+      if (rid) entry.rows.set(rid, { at, kind: 'changed' });
+      if (cid) entry.cols.set(cid, { at, kind: 'changed' });
+    }
+    this.scheduleHeaders(univerId);
   }
 
   private headerTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1188,19 +1287,47 @@ export class SheetController {
     );
   }
 
-  /** Lock/unlock badges on the column headers (drawn by Univer, so they scroll and zoom with the grid). */
+  /**
+   * Badges on the column and row headers (drawn by Univer, so they scroll and zoom with the grid):
+   * lock state (locked = coloured + padlock; an unlocked column keeps its green header), and the date the column / row
+   * was created or last changed, or the submission date (tick) when its latest work was handed in.
+   */
   refreshHeaders(univerId: string, attempt = 0) {
     if (this.destroyed) return;
     const fs = this.fSheet(univerId);
     if (!fs?.customizeColumnHeader) return;
     try {
       const sheet = this.sheetData(univerId);
+      const d = this.dates.get(univerId);
+      const hint = this.vendorLocks.get(univerId);
+      const admin = this.o.mode === 'admin';
+      const label = (h: HeaderDate | undefined) => (h ? ` ${h.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(h.at)}` : '');
       const columnsCfg: Record<number, unknown> = {};
       for (let c = 0; c < sheet.columnCount; c++) {
-        const open = columnAt(sheet, c).owner === 'VENDOR';
-        columnsCfg[c] = open ? { text: `${colLetters(c)} 🔓`, backgroundColor: '#d1fae5' } : { text: `${colLetters(c)} 🔒` };
+        const col = columnAt(sheet, c);
+        if (!admin && !col.id) continue; // vendors only see real columns
+        const locked = hint?.cols.has(col.id) ? hint.cols.get(col.id)! : col.owner !== 'VENDOR';
+        if (!col.id) {
+          columnsCfg[c] = { text: `${colLetters(c)} 🔒` }; // an empty spare column: icon only, no colour
+          continue;
+        }
+        columnsCfg[c] = locked
+          ? { text: `${colLetters(c)} 🔒${label(d?.cols.get(col.id))}`, backgroundColor: LOCKED_HEADER, fontSize: 11 }
+          : { text: `${colLetters(c)} 🔓${label(d?.cols.get(col.id))}`, backgroundColor: OPEN_HEADER, fontSize: 11 };
       }
       fs.customizeColumnHeader({ columnsCfg });
+      if (fs.customizeRowHeader) {
+        const rowsCfg: Record<number, unknown> = {};
+        for (let r = 0; r < sheet.rowCount; r++) {
+          const row = rowAt(sheet, r);
+          if (!row.id) continue;
+          const locked = hint?.rows.has(row.id) ? hint.rows.get(row.id)! : row.isLocked;
+          const stamp = d?.rows.get(row.id);
+          const text = `${r + 1}${locked ? ' 🔒' : ''}${stamp ? ` · ${stamp.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(stamp.at)}` : ''}`;
+          rowsCfg[r] = locked ? { text, backgroundColor: LOCKED_HEADER, fontSize: 11 } : { text, fontSize: 11 };
+        }
+        fs.customizeRowHeader({ headerStyle: { size: ROW_HEADER_WIDTH }, rowsCfg });
+      }
     } catch (err) {
       // The renderer is created a moment after the workbook; retry briefly until it exists.
       if (attempt < 15) setTimeout(() => this.refreshHeaders(univerId, attempt + 1), 200);
@@ -1225,6 +1352,7 @@ export class SheetController {
       const current = (this.sheetData(univerId).rowData?.[r]?.custom ?? {}) as Record<string, unknown>;
       this.setRowMeta(univerId, r, { ...current, ...patch, id: current.id ?? newId() });
     }
+    this.scheduleHeaders(univerId);
     this.markDirty(univerId);
   }
 
