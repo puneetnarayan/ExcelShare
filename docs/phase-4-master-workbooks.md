@@ -189,3 +189,15 @@ The left menu is collapsed on every page; the ☰ button in the header opens/clo
 - **Differences**: lines are marked *different* (>=2 distinct answers, case-insensitive), *partial* (some vendors have not answered), *same* or *empty*; for number / currency fields the lowest and highest values are highlighted. Views: all / differences only / pending answers.
 - **Correctness**: vendors come only from ACTIVE assignments of that master; answers are read through each vendor's own `vendor_sheets`, so values cannot cross vendors or workbooks. Revoked assignments are excluded. Capped at 5 000 lines per request (pick one worksheet for more).
 - Admin-entered overrides in cells that are locked for vendors are not part of the comparison (those fields are not vendor-fillable).
+
+## Phase 8 – Excel & PDF export (Admin only)
+
+Admin can export from three places via **Export to Excel / PDF** (master editor, admin vendor-workbook page) or **Export report** (comparison page). Files are generated in the browser (ExcelJS; jsPDF + jspdf-autotable, both lazy-loaded) from the **saved** version, then an audit entry (`export.<kind>`) is posted to `POST /api/admin/exports`.
+
+File names: `<CODE>_<NAME>_<master|vendor_comparison>_<YYYY-MM-DD>.<xlsx|pdf>`; vendor workbooks use their code (e.g. `BHQ_PLC_ABB_2026-12-05.xlsx`).
+
+- **Workbook Excel**: sheet names, values, formulas (with cached result), fonts/fills/borders/alignment/wrap, number formats, merges, column widths, row heights, frozen panes, list/number validation, optional "Export info" sheet.
+- **Workbook PDF**: landscape A4, merges, fills, text styles, page footers.
+- **Comparison**: options for Summary, lines (all / differences only / none) and Pending fields. Excel has Summary, Comparison (highlighted differences, lowest/highest) and Pending fields sheets.
+
+Known limitations: list validation is skipped if options contain commas/quotes or exceed 250 chars; text-length/date validation, charts, images, conditional formats and named ranges are not stored by the editor so are not exported; PDF uses Latin-1 fonts (non-Latin characters become `?`, ₹ becomes `Rs.`) and limited number formats; unsaved editor changes are not exported; comparison export reflects the on-screen filters.

@@ -85,3 +85,12 @@ export interface Comparison {
   totals: { lines: number; different: number; partial: number; same: number; empty: number };
   truncated: boolean;
 }
+
+/** Audit record of a file download (the file itself is built in the browser from data the Admin may already read). */
+export const exportLogSchema = z.object({
+  kind: z.enum(['master_workbook', 'vendor_workbook', 'comparison']),
+  id: z.uuid(),
+  format: z.enum(['xlsx', 'pdf']),
+  fileName: z.string().trim().max(200).optional(),
+});
+export type ExportLogInput = z.infer<typeof exportLogSchema>;

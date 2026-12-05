@@ -6,7 +6,9 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ApiError } from '@/lib/api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-api';
+import { ExportDialog } from './editor/ExportDialog';
 import { ReviewActions } from './editor/ReviewActions';
+import { exportVendorWorkbook } from '@/lib/export/run';
 import { formatDate } from './ui';
 import { ErrorNote } from './ui';
 import { PageMenu } from './PageMenu';
@@ -46,6 +48,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const released = engineReady === reloadKey;
   const [missing, setMissing] = useState<MissingRequired[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const engineApi = useMemo<EngineApi>(
@@ -160,6 +163,9 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                       </p>
                       <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. Changes are saved only in this vendor&apos;s workbook, never in the master.</p>
                       <ReviewActions workbookId={id} status={workbook.status} size="md" onDone={() => reload()} />
+                      <Button data-testid="export-open" variant="secondary" onClick={() => setExporting(true)}>
+                        Export to Excel / PDF
+                      </Button>
                       {workbook.masterWorkbookId && (
                         <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm underline">
                           Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
@@ -199,6 +205,15 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           </Suspense>
         )}
       </div>
+      {exporting && admin && (
+        <ExportDialog
+          kind="workbook"
+          title="Export this vendor workbook"
+          hint="Exports the saved version: the master content with this vendor's saved answers. Save your latest changes first."
+          onRun={(format, options) => exportVendorWorkbook(id, format, options)}
+          onClose={() => setExporting(false)}
+        />
+      )}
     </>
   );
 }

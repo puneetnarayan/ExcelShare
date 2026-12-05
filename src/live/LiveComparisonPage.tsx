@@ -8,7 +8,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
+import { ExportDialog } from './editor/ExportDialog';
 import { ReviewActions } from './editor/ReviewActions';
+import { useAuth } from '@/auth/AuthContext';
+import { exportComparison } from '@/lib/export/run';
 import { ErrorNote, SelectField } from './ui';
 
 type View = 'all' | 'different' | 'pending';
@@ -25,6 +28,8 @@ export function LiveComparisonPage() {
   const sheetId = params.get('sheet') ?? '';
   const picked = useMemo(() => (params.get('vendors') ?? '').split(',').filter(Boolean), [params]);
   const [view, setView] = useState<View>('all');
+  const [exporting, setExporting] = useState(false);
+  const { state: auth } = useAuth();
 
   const set = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
@@ -48,7 +53,17 @@ export function LiveComparisonPage() {
 
   return (
     <>
-      <PageHeader title="Compare vendors" description="Vendor answers for the same master workbook, side by side. Only fields vendors can fill are compared." />
+      <PageHeader
+        title="Compare vendors"
+        description="Vendor answers for the same master workbook, side by side. Only fields vendors can fill are compared."
+        actions={
+          comparison && comparison.vendors.length > 0 ? (
+            <Button data-testid="export-open" onClick={() => setExporting(true)}>
+              Export report
+            </Button>
+          ) : undefined
+        }
+      />
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3 p-4">
           <SelectField label="Category" className="w-52" value={categoryId} onChange={(e) => set({ category: e.target.value, workbook: null, vendors: null, sheet: null })}>
@@ -118,6 +133,15 @@ export function LiveComparisonPage() {
       </Card>
 
       <ErrorNote message={overview.error ?? cmp.error} />
+      {exporting && comparison && (
+        <ExportDialog
+          kind="comparison"
+          title="Export comparison report"
+          hint={`Exports what is on screen: ${comparison.vendors.length} vendor${comparison.vendors.length === 1 ? '' : 's'}${sheetId ? ', the chosen worksheet' : ''}. Change the vendor or worksheet filters first to narrow the report.`}
+          onRun={(format, options) => exportComparison(comparison, format, options, auth.status === 'authenticated' ? auth.user.displayName : undefined)}
+          onClose={() => setExporting(false)}
+        />
+      )}
 
       {!workbookId && (
         <Card title="Workbooks with assigned vendors">

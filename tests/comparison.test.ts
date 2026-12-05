@@ -174,3 +174,21 @@ describe('Phase 7: vendor comparison', () => {
     expect((await call(`/api/admin/comparison/${m.id}`)).status).toBe(401);
   });
 });
+
+describe('Phase 8: export audit', () => {
+  it('records Admin downloads with the right workbook and vendor, and is Admin-only', async () => {
+    const w = ((await as(abbCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((x) => x.code.startsWith('BHQ_CMP_'));
+    await ok(admin('/api/admin/exports', 'POST', { kind: 'vendor_workbook', id: w.id, format: 'pdf', fileName: 'x.pdf' }), 201);
+    await ok(admin('/api/admin/exports', 'POST', { kind: 'master_workbook', id: m.id, format: 'xlsx' }), 201);
+    await ok(admin('/api/admin/exports', 'POST', { kind: 'comparison', id: m.id, format: 'xlsx' }), 201);
+    const logs = await db.select().from(s.activityLogs);
+    const vend = logs.find((l) => l.action === 'export.vendor_workbook');
+    expect(vend).toMatchObject({ vendorWorkbookId: w.id, vendorId: abbId, masterWorkbookId: m.id });
+    expect(vend?.metadata).toMatchObject({ format: 'pdf', fileName: 'x.pdf' });
+    expect(logs.some((l) => l.action === 'export.master_workbook' && l.masterWorkbookId === m.id)).toBe(true);
+    expect(logs.some((l) => l.action === 'export.comparison')).toBe(true);
+    expect((await admin('/api/admin/exports', 'POST', { kind: 'comparison', id: randomUUID(), format: 'xlsx' })).status).toBe(404);
+    expect((await admin('/api/admin/exports', 'POST', { kind: 'bogus', id: m.id, format: 'xlsx' })).status).toBe(422);
+    expect((await as(abbCookie, '/api/admin/exports', 'POST', { kind: 'comparison', id: m.id, format: 'xlsx' })).status).toBeGreaterThanOrEqual(401);
+  });
+});

@@ -6,6 +6,7 @@ import type {
   ComparisonLine,
   ComparisonOverviewRow,
   ComparisonVendor,
+  ExportLogInput,
   LineDiff,
 } from '../../shared/schemas/comparison.js';
 import { effectiveCellAccess } from '../../shared/sheet-document.js';
@@ -22,6 +23,9 @@ import {
   vendors,
 } from '../db/schema/index.js';
 import { notFound } from '../http/errors.js';
+import type { SessionUser } from '../../shared/schemas/auth.js';
+import { recordActivity } from './audit.js';
+import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
 
 /*
@@ -241,4 +245,34 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const totals = { lines: lines.length, different: 0, partial: 0, same: 0, empty: 0 };
   for (const l of lines) totals[l.diff]++;
   return { master, sheets: sheetRows, assigned, vendors: vendorsOut, lines, totals, truncated };
+}
+
+/** Phase 8: writes an audit entry whenever the Admin downloads an Excel / PDF export. Nothing else changes. */
+export async function recordExport(db: Database, actor: SessionUser, meta: AuditMeta, input: ExportLogInput): Promise<void> {
+  let masterWorkbookId: string;
+  let vendorWorkbookId: string | null = null;
+  let vendorId: string | null = null;
+  if (input.kind === 'vendor_workbook') {
+    const [w] = await db.select({ id: vendorWorkbooks.id, master: vendorWorkbooks.masterWorkbookId, vendor: vendorWorkbooks.vendorId }).from(vendorWorkbooks).where(eq(vendorWorkbooks.id, input.id)).limit(1);
+    if (!w) throw notFound('Workbook not found');
+    vendorWorkbookId = w.id;
+    masterWorkbookId = w.master;
+    vendorId = w.vendor;
+  } else {
+    const [m] = await db.select({ id: masterWorkbooks.id }).from(masterWorkbooks).where(eq(masterWorkbooks.id, input.id)).limit(1);
+    if (!m) throw notFound('Workbook not found');
+    masterWorkbookId = m.id;
+  }
+  await recordActivity(db, {
+    actorUserId: actor.id,
+    actorRole: actor.role,
+    ...meta,
+    action: `export.${input.kind}`,
+    entityType: input.kind === 'vendor_workbook' ? 'vendor_workbook' : 'master_workbook',
+    entityId: input.id,
+    masterWorkbookId,
+    vendorWorkbookId,
+    vendorId,
+    metadata: { format: input.format, ...(input.fileName ? { fileName: input.fileName } : {}) },
+  });
 }
