@@ -325,3 +325,40 @@ describe('Editable codes and Admin-chosen passwords', () => {
     expect(short.status).toBe(422);
   });
 });
+
+describe('Vendor + login creation is all-or-nothing; one login sees every category', () => {
+  const vendorCount = async (code: string) => (await db.select().from(s.vendors).where(eq(s.vendors.code, code))).length;
+
+  it('creates nothing when the login is invalid or a duplicate', async () => {
+    const shortPw = await admin('/api/admin/vendors', 'POST', { code: 'ATOM1', name: 'Atom One', login: { email: 'a1@atom.example.test', displayName: 'A One', password: 'short' } });
+    expect(shortPw.status).toBe(422);
+    const badMail = await admin('/api/admin/vendors', 'POST', { code: 'ATOM2', name: 'Atom Two', login: { email: 'not-an-email', displayName: 'A Two' } });
+    expect(badMail.status).toBe(422);
+    const dupMail = await admin('/api/admin/vendors', 'POST', { code: 'ATOM3', name: 'Atom Three', login: { email: 'user@abb.example.test', displayName: 'A Three' } });
+    expect(dupMail.status).toBe(409);
+    for (const c of ['ATOM1', 'ATOM2', 'ATOM3']) expect(await vendorCount(c)).toBe(0);
+    const prev = process.env.VERCEL_ENV;
+    process.env.VERCEL_ENV = 'preview';
+    try {
+      const nonTest = await admin('/api/admin/vendors', 'POST', { code: 'TEST_ATOM4', name: 'Atom Four', login: { email: 'abb@gmail.com', displayName: 'A Four' } });
+      expect(nonTest.status).toBe(422);
+      expect(await vendorCount('TEST_ATOM4')).toBe(0);
+    } finally {
+      if (prev === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = prev;
+    }
+  });
+
+  it('creates the vendor and its login together, and that one login sees workbooks of several categories', async () => {
+    const r = await ok(admin('/api/admin/vendors', 'POST', { code: 'MULTI', name: 'Multi Co', login: { email: 'boss@multi.example.test', displayName: 'Multi Boss', password: 'Multi-Passw0rd-Long!' } }), 201);
+    expect(r.login).toEqual({ email: 'boss@multi.example.test', password: 'Multi-Passw0rd-Long!' });
+    const plc = await master(await category('BHQ_MPLC'), 'Multi PLC');
+    const cctv = await master(await category('BHQ_MCCTV'), 'Multi CCTV');
+    await ok(assign(plc.id, [r.vendor.id]));
+    await ok(assign(cctv.id, [r.vendor.id]));
+    await db.update(s.users).set({ mustChangePassword: false }).where(eq(s.users.email, 'boss@multi.example.test')); // skip the forced first-login change here
+    const cookie = await login('boss@multi.example.test', 'Multi-Passw0rd-Long!');
+    const list = ((await as(cookie, '/api/vendor/workbooks')).body.workbooks as any[]).map((w) => w.code).sort();
+    expect(list).toEqual(['BHQ_MCCTV_MULTI', 'BHQ_MPLC_MULTI']);
+  });
+});

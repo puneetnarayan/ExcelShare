@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   createCategorySchema,
   createVendorUserSchema,
+  createVendorWithLoginSchema,
   updateCategorySchema,
   updateUserSchema,
   updateVendorSchema,
@@ -23,7 +24,6 @@ import {
 import { assignVendorsSchema } from '../../shared/schemas/assignment.js';
 import { reviewSchema } from '../../shared/schemas/review.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
-import { createVendorSchema } from '../../shared/schemas/vendor.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
 import { notFound, validationFailed } from '../http/errors.js';
 import { createRouter } from '../http/router.js';
@@ -95,8 +95,11 @@ const vendorsCollection = defineRoute({
   }),
   POST: endpoint({
     policy: { permission: 'vendors:write' },
-    body: createVendorSchema,
-    handler: async (c) => json(201, { vendor: await createAdminVendor(c.db, c.body, c.auth.user, meta(c)) }),
+    body: createVendorWithLoginSchema,
+    handler: async (c) => {
+      const created = await createAdminVendor(c.db, c.body, c.auth.user, meta(c));
+      return json(201, { vendor: created.vendor, ...(created.login ? { login: created.login } : {}) });
+    },
   }),
 });
 

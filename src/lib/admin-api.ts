@@ -27,7 +27,7 @@ export const adminApi = {
     return api.get<{ vendors: AdminVendor[] }>(`/api/admin/vendors${qs ? `?${qs}` : ''}`);
   },
   getVendor: (id: string) => api.get<{ vendor: AdminVendor; users: AdminUser[]; workbooks: VendorWorkbookRow[] }>(`/api/admin/vendors/${id}`),
-  createVendor: (body: Record<string, unknown>) => api.post<{ vendor: AdminVendor }>('/api/admin/vendors', body),
+  createVendor: (body: Record<string, unknown>) => api.post<{ vendor: AdminVendor; login?: { email: string; password: string } }>('/api/admin/vendors', body),
   updateVendor: (id: string, body: Record<string, unknown>) => api.patch<{ vendor: AdminVendor }>(`/api/admin/vendors/${id}`, body),
 
   createVendorUser: (vendorId: string, body: Record<string, unknown>) =>

@@ -132,30 +132,22 @@ function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; p
     setBusy(true);
     setError(null);
     try {
+      const wantsLogin = form.userEmail.trim() !== '' || form.userPassword !== '' || form.userName.trim() !== '';
+      if (wantsLogin) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.userEmail.trim())) throw new Error('Enter a valid user email, or clear the login fields. Nothing was created.');
+        if (form.userPassword !== '' && form.userPassword.length < 12) throw new Error('The password must be at least 12 characters, or leave it blank to generate one. Nothing was created.');
+      }
       const made = await adminApi.createVendor({
         code: form.code,
         name: form.name,
         ...(form.contactEmail ? { contactEmail: form.contactEmail } : {}),
         ...(form.phone ? { phone: form.phone } : {}),
         ...(form.notes ? { notes: form.notes } : {}),
+        ...(wantsLogin
+          ? { login: { email: form.userEmail.trim(), displayName: form.userName.trim() || form.name, ...(form.userPassword ? { password: form.userPassword } : {}) } }
+          : {}),
       });
-      const created = made.vendor;
-      if (form.userEmail.trim() && created) {
-        try {
-          const r = await adminApi.createVendorUser(created.id, {
-            email: form.userEmail.trim(),
-            displayName: form.userName.trim() || form.name,
-            role: 'VENDOR_ADMIN',
-            ...(form.userPassword ? { password: form.userPassword } : {}),
-          });
-          onCreated({ email: r.user.email, password: r.temporaryPassword });
-          return;
-        } catch (err) {
-          setError(`Vendor created, but the login could not be created: ${errorMessage(err)}. Add it from the vendor page.`);
-          return;
-        }
-      }
-      onCreated(null);
+      onCreated(made.login ?? null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -168,7 +160,7 @@ function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; p
       <form onSubmit={submit} className="space-y-4 p-5">
         <ErrorNote message={error} />
         <FormRow>
-          <Field label="Code" hint="Short code used in workbook names, e.g. ABB" value={form.code} onChange={set('code')} required />
+          <Field label="Code" hint="Create each vendor ONCE (e.g. ABB). Workbook names are built per category: BHQ_PLC + ABB = BHQ_PLC_ABB, BHQ_CCTV + ABB = BHQ_CCTV_ABB" value={form.code} onChange={set('code')} required />
           <Field label="Name" value={form.name} onChange={set('name')} required />
           <Field label="Contact email" type="email" value={form.contactEmail} onChange={set('contactEmail')} />
           <Field label="Phone" value={form.phone} onChange={set('phone')} />
@@ -178,7 +170,7 @@ function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; p
         <FormRow>
           <Field label="User name" hint="Full name of the person who will sign in" value={form.userName} onChange={set('userName')} />
           <Field label="User email (the sign-in name)" type="email" value={form.userEmail} onChange={set('userEmail')} />
-          <Field label="Password" hint="Leave blank to generate one. Shown once; the user must change it at first sign-in." autoComplete="off" value={form.userPassword} onChange={set('userPassword')} />
+          <Field label="Password" hint="At least 12 characters, or leave blank to generate one. Shown once; the user must change it at first sign-in. One login sees all of this vendor's workbooks." autoComplete="off" value={form.userPassword} onChange={set('userPassword')} />
         </FormRow>
         <Button type="submit" disabled={busy}>
           {busy ? 'Creating…' : 'Create vendor'}

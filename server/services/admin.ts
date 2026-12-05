@@ -9,9 +9,9 @@ import type {
   UpdateCategoryInput,
   UpdateUserInput,
   UpdateVendorInput,
+  CreateVendorWithLoginInput,
 } from '../../shared/schemas/admin.js';
 import type { VendorWorkbookRow } from '../../shared/schemas/assignment.js';
-import type { CreateVendorInput } from '../../shared/schemas/vendor.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { hashPassword } from '../auth/password.js';
 import { revokeAllUserSessions } from '../auth/session.js';
@@ -160,31 +160,61 @@ export async function getAdminVendor(db: Database, id: string): Promise<{ vendor
   return { vendor: toAdminVendor(row), users: await listVendorUsers(db, id), workbooks: await listVendorWorkbooks(db, id) };
 }
 
-export async function createAdminVendor(db: Database, input: CreateVendorInput, actor: SessionUser, meta: AuditMeta) {
+export async function createAdminVendor(
+  db: Database,
+  input: CreateVendorWithLoginInput,
+  actor: SessionUser,
+  meta: AuditMeta,
+): Promise<{ vendor: AdminVendor; login?: { email: string; password: string } }> {
   assertTestCodeForCreate(input.code, 'vendor');
+  if (input.login) assertTestEmailForCreate(input.login.email);
+  // Check everything first so a problem with the login never leaves a half-created vendor behind.
+  const [dupCode] = await db.select({ id: vendors.id }).from(vendors).where(sql`lower(${vendors.code}) = lower(${input.code})`).limit(1);
+  if (dupCode) throw conflict(`A vendor with code ${input.code} already exists`);
+  if (input.login) {
+    const [dupUser] = await db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = lower(${input.login.email})`).limit(1);
+    if (dupUser) throw conflict('A user with this email already exists');
+  }
+  const password = input.login ? (input.login.password ?? generateTemporaryPassword()) : null;
+  const passwordHash = password ? await hashPassword(password) : null;
   try {
-    const [row] = await db
-      .insert(vendors)
-      .values({
-        code: input.code,
-        name: input.name,
-        legalName: input.legalName ?? null,
-        contactEmail: input.contactEmail ?? null,
-        phone: input.phone ?? null,
-        notes: input.notes ?? null,
-        createdBy: actor.id,
-      })
-      .returning({ id: vendors.id });
+    const { vendorId, userId } = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(vendors)
+        .values({
+          code: input.code,
+          name: input.name,
+          legalName: input.legalName ?? null,
+          contactEmail: input.contactEmail ?? null,
+          phone: input.phone ?? null,
+          notes: input.notes ?? null,
+          createdBy: actor.id,
+        })
+        .returning({ id: vendors.id });
+      let userId: string | null = null;
+      if (input.login && passwordHash) {
+        const [u] = await tx
+          .insert(users)
+          .values({ email: input.login.email, passwordHash, displayName: input.login.displayName, role: 'VENDOR_ADMIN', mustChangePassword: true })
+          .returning({ id: users.id });
+        await tx.insert(vendorMembers).values({ vendorId: row!.id, userId: u!.id, createdBy: actor.id });
+        userId = u!.id;
+      }
+      return { vendorId: row!.id, userId };
+    });
     await audit(db, actor, meta, {
       action: 'vendor.created',
       entityType: 'vendor',
-      entityId: row!.id,
-      vendorId: row!.id,
+      entityId: vendorId,
+      vendorId,
       metadata: { code: input.code, name: input.name },
     });
-    return (await getAdminVendor(db, row!.id)).vendor;
+    if (userId && input.login) {
+      await audit(db, actor, meta, { action: 'user.created', entityType: 'user', entityId: userId, vendorId, metadata: { role: 'VENDOR_ADMIN', email: input.login.email } });
+    }
+    return { vendor: (await getAdminVendor(db, vendorId)).vendor, ...(input.login && password ? { login: { email: input.login.email, password } } : {}) };
   } catch (err) {
-    if (isUniqueViolation(err)) throw conflict(`A vendor with code ${input.code} already exists`);
+    if (isUniqueViolation(err)) throw conflict('That vendor code or user email already exists');
     throw err;
   }
 }

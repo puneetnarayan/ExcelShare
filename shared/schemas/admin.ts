@@ -21,6 +21,18 @@ export const updateVendorSchema = createVendorSchema
   .refine((v) => Object.keys(v).length > 0, 'Provide at least one field to change');
 export type UpdateVendorInput = z.infer<typeof updateVendorSchema>;
 
+/** Create a vendor and, optionally, its first login in ONE step: either both are created or neither. */
+export const createVendorWithLoginSchema = createVendorSchema.extend({
+  login: z
+    .object({
+      email: emailSchema,
+      displayName: z.string().trim().min(2, 'Enter the user name (at least 2 characters)').max(200),
+      password: newPasswordSchema.optional(),
+    })
+    .optional(),
+});
+export type CreateVendorWithLoginInput = z.infer<typeof createVendorWithLoginSchema>;
+
 export const vendorListQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(VENDOR_STATUSES).optional(),
