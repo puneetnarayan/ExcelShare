@@ -104,6 +104,12 @@ export const docColumnSchema = z.object({
     .regex(/^[A-Z]{3}$/)
     .nullable(),
   validation: validationRuleSchema.nullable(),
+  /** Read-only, computed by the server when a document is loaded (ignored on save): when this column was created or last changed. */
+  changedAt: z.string().nullable().optional(),
+  /** 'submitted' when the last work in this column was handed in; changedAt is then the submission date. */
+  changedKind: z.enum(['changed', 'submitted']).nullable().optional(),
+  /** Admin's view of a vendor workbook only: true when the vendor cannot edit this column (the Admin still can). */
+  vendorLocked: z.boolean().optional(),
 });
 export type DocColumn = z.infer<typeof docColumnSchema>;
 
@@ -114,6 +120,10 @@ export const docRowSchema = z.object({
   isRequired: z.boolean(),
   allowVendorDelete: z.boolean(),
   isLocked: z.boolean(),
+  /** Read-only, computed by the server when a document is loaded (ignored on save). */
+  changedAt: z.string().nullable().optional(),
+  changedKind: z.enum(['changed', 'submitted']).nullable().optional(),
+  vendorLocked: z.boolean().optional(),
 });
 export type DocRow = z.infer<typeof docRowSchema>;
 

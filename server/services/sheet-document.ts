@@ -59,6 +59,8 @@ export function parseSheetConfig(raw: unknown): SheetConfig {
   return parsed.success ? parsed.data : { merges: [], freezeRows: 0, freezeColumns: 0 };
 }
 
+const latest = (a: Date, b: Date | undefined): Date => (b && b > a ? b : a);
+
 // ================================================================== load
 export async function getSheetDocument(db: Database, sheetId: string): Promise<SheetDocument> {
   const [sheet] = await db.select().from(masterSheets).where(eq(masterSheets.id, sheetId)).limit(1);
@@ -79,6 +81,14 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
 
   const colIndex = new Map(cols.map((c, i) => [c.id, i]));
   const rowIndex = new Map(rows.map((r, i) => [r.id, i]));
+  // "Changed on" for the column / row headers: the newest edit of any cell in it (or of its own settings).
+  const colChanged = new Map<string, Date>();
+  const rowChanged = new Map<string, Date>();
+  for (const cell of cells) {
+    const t = cell.updatedAt;
+    if (!(colChanged.get(cell.columnId) && colChanged.get(cell.columnId)! >= t)) colChanged.set(cell.columnId, t);
+    if (!(rowChanged.get(cell.rowId) && rowChanged.get(cell.rowId)! >= t)) rowChanged.set(cell.rowId, t);
+  }
 
   const columns: DocColumn[] = cols.map((c) => {
     const o = readOptions(c.options);
@@ -95,6 +105,8 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       defaultValue: o.defaultValue ?? null,
       currency: typeof o.currency === 'string' ? o.currency : null,
       validation: rule.success ? rule.data : null,
+      changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
+      changedKind: 'changed' as const,
     };
   });
   const docRows: DocRow[] = rows.map((r) => ({
@@ -104,6 +116,8 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     isRequired: r.isRequired,
     allowVendorDelete: r.allowVendorDelete,
     isLocked: r.isLocked,
+    changedAt: latest(r.updatedAt, rowChanged.get(r.id))?.toISOString() ?? null,
+    changedKind: 'changed' as const,
   }));
 
   const styles: Record<string, Record<string, unknown>> = {};

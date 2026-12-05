@@ -32,6 +32,7 @@ import {
 } from '../db/schema/index.js';
 import { conflict, forbidden, notFound, validationFailed } from '../http/errors.js';
 import { recordActivity } from './audit.js';
+import { overlayWorkDates } from './work-dates.js';
 import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
 
@@ -175,7 +176,9 @@ export async function getVendorSheetDocument(
     colMap.set(i, columns.length);
     columns.push(c);
   });
-  const rows = master.rows;
+  const dated = await overlayWorkDates(db, wb.id, vs.id, columns, master.rows);
+  columns.splice(0, columns.length, ...dated.columns);
+  const rows = dated.rows;
   const cellByPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
   const cells: VendorCell[] = [];
