@@ -36,6 +36,13 @@
       "when": 1796393344135,
       "tag": "0004_master_sheet_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796470132951,
+      "tag": "0005_workbook_activity_notifications",
+      "breakpoints": true
     }
   ]
 }

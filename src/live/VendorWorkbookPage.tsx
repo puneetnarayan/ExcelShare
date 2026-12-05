@@ -12,6 +12,7 @@ import { exportVendorWorkbook } from '@/lib/export/run';
 import { formatDate } from './ui';
 import { ErrorNote } from './ui';
 import { PageMenu } from './PageMenu';
+import { useWorkbookActivity } from './use-workbook-activity';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
 
 interface Loaded {
@@ -26,6 +27,8 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const vapi = admin ? adminVendorApi : vendorApi;
   const [reloadKey, setReloadKey] = useState(0);
   const wb = useLoad(() => vapi.get(id), [id, reloadKey, vapi]);
+  // Vendors only: the Admin's view is never tracked.
+  useWorkbookActivity(id, !admin);
   const loaded = useLoad<Loaded>(async () => {
     const detail = await vapi.get(id);
     const docs: LoadedDocument[] = [];

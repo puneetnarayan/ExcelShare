@@ -50,6 +50,10 @@ export const vendorApi = {
     api.put<{ result: { versions: { rowId: string; columnId: string; version: number }[] } }>(`/api/vendor/workbooks/${id}/sheets/${sheetId}/responses`, body, opts),
   missingRequired: (id: string) => api.get<{ missingCount: number; missing: MissingRequired[] }>(`/api/vendor/workbooks/${id}/missing-required`),
   submit: (id: string) => api.post<Record<string, unknown>>(`/api/vendor/workbooks/${id}/submit`),
+  // Activity tracking (Admin notifications / working time). Best effort: callers must ignore failures.
+  activityStart: (id: string, clientId: string) => api.post<{ tracked: boolean; heartbeatSeconds: number }>(`/api/vendor/workbooks/${id}/activity/start`, { clientId }),
+  activityHeartbeat: (id: string, clientId: string, active: boolean) => api.post<{ tracked: boolean; heartbeatSeconds: number }>(`/api/vendor/workbooks/${id}/activity/heartbeat`, { clientId, active }),
+  activityEnd: (id: string, clientId: string) => api.post<{ tracked: boolean }>(`/api/vendor/workbooks/${id}/activity/end`, { clientId }, { keepalive: true }),
 };
 
 /** The Admin's own endpoints for a vendor's workbook: same shapes as the vendor ones, no restrictions on what can be edited. */

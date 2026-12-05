@@ -11,6 +11,32 @@ import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@s
 import type { SaveSheetDocumentInput, SheetDocument } from '@shared/sheet-document';
 import { api } from '@/lib/api';
 
+export interface ActivityItem {
+  vendorWorkbookId: string;
+  code: string;
+  name: string;
+  vendorId: string;
+  vendorName: string;
+  vendorCode: string;
+  masterWorkbookId: string;
+  masterWorkbookName: string;
+  status: string;
+  openNow: boolean;
+  lastOpenedAt: string | null;
+  lastClosedAt: string | null;
+  totalActiveSeconds: number;
+  visitCount: number;
+  lastSubmittedAt: string | null;
+  submissionRound: number | null;
+  reminder: { enabled: boolean; days: number } | null;
+}
+export interface ActivityHistory {
+  workbook: { id: string; code: string; name: string; vendorName: string };
+  visits: { id: string; openedAt: string; closedAt: string | null; closeReason: string | null; lastSeenAt: string; activeSeconds: number; open: boolean }[];
+  submissions: { round: number; status: string; at: string; by: string }[];
+  notifications: { id: string; type: string; status: string; subject: string; attempts: number; lastError: string | null; createdAt: string; sentAt: string | null }[];
+}
+
 export interface WorkbookDetail {
   workbook: AdminMasterWorkbook;
   sheets: MasterSheetSummary[];
@@ -18,6 +44,10 @@ export interface WorkbookDetail {
 
 /** Typed client for the Admin-only endpoints. The server enforces every permission. */
 export const adminApi = {
+  activity: (vendorId?: string) => api.get<{ items: ActivityItem[] }>(`/api/admin/activity${vendorId ? `?vendorId=${vendorId}` : ''}`),
+  activityHistory: (id: string) => api.get<ActivityHistory>(`/api/admin/vendor-workbooks/${id}/activity`),
+  setReminder: (id: string, body: { enabled: boolean; days: number }) => api.put<{ reminder: { enabled: boolean; days: number } }>(`/api/admin/vendor-workbooks/${id}/reminder`, body),
+  sendTestEmail: () => api.post<{ result: 'sent' | 'duplicate' | 'failed' | 'skipped'; error: string | null }>('/api/admin/notifications/test'),
   dashboard: () => api.get<AdminDashboard>('/api/admin/dashboard'),
 
   listVendors: (q?: string, status?: string) => {

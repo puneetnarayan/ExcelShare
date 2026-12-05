@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { activityEndSchema, activityHeartbeatSchema, activityStartSchema } from '../../shared/schemas/activity.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { notFound } from '../http/errors.js';
 import { createRouter } from '../http/router.js';
 import { defineRoute, endpoint } from '../http/route.js';
+import { endActivity, heartbeat, notifySubmitted, startActivity } from '../services/activity.js';
 import {
   findMissingRequired,
   getVendorSheetDocument,
@@ -70,9 +72,34 @@ const validate = defineRoute({
 const submit = defineRoute({
   POST: endpoint({
     policy: { permission: 'vendorWorkbooks:submit' },
-    handler: async (c) => ({
-      ...(await submitVendorWorkbook(c.db, c.auth.user, param(c.params, 'id'), meta(c))),
-    }),
+    handler: async (c) => {
+      const id = param(c.params, 'id');
+      const result = await submitVendorWorkbook(c.db, c.auth.user, id, meta(c));
+      // After the submission is committed. Never throws: an e-mail problem cannot undo or fail a submit.
+      await notifySubmitted(c.db, id, result.roundNumber, new Date(), c.auth.user.displayName || c.auth.user.email);
+      return { ...result };
+    },
+  }),
+});
+const activityStart = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorActivity:track' },
+    body: activityStartSchema,
+    handler: async (c) => ({ ...(await startActivity(c.db, c.auth.user, param(c.params, 'id'), c.body.clientId)) }),
+  }),
+});
+const activityHeartbeat = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorActivity:track' },
+    body: activityHeartbeatSchema,
+    handler: async (c) => ({ ...(await heartbeat(c.db, c.auth.user, param(c.params, 'id'), c.body.clientId, c.body.active)) }),
+  }),
+});
+const activityEnd = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorActivity:track' },
+    body: activityEndSchema,
+    handler: async (c) => ({ ...(await endActivity(c.db, c.auth.user, param(c.params, 'id'), c.body.clientId)) }),
   }),
 });
 
@@ -82,6 +109,9 @@ export const vendorSheetsRouter = createRouter([
   { pattern: '/api/vendor/workbooks/:id', route: workbookItem },
   { pattern: '/api/vendor/workbooks/:id/missing-required', route: validate },
   { pattern: '/api/vendor/workbooks/:id/submit', route: submit },
+  { pattern: '/api/vendor/workbooks/:id/activity/start', route: activityStart },
+  { pattern: '/api/vendor/workbooks/:id/activity/heartbeat', route: activityHeartbeat },
+  { pattern: '/api/vendor/workbooks/:id/activity/end', route: activityEnd },
   {
     pattern: '/api/vendor/workbooks/:id/sheets/:sheetId/document',
     route: sheetDocument,

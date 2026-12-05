@@ -1,0 +1,21 @@
+import { z } from 'zod';
+
+/** Random per-browser-tab id (kept in sessionStorage); it identifies a tab, not a person. */
+export const clientIdSchema = z.string().trim().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);
+
+export const activityStartSchema = z.object({ clientId: clientIdSchema });
+export const activityHeartbeatSchema = z.object({ clientId: clientIdSchema, active: z.boolean() });
+export const activityEndSchema = z.object({ clientId: clientIdSchema });
+
+export const REMINDER_MIN_DAYS = 1;
+export const REMINDER_MAX_DAYS = 365;
+export const reminderSchema = z.object({
+  enabled: z.boolean(),
+  days: z.number().int().min(REMINDER_MIN_DAYS).max(REMINDER_MAX_DAYS),
+});
+export type ReminderInput = z.infer<typeof reminderSchema>;
+
+export const activityQuerySchema = z.object({
+  vendorId: z.uuid().optional(),
+  masterWorkbookId: z.uuid().optional(),
+});
