@@ -29,9 +29,11 @@ export function LiveComparisonPage() {
   const sheetId = params.get('sheet') ?? '';
   const picked = useMemo(() => (params.get('vendors') ?? '').split(',').filter(Boolean), [params]);
   const [view, setView] = useState<View>('all');
-  const [mode, setMode] = useState<'cards' | 'matrix'>('cards');
+  const [mode, setMode] = useState<'cards' | 'matrix'>('matrix');
   const [showLines, setShowLines] = useState(false);
   const [gridTab, setGridTab] = useState('');
+  const [cellCount, setCellCount] = useState(3);
+  const [showClosed, setShowClosed] = useState(true);
   const [exporting, setExporting] = useState(false);
   const { state: auth } = useAuth();
 
@@ -223,7 +225,7 @@ export function LiveComparisonPage() {
                 <VendorMatrix vendors={comparison.vendors} />
               )}
 
-              <ExcelGrid grid={comparison.grid} vendors={comparison.vendors} tab={gridTab} onTab={setGridTab} />
+              <ExcelGrid grid={comparison.grid} vendors={comparison.vendors} tab={gridTab} onTab={setGridTab} count={cellCount} onCount={setCellCount} showClosed={showClosed} onShowClosed={setShowClosed} />
 
               <div className="mb-2.5 mt-3">
                 <Button size="sm" variant="ghost" data-testid="toggle-lines" onClick={() => setShowLines((x) => !x)}>
@@ -295,24 +297,61 @@ const showCell = (v: CompareValue) => {
   return t === null ? '' : String(t);
 };
 
-/** Excel-style comparison: one tab per worksheet; the master's frozen columns (light yellow) identify the row, then each vendor's last 3 filled cells. */
-function ExcelGrid({ grid, vendors, tab, onTab }: { grid: Comparison['grid']; vendors: ComparisonVendor[]; tab: string; onTab: (id: string) => void }) {
+const CLOSED = new Set(['point closed', 'noted', 'noted for compliance']);
+const isClosed = (v: CompareValue) => typeof v === 'string' && CLOSED.has(v.trim().toLowerCase());
+/** Pastel header colour per vendor (cycles). */
+const VENDOR_TINTS = ['#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#ede9fe', '#cffafe', '#ffe4e6', '#e0e7ff'];
+const FROZEN_BG = '#fffbe0';
+const GREEN_BG = '#dcfce7';
+const RED_BG = '#fdeeee';
+
+/**
+ * Excel-style comparison: one tab per worksheet. The master's frozen columns (light yellow) identify the row, then each vendor's
+ * last N cells with content. The last cell of a vendor is green when it says "Point closed" / "Noted" / "Noted for compliance",
+ * otherwise light red. Rows where every vendor with content is green can be hidden.
+ */
+function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onShowClosed }: { grid: Comparison['grid']; vendors: ComparisonVendor[]; tab: string; onTab: (id: string) => void; count: number; onCount: (n: number) => void; showClosed: boolean; onShowClosed: (b: boolean) => void }) {
   if (grid.length === 0) return null;
   const sheet = grid.find((g) => g.sheetId === tab) ?? grid[0]!;
   const bold = 'border-r-2 border-r-navy-700';
+  const rows = sheet.rows.filter((r) => {
+    if (showClosed) return true;
+    const withContent = r.vendors.filter((c) => c.length > 0);
+    return !(withContent.length > 0 && withContent.every((c) => isClosed(c[c.length - 1]!.v)));
+  });
+  const slots = Array.from({ length: count }, (_, k) => k);
   return (
     <div className="rounded-lg border border-navy-200 bg-white" data-testid="excel-grid">
+      <div className="flex flex-wrap items-center gap-4 border-b border-navy-100 px-3 py-1.5 text-xs text-navy-700">
+        <label className="flex items-center gap-1.5">
+          Cells per vendor
+          <select data-testid="cell-count" className="rounded border border-navy-200 bg-white px-1 py-0.5" value={count} onChange={(e) => onCount(Number(e.target.value))}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" data-testid="show-closed" checked={showClosed} onChange={(e) => onShowClosed(e.target.checked)} />
+          Show rows that end in green (Point closed / Noted)
+        </label>
+        <span className="flex items-center gap-2">
+          <Swatch className="bg-green-100" /> closed/noted <Swatch className="bg-red-50" /> other last cell
+        </span>
+      </div>
       <div className="overflow-x-auto">
         <table className="min-w-full border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b-2 border-b-navy-700 bg-navy-50 text-xs text-navy-700">
+            <tr className="border-b-2 border-b-navy-700 text-xs text-navy-700">
               {sheet.frozenHeaders.map((h, i) => (
-                <th key={i} className={`border border-navy-200 bg-yellow-100 px-2 py-1 font-medium ${i === sheet.frozenHeaders.length - 1 ? bold : ''}`}>
+                <th key={i} style={{ background: FROZEN_BG }} className={`border border-navy-200 px-2 py-1 font-medium ${i === sheet.frozenHeaders.length - 1 ? bold : ''}`}>
                   {h}
                 </th>
               ))}
-              {vendors.map((v) => (
-                <th key={v.vendorWorkbookId} colSpan={3} className="min-w-48 border border-navy-200 px-2 py-1 text-center font-medium">
+              {vendors.map((v, vi) => (
+                <th key={v.vendorWorkbookId} colSpan={count} style={{ background: VENDOR_TINTS[vi % VENDOR_TINTS.length] }} className="min-w-48 border border-navy-200 px-2 py-1 text-center font-medium">
                   <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
                     {v.vendorName}
                   </Link>
@@ -321,30 +360,34 @@ function ExcelGrid({ grid, vendors, tab, onTab }: { grid: Comparison['grid']; ve
             </tr>
           </thead>
           <tbody>
-            {sheet.rows.length === 0 && (
+            {rows.length === 0 && (
               <tr>
-                <td colSpan={sheet.frozenHeaders.length + vendors.length * 3} className="px-4 py-4 text-center text-navy-500">
-                  Nothing to show on this worksheet yet.
+                <td colSpan={sheet.frozenHeaders.length + vendors.length * count} className="px-4 py-4 text-center text-navy-500">
+                  Nothing to show on this worksheet.
                 </td>
               </tr>
             )}
-            {sheet.rows.map((r, ri) => (
+            {rows.map((r, ri) => (
               <tr key={ri} data-testid="grid-row">
                 {r.frozen.map((v, i) => (
-                  <td key={i} className={`border border-navy-200 bg-yellow-100 px-2 py-1 align-top ${i === r.frozen.length - 1 ? bold : ''}`}>
+                  <td key={i} style={{ background: FROZEN_BG }} className={`border border-navy-200 px-2 py-1 align-top ${i === r.frozen.length - 1 ? bold : ''}`}>
                     {showCell(v)}
                   </td>
                 ))}
-                {r.vendors.map((cells, vi) =>
-                  [0, 1, 2].map((k) => {
-                    const c = cells[k];
+                {r.vendors.map((all, vi) => {
+                  const cells = all.slice(-count);
+                  return slots.map((k) => {
+                    // cells are right-aligned in the block so the vendor's LAST cell is always the last column of its block
+                    const c = cells[k - (count - cells.length)];
+                    const isLast = !!c && k === count - 1;
+                    const bg = isLast ? (isClosed(c.v) ? GREEN_BG : RED_BG) : undefined;
                     return (
-                      <td key={`${vi}-${k}`} title={c?.header} className="border border-navy-200 px-2 py-1 align-top" data-testid="grid-cell">
+                      <td key={`${vi}-${k}`} title={c?.header} style={bg ? { background: bg } : undefined} className="border border-navy-200 px-2 py-1 align-top" data-testid="grid-cell" data-last={isLast ? (isClosed(c!.v) ? 'closed' : 'open') : undefined}>
                         {c ? <span className="whitespace-pre-wrap break-words">{showCell(c.v)}</span> : null}
                       </td>
                     );
-                  }),
-                )}
+                  });
+                })}
               </tr>
             ))}
           </tbody>
@@ -358,7 +401,7 @@ function ExcelGrid({ grid, vendors, tab, onTab }: { grid: Comparison['grid']; ve
           </button>
         ))}
       </div>
-      {sheet.frozenFallback && <p className="px-3 pb-1 text-[11px] text-navy-500">This worksheet has no frozen columns in the master, so its first column identifies the rows. Showing each vendor's last 3 cells with content.</p>}
+      {sheet.frozenFallback && <p className="px-3 pb-1 text-[11px] text-navy-500">This worksheet has no frozen columns in the master, so its first column identifies the rows.</p>}
     </div>
   );
 }

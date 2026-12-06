@@ -41,6 +41,8 @@ import { getSheetDocument } from './sheet-document.js';
  */
 
 export const MAX_COMPARISON_LINES = 5000;
+/** The grid carries this many filled cells per vendor and row (from the right); the Admin picks how many to show (1-5). */
+export const GRID_MAX_CELLS = 5;
 const isEmpty = (v: CellScalar | undefined) => v === null || v === undefined || v === '';
 
 export async function comparisonOverview(db: Database, filter: { categoryId?: string | undefined; vendorId?: string | undefined }): Promise<ComparisonOverviewRow[]> {
@@ -193,7 +195,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       const perVendor = picked.map((p) => {
         const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
         const found: { v: CompareValue; header: string }[] = [];
-        for (let c = doc.columns.length - 1; c >= frozenCount && found.length < 3; c--) {
+        for (let c = doc.columns.length - 1; c >= frozenCount && found.length < GRID_MAX_CELLS; c--) {
           const col = doc.columns[c]!;
           const m = cellByPos.get(`${r}|${c}`);
           const access = effectiveCellAccess(col, row, m?.p ?? null);

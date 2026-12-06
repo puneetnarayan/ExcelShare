@@ -52,3 +52,9 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 ## Compare vendors: Excel view and matrix toggle (batch 5)
 - Compare now shows an **Excel-style grid**: one tab per worksheet; the master's **frozen columns** (light yellow, bold divider; if a worksheet has none, its first column) identify each row, followed by **each vendor's last 3 cells with content** in that row (hover a cell to see its column name). Rows with nothing in them are hidden. No field column or row number.
 - **Cards / Matrix toggle** switches the vendor summary between cards and a table. The previous per-field list (with differences / pending / lowest-highest colouring) is kept behind "Show detailed field list"; the Excel export is unchanged.
+
+## Compare grid refinements (batch 6)
+- Matrix is the default; every worksheet is a tab (switching shows that sheet's comparison).
+- **Cells per vendor**: 1-5 (default 3), always the vendor's last cells with content, right-aligned so the last cell is the last column of its block.
+- Vendor header cells have a different pastel colour each. A vendor's LAST cell is light green when its text is exactly "Point closed", "Noted" or "Noted for compliance" (case-insensitive), otherwise light red (slightly lighter than before; frozen cells are a lighter yellow too).
+- Checkbox "Show rows that end in green" (default on). Off hides a row only when EVERY vendor that has content in it ends in green; a row where any vendor is not closed stays visible.

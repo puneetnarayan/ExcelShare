@@ -224,6 +224,6 @@ describe('Excel-style comparison grid', () => {
     expect(g.frozenHeaders).toEqual(['Item']);
     expect(g.frozenFallback).toBe(false);
     const row = g.rows.find((r) => r.frozen[0] === 'Cable')!;
-    expect(row.vendors[0]!.map((c) => c.v)).toEqual(['c', 'd', 'e']);
+    expect(row.vendors[0]!.map((c) => c.v)).toEqual(['a', 'c', 'd', 'e']); // up to 5 are sent; the page shows the last N (1-5)
   });
 });

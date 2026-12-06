@@ -80,7 +80,7 @@ export interface ComparisonLine {
 /** One row of the Excel-style comparison: the master's frozen (identifier) cells, then the last 3 filled cells of each vendor. */
 export interface ComparisonGridRow {
   frozen: CompareValue[];
-  /** One list per vendor (same order as `vendors`): up to 3 cells with content, from the right-hand end of the row. */
+  /** One list per vendor (same order as `vendors`): up to 5 cells with content, the last ones of the row, in row order. */
   vendors: { v: CompareValue; header: string }[][];
 }
 export interface ComparisonGridSheet {
