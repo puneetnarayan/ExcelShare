@@ -10,6 +10,7 @@ import type {
 } from '@shared/schemas/admin';
 import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@shared/schemas/master-workbook';
 import type { SaveSheetDocumentInput, SheetDocument } from '@shared/sheet-document';
+import type { SearchResponse } from '@shared/search-query';
 import { api } from '@/lib/api';
 
 export interface ActivityItem {
@@ -45,6 +46,7 @@ export interface WorkbookDetail {
 
 /** Typed client for the Admin-only endpoints. The server enforces every permission. */
 export const adminApi = {
+  search: (q: string) => api.get<SearchResponse>(`/api/admin/search?q=${encodeURIComponent(q)}`),
   activity: (vendorId?: string) => api.get<{ items: ActivityItem[] }>(`/api/admin/activity${vendorId ? `?vendorId=${vendorId}` : ''}`),
   activityHistory: (id: string) => api.get<ActivityHistory>(`/api/admin/vendor-workbooks/${id}/activity`),
   setReminder: (id: string, body: { enabled: boolean; days: number }) => api.put<{ reminder: { enabled: boolean; days: number } }>(`/api/admin/vendor-workbooks/${id}/reminder`, body),

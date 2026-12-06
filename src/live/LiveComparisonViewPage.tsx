@@ -1,4 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GlobalSearch } from './GlobalSearch';
+import { useTabName } from '@/lib/tab-identity';
 import { useSearchParams } from 'react-router-dom';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -28,6 +30,7 @@ export function LiveComparisonViewPage() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const { data, error, loading, reload } = useLoad(() => (workbookId ? adminApi.compare(workbookId, vendorIds) : Promise.resolve(null)), [workbookId, vendorIds.join(',')]);
   const comparison = data?.comparison ?? null;
+  useTabName(comparison?.master.name);
   const build = useMemo(() => (comparison ? buildCompareDocs(comparison, count, showClosed) : { docs: [], targets: new Map<string, ReviewTarget>() }), [comparison, count, showClosed]);
   const docs = build.docs;
   const hasReview = !!comparison?.grid.some((g) => g.review);
@@ -140,6 +143,7 @@ export function LiveComparisonViewPage() {
               toolbarLeading={
                 <div className="flex items-center gap-3 text-xs text-navy-700">
                   <HoverSidebar />
+                  <GlobalSearch compact />
                   <span className="text-sm font-semibold text-navy-900" data-testid="compare-title">
                     Compare · {comparison.master.name}
                   </span>

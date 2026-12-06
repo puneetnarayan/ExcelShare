@@ -111,3 +111,19 @@
   .btn-link:active:not(:disabled) { color: #9a3412; }
   .btn-link:disabled { color: #9aa5b8; cursor: not-allowed; text-decoration: none; }
 }
+
+/* ---------- Search box: the typed words (and their matches in the results) are coloured and blink slowly ---------- */
+@keyframes search-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.search-term { border-radius: 2px; animation: search-blink 2.4s ease-in-out infinite; }
+.search-term-0 { background: #67e8f9; } /* cyan */
+.search-term-1 { background: #f5b8ea; } /* pastel magenta */
+.search-term-2 { background: #fdba74; } /* orange */
+.search-term-3 { background: #86efac; } /* light green */
+.search-field { background: #fff; }
+.search-field:focus-within { background: #fff3b0; } /* pastel yellow while the cursor is in the box */
+@media (prefers-reduced-motion: reduce) {
+  .search-term { animation: none; }
+}

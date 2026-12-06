@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
 import type { AdminUser } from '@shared/schemas/admin';
@@ -24,6 +25,7 @@ export function LiveVendorDetailPage() {
   const { data, error, loading, reload } = useLoad(() => adminApi.getVendor(id), [id]);
   const vendorList = useLoad(() => adminApi.listVendors(), []);
   const connections = useConnections();
+  useTabName(data?.vendor.name);
   const [actionError, setActionError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [showUserForm, setShowUserForm] = useState(false);

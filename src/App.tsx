@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
+import { TabIdentity } from '@/lib/tab-identity';
 import { RequireRole, homePathFor } from '@/auth/RequireRole';
 import { LiveShell } from '@/live/LiveShell';
 import { Spinner } from '@/components/ui/Spinner';
@@ -37,6 +38,8 @@ function HomeRedirect() {
 
 export function App() {
   return (
+    <>
+    <TabIdentity />
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
@@ -90,5 +93,6 @@ export function App() {
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </>
   );
 }

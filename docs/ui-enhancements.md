@@ -92,3 +92,12 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 
 - Every worksheet (master editor, vendor views, Compare) uses Calibri; the default size is 9. A size set in the master's own cell styles is kept (an imported Excel file that sets 11 everywhere therefore stays 11). The app's own screens (menus, buttons) are not changed.
 - Only "Point closed" (any case) is light green (#dcfce7) and centred in every worksheet, also while typing; typing something else removes the green again. "Noted", "Agreed" etc. are not coloured. It overrides the "changed cell" tints.
+
+## Batch 11: search bar and tab identity
+
+- **Search bar on every signed-in screen** (page header; next to the Menu button on workbook pages; in the Compare view toolbar). Results appear as you type (150 ms pause), grouped as Vendors, Packages, Master workbooks, Vendor workbooks and E-mails. Arrow keys move, Enter opens the hit in a new tab, Esc clears. Admin searches on the server (`GET /api/admin/search?q=`, Admin only); a vendor searches their own workbooks in the browser. The demo build has no search (it must not touch the API).
+- **E-mails searched**: vendor contact e-mails, vendor users' log-in e-mails and Cc lists. The Cc lists need migration 0006; until it is applied the search just leaves them out.
+- **`/` jumps to the search bar.** Not while typing in a field, a cell or the formula bar; on a spreadsheet page it works when the grid merely has the focus (the keystroke is not passed to the grid, so it never starts a cell edit).
+- **While the cursor is in the box the field turns pastel yellow.** The first four words are coloured cyan, pastel magenta, orange, light green; they blink slowly (off with "reduce motion") and the same colours mark the matches in the results.
+- **Logic**: a space between words is AND; the word `OR` (capitals) is OR, and AND binds tighter (`abb plc OR siemens` = (abb AND plc) OR siemens). Lower-case "or" is an ordinary word. Matching is case-insensitive "contains".
+- **Tab title and favicon**: every screen sets the tab title from its link name (for example "Vendors · BHQ") and its own emoji favicon (SVG data URI, allowed by the CSP); workbook, vendor and compare pages put the real name in front ("ABB · Vendor · BHQ"). Emoji favicons render in current Chrome and Firefox; I have not verified Safari.

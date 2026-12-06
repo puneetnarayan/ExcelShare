@@ -1,0 +1,111 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { highlightParts, matchesSearch, parseSearch } from '../shared/search-query.js';
+import { faviconHref, identityFor } from '../src/lib/tab-meta.js';
+import type { Database, OpenDatabase } from '../server/db/client.js';
+import * as s from '../server/db/schema/index.js';
+import { resolveRoute } from '../server/routes/index.js';
+import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
+
+const ORIGIN = 'https://bhq.example.test';
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let db: Database;
+let openDb: OpenDatabase;
+let adminCookie: string;
+let abbCookie: string;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function call(path: string, cookie?: string) {
+  const headers = new Headers({ host: 'bhq.example.test', 'x-forwarded-proto': 'https' });
+  if (cookie) headers.set('cookie', cookie);
+  const hit = resolveRoute(new URL(ORIGIN + path).pathname);
+  if (!hit) throw new Error(`no route for ${path}`);
+  const res = await hit.route.handle(new Request(ORIGIN + path, { headers }), openDb, hit.params);
+  return { status: res.status, body: (await res.json().catch(() => null)) as any };
+}
+async function login(email: string, password: string) {
+  const h = resolveRoute('/api/auth/login')!;
+  const res = await h.route.handle(new Request(`${ORIGIN}/api/auth/login`, { method: 'POST', headers: { host: 'bhq.example.test', origin: ORIGIN, 'x-forwarded-proto': 'https', 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) }), openDb, h.params);
+  return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+}
+const search = (q: string, cookie = adminCookie) => call(`/api/admin/search?q=${encodeURIComponent(q)}`, cookie);
+const titles = (r: { body: any }) => (r.body.hits as { kind: string; title: string }[]).map((h) => `${h.kind}:${h.title}`);
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  openDb = t.openDb;
+  const basics = await seedBasics(db);
+  const graph = await seedWorkbookGraph(db, [basics.abb.id, basics.siemens.id]);
+  await db.update(s.vendors).set({ contactEmail: 'sales@abb.example.test' }).where(eq(s.vendors.id, basics.abb.id));
+  void graph;
+  adminCookie = await login('admin@example.test', ADMIN_PASSWORD);
+  abbCookie = await login('user@abb.example.test', VENDOR_PASSWORD);
+});
+afterAll(() => t.close());
+
+
+describe('search query language', () => {
+  it('ANDs words and ORs across the word OR', () => {
+    const p = parseSearch('abb plc OR siemens');
+    expect(p.groups).toEqual([['abb', 'plc'], ['siemens']]);
+    expect(matchesSearch(p, 'ABB PLC Master')).toBe(true);
+    expect(matchesSearch(p, 'Siemens drives')).toBe(true);
+    expect(matchesSearch(p, 'ABB drives')).toBe(false);
+  });
+  it('ignores stray ORs and matches nothing when empty', () => {
+    expect(parseSearch('OR abb OR').groups).toEqual([['abb']]);
+    expect(matchesSearch(parseSearch('   '), 'anything')).toBe(false);
+  });
+  it('lower-case "or" is an ordinary word', () => {
+    expect(parseSearch('abb or siemens').groups).toEqual([['abb', 'or', 'siemens']]);
+  });
+  it('marks each typed word with its position', () => {
+    const parts = highlightParts(parseSearch('abb plc'), 'ABB PLC Master');
+    expect(parts.filter((p) => p.term !== null).map((p) => [p.text, p.term])).toEqual([['ABB', 0], ['PLC', 1]]);
+  });
+});
+
+describe('admin search endpoint', () => {
+  it('finds vendors, workbooks and e-mails as you type', async () => {
+    const r = await search('abb');
+    expect(r.status).toBe(200);
+    const list = titles(r);
+    expect(list).toContain('vendor:ABB');
+    expect(list).toContain('vendor-workbook:BHQ PLC V0');
+    expect(list).toContain('email:sales@abb.example.test');
+    expect(list).toContain('email:user@abb.example.test');
+    expect(list).not.toContain('vendor:Siemens');
+  });
+  it('searches packages and master workbooks', async () => {
+    const list = titles(await search('plc'));
+    expect(list).toContain('package:PLC');
+    expect(list).toContain('workbook:BHQ PLC Master');
+  });
+  it('ANDs words and ORs with OR', async () => {
+    expect(titles(await search('abb siemens'))).toEqual([]);
+    const either = titles(await search('abb OR siemens'));
+    expect(either).toContain('vendor:ABB');
+    expect(either).toContain('vendor:Siemens');
+    expect(titles(await search('plc v1'))).toEqual(['vendor-workbook:BHQ PLC V1']);
+  });
+  it('returns nothing for an empty query and refuses vendors', async () => {
+    expect((await search('')).body.hits).toEqual([]);
+    expect((await search('abb', abbCookie)).status).toBe(403);
+    expect((await search('abb', '')).status).toBe(401);
+  });
+});
+
+describe('tab identity', () => {
+  it('gives each screen its own icon and name', () => {
+    expect(identityFor('/admin/vendors')).toEqual({ title: 'Vendors', icon: '🏢' });
+    expect(identityFor('/admin/vendors/abc').icon).not.toBe(identityFor('/admin/vendors').icon);
+    expect(identityFor('/admin/compare/view').title).toBe('Compare view');
+    expect(identityFor('/vendor').title).toBe('My workbooks');
+    const icons = new Set(['/admin', '/admin/vendors', '/admin/categories', '/admin/workbooks', '/admin/compare', '/admin/compare/view', '/admin/activity', '/admin/idle', '/admin/connections', '/admin/storage', '/vendor'].map((p) => identityFor(p).icon));
+    expect(icons.size).toBe(11);
+  });
+  it('builds a data-URI favicon the CSP allows', () => {
+    expect(faviconHref('🏢')).toMatch(/^data:image\/svg\+xml,/);
+  });
+});

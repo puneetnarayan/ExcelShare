@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AppLink } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
+import { GlobalSearch } from './GlobalSearch';
 import type { UserRole } from '@shared/constants';
 
 export interface NavItem {
@@ -153,7 +154,8 @@ export function AppShell() {
         )}
         <header className="flex h-11 items-center justify-between gap-3 border-b border-navy-100 bg-white px-3 md:px-5">
           <div className="text-sm font-semibold text-navy-900 md:hidden">BHQ Vendor Management</div>
-          <div className="hidden flex-1 text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>
+          <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>
+          <div className="flex min-w-0 flex-1 justify-center"><GlobalSearch /></div>
           <div className="flex items-center gap-2">
             <div className="text-right leading-tight">
               <p className="text-[13px] font-medium text-navy-900">{user.displayName}</p>

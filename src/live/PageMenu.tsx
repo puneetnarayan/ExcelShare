@@ -3,6 +3,7 @@ import { useClickAway } from '@/lib/use-click-away';
 import { Link } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
+import { GlobalSearch } from './GlobalSearch';
 
 /**
  * One button that holds everything that normally sits around the grid on a workbook page: navigation, page details and
@@ -19,6 +20,7 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
     ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Packages'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/idle', 'Time untouched'], ['/admin/connections', 'Package connections'], ['/admin/storage', 'Storage usage (MB)']]
     : [['/vendor', 'My workbooks']];
   return (
+    <div className="flex items-center gap-2">
     <div ref={box} className="relative">
       <Button data-testid="page-menu" size="sm" variant="secondary" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
         <span aria-hidden="true">☰</span> Menu
@@ -49,6 +51,8 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
           </div>
         </div>
       )}
+    </div>
+    <GlobalSearch compact />
     </div>
   );
 }

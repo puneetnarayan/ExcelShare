@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useMemo, useState } from 'react';
+import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
@@ -31,6 +32,7 @@ export function WorkbookEditorPage() {
   const [busy, setBusy] = useState(false);
 
   const workbook = wb.data?.workbook;
+  useTabName(workbook?.name);
   const sheets = wb.data?.sheets ?? [];
   const archivedSheets = sheets.filter((s) => s.archived);
   const archivedWorkbook = workbook?.status === 'ARCHIVED';

@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useMemo, useState } from 'react';
+import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
@@ -28,6 +29,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const vapi = admin ? adminVendorApi : vendorApi;
   const [reloadKey, setReloadKey] = useState(0);
   const wb = useLoad(() => vapi.get(id), [id, reloadKey, vapi]);
+  useTabName(wb.data?.workbook.name);
   // Vendors only: the Admin's view is never tracked.
   useWorkbookActivity(id, !admin);
   const loaded = useLoad<Loaded>(async () => {
