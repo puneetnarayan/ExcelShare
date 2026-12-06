@@ -31,13 +31,13 @@ export function LiveCategoriesPage() {
   return (
     <>
       <PageHeader
-        title="Procurement categories"
-        description="Categories (PLC, CCTV, Transformers, …) that each get their own master workbook."
-        actions={<Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add category'}</Button>}
+        title="Packages"
+        description="Packages (PLC, CCTV, Transformers, …) that each get their own master workbook."
+        actions={<Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add package'}</Button>}
       />
       {showForm && (
         <CategoryForm
-          submitLabel="Create category"
+          submitLabel="Create package"
           initial={{ code: '', name: '', description: '' }}
           codeEditable
           onSubmit={async (v) => {
@@ -52,11 +52,11 @@ export function LiveCategoriesPage() {
         <DataTable
           rows={data?.categories ?? []}
           rowKey={(c) => c.id}
-          empty={loading ? 'Loading…' : 'No categories yet. Use “Add category” to create the first one.'}
+          empty={loading ? 'Loading…' : 'No packages yet. Use “Add package” to create the first one.'}
           columns={[
             { header: 'Code', cell: (c) => <span className="font-mono text-xs">{c.code}</span> },
             {
-              header: 'Category',
+              header: 'Package',
               cell: (c) =>
                 editing === c.id ? (
                   <CategoryForm
@@ -93,7 +93,7 @@ export function LiveCategoriesPage() {
                   >
                     {c.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                   </Button>
-                  {c.status === 'ACTIVE' && <TrashButton label={`Delete category ${c.code}`} onClick={() => setToDelete({ id: c.id, name: c.name })} />}
+                  {c.status === 'ACTIVE' && <TrashButton label={`Delete package ${c.code}`} onClick={() => setToDelete({ id: c.id, name: c.name })} />}
                 </div>
               ),
             },
@@ -102,8 +102,8 @@ export function LiveCategoriesPage() {
       </Card>
       {toDelete && (
         <ConfirmDialog
-          title={`Delete category “${toDelete.name}”?`}
-          confirmLabel="Delete category"
+          title={`Delete package “${toDelete.name}”?`}
+          confirmLabel="Delete package"
           danger
           onCancel={() => setToDelete(null)}
           onConfirm={() => {
@@ -112,7 +112,7 @@ export function LiveCategoriesPage() {
             void run(() => adminApi.updateCategory(t.id, { status: 'ARCHIVED' }));
           }}
         >
-          The category is archived and can no longer receive new workbooks. Its existing workbooks and history are kept for the audit trail, and you can bring it back with Activate.
+          The package is archived and can no longer receive new workbooks. Its existing workbooks and history are kept for the audit trail, and you can bring it back with Activate.
         </ConfirmDialog>
       )}
     </>
@@ -154,7 +154,7 @@ function CategoryForm({
     <form onSubmit={submit} className="space-y-3">
       <ErrorNote message={error} />
       <FormRow>
-        {codeEditable && <Field label="Code" hint={codeEditable && initial.code ? "Changing the code also renames the vendor workbooks of this category" : "e.g. PLC, CCTV, TRANSFORMERS"} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />}
+        {codeEditable && <Field label="Code" hint={codeEditable && initial.code ? "Changing the code also renames the vendor workbooks of this package" : "e.g. PLC, CCTV, TRANSFORMERS"} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />}
         <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
         <Field label="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </FormRow>
@@ -170,5 +170,5 @@ function CategoryForm({
       </div>
     </form>
   );
-  return inline ? body : <Card title="New category" className="mb-3"><div className="p-3">{body}</div></Card>;
+  return inline ? body : <Card title="New package" className="mb-3"><div className="p-3">{body}</div></Card>;
 }

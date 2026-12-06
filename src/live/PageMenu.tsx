@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { useClickAway } from '@/lib/use-click-away';
 import { Link } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
@@ -11,21 +12,11 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
   const { state, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
+  useClickAway(open, (t) => !!box.current?.contains(t), () => setOpen(false));
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const links: [string, string][] = user.role === 'ADMIN'
-    ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Procurement categories'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/connections', 'Package connections'], ['/admin/storage', 'Storage usage (MB)']]
+    ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Packages'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/connections', 'Package connections'], ['/admin/storage', 'Storage usage (MB)']]
     : [['/vendor', 'My workbooks']];
   return (
     <div ref={box} className="relative">

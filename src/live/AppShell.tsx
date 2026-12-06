@@ -15,7 +15,7 @@ interface NavItem {
 const ADMIN_NAV: NavItem[] = [
   { to: '/admin', label: 'Dashboard', end: true, icon: '🏠' },
   { to: '/admin/vendors', label: 'Vendors', icon: '🏢' },
-  { to: '/admin/categories', label: 'Procurement categories', icon: '🗂️' },
+  { to: '/admin/categories', label: 'Packages', icon: '🗂️' },
   { to: '/admin/workbooks', label: 'Master workbooks', icon: '📊' },
   { to: '/admin/compare', label: 'Compare vendors', icon: '⚖️' },
   { to: '/admin/activity', label: 'Vendor activity', icon: '⏱️' },

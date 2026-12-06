@@ -241,7 +241,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Workbook name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
                 <SelectField label="Category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                  <option value="">Select a category…</option>
+                  <option value="">Select a package…</option>
                   {options.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.code})

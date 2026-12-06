@@ -24,7 +24,10 @@ import {
   readSheet,
   rowAt,
   ruleAt,
+  DEFAULT_COLUMN_WIDTH,
+  contentOf,
   type LoadedDocument,
+  type SizeFix,
   type Snapshot,
   type USheet,
 } from './adapter.js';
@@ -115,7 +118,7 @@ interface SheetState {
 }
 
 // Univer command groups the vendor guard must stop. Matched on the command id.
-const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|col-width|row-height|hide|active|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
+const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|hide|active|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
 
 const newId = () => crypto.randomUUID();
 const colLetters = (i: number) => {
@@ -485,7 +488,7 @@ export class SheetController {
         if (this.o.mode === 'admin') {
           this.stampIds(id);
           const snap = this.snapshotApi();
-          const plan = planSave(snap.sheets[id] as USheet, snap.styles, s.baseline, s.revision);
+          const plan = planSave(snap.sheets[id] as USheet, snap.styles, s.baseline, s.revision, this.sizeFix(id));
           this.noteChangedCells(id, this.changedPositions(id, s));
           if (plan.hasChanges) await this.store.put({ key, userId: this.o.userId, mode: 'admin', sheetId: s.dbId, baseRevision: s.revision, savedAt: Date.now(), payload: plan.input });
           else await this.store.delete(key);
@@ -597,6 +600,96 @@ export class SheetController {
     this.o.onNotice(first === 0 ? `Unfrozen all ${noun}s.` : `Unfrozen from ${noun} ${name(first)} onwards; ${first === 1 ? `${noun} ${name(0)} stays` : `${noun}s ${name(0)} to ${name(first - 1)} stay`} frozen.`);
   }
 
+  // ================================================================ view-only sizes (compact view, own resizing)
+  private compactOn = false;
+  private compactApplied = new Map<string, { cols: Map<string, { orig: number; applied: number }>; rows: Map<string, { orig: number | null; applied: number }> }>();
+
+  /**
+   * Maps the sizes on screen back to the stored ones, so display-only resizing never reaches the saved layout.
+   * Vendor mode (a vendor, or the Admin looking at a vendor's workbook): sizes are ALWAYS the loaded ones, so a user's own
+   * resizing is only a view that disappears when the tab is closed or the workbook is submitted (it is reloaded).
+   * Admin mode: only the compact view is display-only; sizes the Admin drags are the master's layout, as before.
+   */
+  private sizeFix(univerId: string): SizeFix | undefined {
+    if (this.o.mode === 'vendor') {
+      const s = this.states.get(univerId);
+      if (!s) return undefined;
+      const cols = new Map(s.baseline.columns.map((c) => [c.id, c.width]));
+      const rows = new Map(s.baseline.rows.map((r) => [r.id, r.height]));
+      return { col: (id, w) => cols.get(id) ?? w, row: (id, h) => (rows.has(id) ? (rows.get(id) ?? null) : h) };
+    }
+    const ap = this.compactApplied.get(univerId);
+    if (!ap) return undefined;
+    return {
+      col: (id, w) => {
+        const a = ap.cols.get(id);
+        return a && a.applied === w ? a.orig : w;
+      },
+      row: (id, h) => {
+        const a = ap.rows.get(id);
+        return a && a.applied === (h ?? 24) ? a.orig : h;
+      },
+    };
+  }
+
+  /** Compact view: smaller column widths and row heights, for seeing more of the sheet. Display only; nothing is saved. */
+  setCompact(on: boolean) {
+    this.compactOn = on;
+    try {
+      for (const id of this.states.keys()) this.applyCompact(id);
+      this.o.onNotice(on ? 'Compact view on. This only changes how the sheet is shown; nothing is saved.' : 'Compact view off: the original sizes are back.');
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('compact failed', err);
+      this.o.onNotice('Could not change the view.');
+    }
+  }
+  isCompact() {
+    return this.compactOn;
+  }
+
+  private applyCompact(univerId: string) {
+    const fSheet = this.fSheet(univerId);
+    if (!fSheet) return;
+    const data = this.sheetData(univerId);
+    let ap = this.compactApplied.get(univerId);
+    if (this.compactOn) {
+      if (!ap) this.compactApplied.set(univerId, (ap = { cols: new Map(), rows: new Map() }));
+      for (const [i, c] of Object.entries(data.columnData ?? {})) {
+        if (!c) continue;
+        const id = c.custom?.id ? String(c.custom.id) : '';
+        if (!id || ap.cols.has(id)) continue;
+        const orig = Math.round(c.w ?? DEFAULT_COLUMN_WIDTH);
+        const applied = Math.max(96, Math.round(orig * 0.72));
+        if (applied >= orig) continue;
+        ap.cols.set(id, { orig, applied });
+        fSheet.setColumnWidth(Number(i), applied);
+      }
+      for (const [i, r] of Object.entries(data.rowData ?? {})) {
+        if (!r) continue;
+        const id = r.custom?.id ? String(r.custom.id) : '';
+        if (!id || ap.rows.has(id)) continue;
+        const h = typeof r.h === 'number' ? Math.round(r.h) : 24;
+        const applied = Math.max(18, Math.round(h * 0.75));
+        if (applied >= h) continue;
+        ap.rows.set(id, { orig: h === 24 ? null : h, applied });
+        fSheet.setRowHeightsForced(Number(i), 1, applied);
+      }
+      return;
+    }
+    if (!ap) return;
+    for (const [i, c] of Object.entries(data.columnData ?? {})) {
+      if (!c) continue;
+      const a = c.custom?.id ? ap.cols.get(String(c.custom.id)) : undefined;
+      if (a && Math.round(c.w ?? DEFAULT_COLUMN_WIDTH) === a.applied) fSheet.setColumnWidth(Number(i), a.orig);
+    }
+    for (const [i, r] of Object.entries(data.rowData ?? {})) {
+      if (!r) continue;
+      const a = r.custom?.id ? ap.rows.get(String(r.custom.id)) : undefined;
+      if (a && Math.round(r.h ?? 24) === a.applied) fSheet.setRowHeight(Number(i), a.orig ?? 24);
+    }
+    this.compactApplied.delete(univerId);
+  }
+
   /**
    * Admin: fills the selected cells / rows / columns with a pastel colour (null = clear the fill).
    * Only grid cells are painted; the column header bar (column names) is never touched.
@@ -649,7 +742,7 @@ export class SheetController {
     for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
     for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
     const snap = this.snapshotApi();
-    const { snapshot } = readSheet(snap.sheets[univerId] as USheet, snap.styles);
+    const { snapshot } = readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
     let sup = this.dismissed.get(univerId);
     if (!sup) this.dismissed.set(univerId, (sup = new Map()));
     let cleared = 0;
@@ -768,12 +861,13 @@ export class SheetController {
 
   private changedPositions(univerId: string, s: SheetState): string[] {
     const snap = this.snapshotApi();
-    const { snapshot, cells } = readSheet(snap.sheets[univerId] as USheet, snap.styles);
+    const { snapshot, cells } = readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
     const out: string[] = [];
     const sup = this.dismissed.get(univerId);
     for (const c of cells) {
-      if (s.baseline.cellKeys.get(c.key) === snapshot.cellKeys.get(c.key)) continue;
-      if (sup?.has(c.key) && sup.get(c.key) === snapshot.cellKeys.get(c.key)) continue;
+      // Only a change of the text itself (added, deleted, edited) tints a cell; font, size, colour etc. do not.
+      if (contentOf(s.baseline.cellKeys.get(c.key)) === contentOf(snapshot.cellKeys.get(c.key))) continue;
+      if (sup?.has(c.key) && contentOf(sup.get(c.key)) === contentOf(snapshot.cellKeys.get(c.key))) continue;
       const rid = snapshot.rows[c.r]?.id;
       const cid = snapshot.columns[c.c]?.id;
       if (rid && cid) out.push(`${rid}|${cid}`);
@@ -904,7 +998,7 @@ export class SheetController {
     this.stampIds(univerId);
     const snap = this.snapshotApi();
     s.dirty = false;
-    const plan = planSave(snap.sheets[univerId] as USheet, snap.styles, s.baseline, s.revision);
+    const plan = planSave(snap.sheets[univerId] as USheet, snap.styles, s.baseline, s.revision, this.sizeFix(univerId));
     if (!plan.hasChanges) return;
     try {
       const res = await this.request(() => this.o.api.saveSheet!(s.dbId, plan.input, opts));
@@ -940,7 +1034,7 @@ export class SheetController {
   private sheetDirtyAfter(univerId: string, saved: Snapshot): boolean {
     try {
       const snap = this.snapshotApi();
-      return planSave(snap.sheets[univerId] as USheet, snap.styles, saved, 0).hasChanges;
+      return planSave(snap.sheets[univerId] as USheet, snap.styles, saved, 0, this.sizeFix(univerId)).hasChanges;
     } catch {
       return true;
     }
@@ -950,7 +1044,7 @@ export class SheetController {
   private collectVendorEdits(univerId: string, s: SheetState) {
     const snap = this.snapshotApi();
     const sheet = snap.sheets[univerId] as USheet;
-    const { snapshot, cells } = readSheet(sheet, snap.styles);
+    const { snapshot, cells } = readSheet(sheet, snap.styles, this.sizeFix(univerId));
     const edits: VendorEdit[] = [];
     const seen = new Set<string>();
     for (const c of cells) {
@@ -1017,7 +1111,7 @@ export class SheetController {
   private collectVendorEditsSnapshot(s: SheetState): Snapshot {
     const univerId = [...this.states].find(([, v]) => v === s)?.[0] ?? s.dbId;
     const snap = this.snapshotApi();
-    return readSheet(snap.sheets[univerId] as USheet, snap.styles).snapshot;
+    return readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId)).snapshot;
   }
 
   /** Admin: creates, renames, archives and reorders worksheets so the database matches the tabs. */
@@ -1398,7 +1492,7 @@ export class SheetController {
   inspect(univerId: string) {
     this.stampIds(univerId);
     const snap = this.snapshotApi();
-    return readSheet(snap.sheets[univerId] as USheet, snap.styles);
+    return readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
   }
 }
 

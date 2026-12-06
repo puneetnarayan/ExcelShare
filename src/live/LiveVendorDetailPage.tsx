@@ -14,6 +14,7 @@ import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
 import { ReviewActions } from './editor/ReviewActions';
+import { AssignmentEmails, useConnections } from './AllottedEmails';
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, formatDate } from './ui';
 
 const ROLE_LABEL = { VENDOR_ADMIN: 'Vendor administrator', VENDOR_MEMBER: 'Vendor member', ADMIN: 'Administrator' } as const;
@@ -22,6 +23,7 @@ export function LiveVendorDetailPage() {
   const { id = '' } = useParams();
   const { data, error, loading, reload } = useLoad(() => adminApi.getVendor(id), [id]);
   const vendorList = useLoad(() => adminApi.listVendors(), []);
+  const connections = useConnections();
   const [actionError, setActionError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [showUserForm, setShowUserForm] = useState(false);
@@ -134,7 +136,7 @@ export function LiveVendorDetailPage() {
                 </Link>
               ),
             },
-            { header: 'Category', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
+            { header: 'Package', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
             {
               header: 'Master workbook',
               cell: (w) => (
@@ -142,6 +144,10 @@ export function LiveVendorDetailPage() {
                   {w.masterName}
                 </Link>
               ),
+            },
+            {
+              header: 'Allotted e-mails',
+              cell: (w) => <AssignmentEmails assignment={connections?.assignments.find((a) => a.vendorId === id && a.packageId === w.masterWorkbookId && a.status === 'ACTIVE')} />,
             },
             { header: 'Status', cell: (w) => <Badge tone={statusTone(w.workbookStatus)}>{w.workbookStatus.replace('_', ' ')}</Badge> },
             { header: 'Submission', cell: (w) => (w.submission ? `Round ${w.submission.round} · ${w.submission.status}` : '—') },
