@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useClickAway } from '@/lib/use-click-away';
 import { formatDateTime } from '@shared/format-datetime';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
@@ -72,6 +73,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
   const host = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const controller = useRef<SheetController | null>(null);
   const [state, setState] = useState<SaveState>({ phase: readOnly ? 'readonly' : 'idle' });
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
@@ -81,6 +83,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [toolsOpen, setToolsOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
   const [colourOpen, setColourOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [panelOpen, setPanelOpen] = useState(readPanelPref);
   const togglePanel = () =>
     setPanelOpen((open) => {
@@ -138,39 +141,20 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
     panelController?.setSelectionReporting(panelOpen);
   }, [panelController, panelOpen]);
 
-  useEffect(() => {
-    if (!toolsOpen) return;
-    const el = host.current;
-    // Clicking the grid closes the dropdown; the ribbon's own pop-ups are outside this element, so they do not.
-    const away = (e: PointerEvent) => !(e.target as HTMLElement).closest("header[data-u-comp='headerbar']") && setToolsOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setToolsOpen(false);
-    el?.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', esc);
-    return () => {
-      el?.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [toolsOpen]);
-
-  useEffect(() => {
-    if (!freezeOpen && !colourOpen) return;
-    const away = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest('[data-testid="freeze-menu"],[data-testid="freeze-toggle"],[data-testid="colour-menu"],[data-testid="colour-toggle"]')) return;
+  // Clicking anywhere else (grid, toolbar, page) closes the dropdowns; the ribbon's own pop-ups are not "elsewhere".
+  useClickAway(
+    toolsOpen,
+    (t) => !!t.closest("header[data-u-comp='headerbar'],[data-testid='tools-toggle']") || !root.current?.contains(t),
+    () => setToolsOpen(false),
+  );
+  useClickAway(
+    freezeOpen || colourOpen,
+    (t) => !!t.closest('[data-testid="freeze-menu"],[data-testid="freeze-toggle"],[data-testid="colour-menu"],[data-testid="colour-toggle"]'),
+    () => {
       setFreezeOpen(false);
       setColourOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setFreezeOpen(false);
-      setColourOpen(false);
-    };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [freezeOpen, colourOpen]);
+    },
+  );
 
   useEffect(() => {
     if (!notice) return;
@@ -179,7 +163,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   }, [notice]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
+    <div ref={root} className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
       <div className="flex flex-wrap items-center gap-2 border-b border-navy-100 bg-white px-2 py-0.5">
         {toolbarLeading}
         <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]} ${['dirty', 'local', 'saving'].includes(state.phase) ? 'heartbeat' : ''}`}>
@@ -270,6 +254,21 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
               )}
             </div>
           )}
+          <Button
+            data-testid="compact-toggle"
+            size="sm"
+            variant={compact ? 'primary' : 'secondary'}
+            aria-pressed={compact}
+            disabled={!ready}
+            onClick={() => {
+              const next = !compact;
+              setCompact(next);
+              controller.current?.setCompact(next);
+            }}
+            title="Compact view: smaller cell widths and heights to see more on the screen (display only; switch off for the original sizes)"
+          >
+            <span aria-hidden="true">↕ </span>Compact
+          </Button>
           <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
             <span aria-hidden="true">🔍 </span>Search
           </Button>

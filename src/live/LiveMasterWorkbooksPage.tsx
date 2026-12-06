@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
+import { PackageEmails, useConnections } from './AllottedEmails';
 import { ToastRegion, useToasts } from './editor/toasts';
 import { ImportDialog } from './editor/ImportDialog';
 import { WorkbookForm } from './editor/WorkbookForm';
@@ -24,6 +25,7 @@ export function LiveMasterWorkbooksPage() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const connections = useConnections();
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [toArchive, setToArchive] = useState<AdminMasterWorkbook | null>(null);
@@ -70,7 +72,7 @@ export function LiveMasterWorkbooksPage() {
       <form onSubmit={search} className="mb-2.5 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" role="search">
         <Field label="Search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Name, code or description" />
         <SelectField label="Category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-          <option value="">All categories</option>
+          <option value="">All packages</option>
           {(categories.data?.categories ?? []).map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -113,7 +115,8 @@ export function LiveMasterWorkbooksPage() {
                 </div>
               ),
             },
-            { header: 'Category', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
+            { header: 'Package', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
+            { header: 'Allotted e-mails', cell: (w) => <PackageEmails report={connections} packageId={w.id} /> },
             { header: 'Sheets', cell: (w) => w.sheetCount },
             { header: 'Version', cell: (w) => (w.currentVersion === 0 ? 'unpublished' : `v${w.currentVersion}`) },
             { header: 'Status', cell: (w) => <Badge tone={statusTone(w.status)}>{w.status}</Badge> },

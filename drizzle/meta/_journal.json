@@ -50,6 +50,13 @@
       "when": 1796569792368,
       "tag": "0006_assignment_cc_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796572038033,
+      "tag": "0007_audit_log_retention",
+      "breakpoints": true
     }
   ]
 }

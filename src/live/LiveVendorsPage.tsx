@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
+import { VendorEmails, useConnections } from './AllottedEmails';
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, TextAreaField } from './ui';
 
 export function LiveVendorsPage() {
@@ -21,6 +22,7 @@ export function LiveVendorsPage() {
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
   const [delError, setDelError] = useState<string | null>(null);
+  const connections = useConnections();
 
   return (
     <>
@@ -74,6 +76,7 @@ export function LiveVendorsPage() {
               ),
             },
             { header: 'Contact', cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
+            { header: 'Allotted e-mails', cell: (v) => <VendorEmails report={connections} vendorId={v.id} contact={v.contactEmail ?? null} /> },
             { header: 'Users', cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
             {
               header: 'Vendor workbooks',

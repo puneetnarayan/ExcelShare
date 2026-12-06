@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { loadAccessibleVendorWorkbook } from '../authz/vendor-access.js';
+import { pruneActivityLogs } from './audit-log.js';
 import type { Database } from '../db/client.js';
 import {
   masterWorkbooks,
@@ -395,7 +396,8 @@ export async function runScheduledJob(db: Database, now: Date = new Date()) {
   const closedVisits = await sweepFinishedVisits(db, now);
   const reminders = await runReminders(db, now);
   const retried = await retryNotifications(db, now);
-  const result = { closedVisits, reminders, retried };
+  const pruned = await pruneActivityLogs(db);
+  const result = { closedVisits, reminders, retried, pruned };
   console.info(`[cron] notifications job ${JSON.stringify(result)}`);
   return result;
 }

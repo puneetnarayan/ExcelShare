@@ -196,7 +196,7 @@ function scalarOf(cell: UCell, column: DocColumn | undefined): CellScalar {
 }
 
 const isBlankStyle = (s: Style | null | undefined) => !s || Object.keys(s).length === 0;
-const canon = (v: unknown): string => JSON.stringify(v, (_k, val) => (isObj(val) && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : 1))) : val));
+export const canon = (v: unknown): string => JSON.stringify(v, (_k, val) => (isObj(val) && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : 1))) : val));
 const stripUndefined = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
 export interface LayoutNeeds {
@@ -248,7 +248,16 @@ export interface Snapshot {
 }
 
 /** Reads the current grid. Requires every row/column in the used extent to carry an id (see layoutNeeds). */
-export function readSheet(sheet: USheet, workbookStyles: Record<string, Style>): { snapshot: Snapshot; cells: (DocCell & { key: string; styleJson: string | null })[]; styleOf: (json: string) => Style } {
+/**
+ * View-only column widths / row heights (a vendor's own resizing, the compact toggle) must never reach the saved
+ * layout: the fix maps what is on screen back to what is stored, by column / row id.
+ */
+export interface SizeFix {
+  col(id: string, width: number): number;
+  row(id: string, height: number | null): number | null;
+}
+
+export function readSheet(sheet: USheet, workbookStyles: Record<string, Style>, fix?: SizeFix): { snapshot: Snapshot; cells: (DocCell & { key: string; styleJson: string | null })[]; styleOf: (json: string) => Style } {
   const need = layoutNeeds(sheet);
   if (need.rowsNeedingId.length || need.colsNeedingId.length) throw new Error('Rows or columns without ids: stamp them first');
   const columns: DocColumn[] = [];
@@ -261,6 +270,7 @@ export function readSheet(sheet: USheet, workbookStyles: Record<string, Style>):
       id: String(m.id),
       width: Math.min(2000, Math.max(24, Math.round(d?.w ?? DEFAULT_COLUMN_WIDTH))),
     });
+    if (fix) columns[c]!.width = fix.col(columns[c]!.id, columns[c]!.width);
   }
   const rows: DocRow[] = [];
   for (let r = 0; r <= need.lastRow; r++) {
@@ -273,6 +283,7 @@ export function readSheet(sheet: USheet, workbookStyles: Record<string, Style>):
       id: String(m.id),
       height: typeof h === 'number' && h >= 10 && h <= 1000 && h !== 24 ? Math.round(h) : null,
     });
+    if (fix) rows[r]!.height = fix.row(rows[r]!.id, rows[r]!.height);
   }
 
   const resolveStyle = (s: UCell['s']): Style | null => {
@@ -335,8 +346,8 @@ export interface SavePlan {
 }
 
 /** Diffs the current grid against the baseline. Only changed cells are posted. */
-export function planSave(sheet: USheet, workbookStyles: Record<string, Style>, baseline: Snapshot, baseRevision: number): SavePlan {
-  const { snapshot, cells } = readSheet(sheet, workbookStyles);
+export function planSave(sheet: USheet, workbookStyles: Record<string, Style>, baseline: Snapshot, baseRevision: number, fix?: SizeFix): SavePlan {
+  const { snapshot, cells } = readSheet(sheet, workbookStyles, fix);
   const styleKeyByJson = new Map<string, string>();
   const styles: Record<string, Style> = {};
   const out: DocCell[] = [];
@@ -520,4 +531,15 @@ export function snapshotsEqual(a: Snapshot, b: Snapshot): boolean {
   if (a.layoutKey !== b.layoutKey || a.cellKeys.size !== b.cellKeys.size) return false;
   for (const [k, v] of a.cellKeys) if (b.cellKeys.get(k) !== v) return false;
   return true;
+}
+
+/** What a cell SAYS (value + formula), ignoring how it looks: only this makes a cell count as "changed" for the tint. */
+export function contentOf(cellKey: string | undefined): string {
+  if (cellKey === undefined) return canon([null, null]);
+  try {
+    const [v, f] = JSON.parse(cellKey) as [unknown, unknown];
+    return canon([v ?? null, f ?? null]);
+  } catch {
+    return cellKey;
+  }
 }

@@ -128,13 +128,27 @@ export interface Notification {
 
 const envPrefix = (env: NodeJS.ProcessEnv) => (env.VERCEL_ENV && env.VERCEL_ENV !== 'production' ? `[${env.VERCEL_ENV}] ` : '');
 
+/** Where the e-mail links point: APP_BASE_URL, else the production domain / this deployment's branch URL (Vercel system variables). */
+export function appBaseUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  const explicit = env.APP_BASE_URL?.trim().replace(/\/+$/, '');
+  if (explicit) return /^https?:\/\//i.test(explicit) ? explicit : `https://${explicit}`;
+  const host = env.VERCEL_ENV === 'production' ? env.VERCEL_PROJECT_PRODUCTION_URL : (env.VERCEL_BRANCH_URL ?? env.VERCEL_URL);
+  return host?.trim() ? `https://${host.trim()}` : null;
+}
+
+/** Plain, quiet layout: white card, grey text, one pastel-orange button with black text (table-based so mail clients render it). */
 function render(n: Notification, env: NodeJS.ProcessEnv) {
   const subject = `${envPrefix(env)}${n.subject}`.slice(0, 200);
+  const base = appBaseUrl(env);
+  const link = n.vendorWorkbookId && n.type !== 'TEST' && base ? `${base}/admin/vendor-workbooks/${n.vendorWorkbookId}` : null;
   const rows = n.facts
-    .map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#555;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:4px 0;font-weight:600">${escapeHtml(v)}</td></tr>`)
+    .map(([k, v]) => `<tr><td style="padding:7px 16px 7px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top;border-bottom:1px solid #f0f0f0">${escapeHtml(k)}</td><td style="padding:7px 0;color:#111827;font-size:14px;font-weight:600;border-bottom:1px solid #f0f0f0">${escapeHtml(v)}</td></tr>`)
     .join('');
-  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111"><h2 style="margin:0 0 12px">${escapeHtml(n.heading)}</h2><table style="border-collapse:collapse">${rows}</table>${n.note ? `<p style="margin-top:16px;color:#444">${escapeHtml(n.note)}</p>` : ''}<p style="margin-top:20px;color:#888;font-size:12px">BHQ Vendor Management - automatic notification</p></div>`;
-  const text = `${n.heading}\n\n${n.facts.map(([k, v]) => `${k}: ${v}`).join('\n')}${n.note ? `\n\n${n.note}` : ''}\n\nBHQ Vendor Management - automatic notification`;
+  const button = link
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 4px"><tr><td bgcolor="#fed7aa" style="background-color:#fed7aa;border:1px solid #fdba74;border-radius:6px"><a href="${escapeHtml(link)}" target="_blank" style="display:inline-block;padding:11px 22px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:600;color:#000000;text-decoration:none">Open vendor&#39;s file</a></td></tr></table>`
+    : '';
+  const html = `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f4f5f7"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px"><tr><td style="padding:26px 28px;font-family:Arial,Helvetica,sans-serif;color:#111827"><p style="margin:0 0 4px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#9ca3af">BHQ Vendor Management</p><h1 style="margin:0 0 16px;font-size:19px;line-height:1.3;color:#111827">${escapeHtml(n.heading)}</h1><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border-top:1px solid #f0f0f0">${rows}</table>${n.note ? `<p style="margin:16px 0 0;font-size:13px;line-height:1.5;color:#4b5563">${escapeHtml(n.note)}</p>` : ''}${button}</td></tr><tr><td style="padding:14px 28px;border-top:1px solid #f0f0f0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9ca3af">Automatic notification from the BHQ vendor portal. Please do not reply.</td></tr></table></td></tr></table></body></html>`;
+  const text = `${n.heading}\n\n${n.facts.map(([k, v]) => `${k}: ${v}`).join('\n')}${n.note ? `\n\n${n.note}` : ''}${link ? `\n\nOpen vendor's file: ${link}` : ''}\n\nBHQ Vendor Management - automatic notification`;
   return { subject, html, text };
 }
 

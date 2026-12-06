@@ -67,6 +67,7 @@ import {
   updateWorkbook,
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
+import { listLogs, pruneActivityLogs } from '../services/audit-log.js';
 import { connectionsReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, setAssignmentCc } from '../services/assignments.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
@@ -86,6 +87,16 @@ const meta = (c: { ipAddress: string | null; userAgent: string | null; requestId
 /** Temporary passwords must never be cached by browsers or intermediaries. */
 const secretResponse = (status: number, body: unknown) => json(status, body, { 'Cache-Control': 'no-store, private' });
 
+const logsRoute = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'dashboard:read' },
+    handler: async ({ db, url }) => {
+      const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'vendor';
+      void pruneActivityLogs(db); // keeps the newest 1000 entries; best effort
+      return { ...(await listLogs(db, scope)) };
+    },
+  }),
+});
 const dashboard = defineRoute({
   GET: endpoint({ policy: { permission: 'dashboard:read' }, handler: async ({ db }) => ({ ...(await getDashboard(db)) }) }),
 });
@@ -448,6 +459,7 @@ const cellItem = defineRoute({
 /** Everything under /api/admin/*, served by the single function api/admin/[...path].ts. */
 export const adminRouter = createRouter([
   { pattern: '/api/admin/dashboard', route: dashboard },
+  { pattern: '/api/admin/logs', route: logsRoute },
   { pattern: '/api/admin/vendors', route: vendorsCollection },
   { pattern: '/api/admin/vendors/:id', route: vendorItem },
   { pattern: '/api/admin/vendors/:id/users', route: vendorUsers },

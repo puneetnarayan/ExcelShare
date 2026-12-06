@@ -1,0 +1,119 @@
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { contentOf } from '../src/live/sheet/adapter.js';
+import type { Database, OpenDatabase } from '../server/db/client.js';
+import * as s from '../server/db/schema/index.js';
+import { resolveRoute } from '../server/routes/index.js';
+import { LOG_RETAIN, LOG_VIEW_LIMIT, listLogs, pruneActivityLogs } from '../server/services/audit-log.js';
+import { appBaseUrl, notifyAdmin, setEmailTransportForTests, type OutgoingEmail } from '../server/services/notifications.js';
+import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
+
+const ORIGIN = 'https://bhq.example.test';
+let t: Awaited<ReturnType<typeof createTestDb>>;
+let db: Database;
+let openDb: OpenDatabase;
+let basics: Awaited<ReturnType<typeof seedBasics>>;
+let graph: Awaited<ReturnType<typeof seedWorkbookGraph>>;
+let adminCookie: string;
+let abbCookie: string;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function call(path: string, cookie?: string) {
+  const headers = new Headers({ host: 'bhq.example.test', 'x-forwarded-proto': 'https' });
+  if (cookie) headers.set('cookie', cookie);
+  const hit = resolveRoute(new URL(ORIGIN + path).pathname);
+  if (!hit) throw new Error(`no route for ${path}`);
+  const res = await hit.route.handle(new Request(ORIGIN + path, { headers }), openDb, hit.params);
+  return { status: res.status, body: (await res.json().catch(() => null)) as any };
+}
+async function login(email: string, password: string) {
+  const h = resolveRoute('/api/auth/login')!;
+  const res = await h.route.handle(new Request(`${ORIGIN}/api/auth/login`, { method: 'POST', headers: { host: 'bhq.example.test', origin: ORIGIN, 'x-forwarded-proto': 'https', 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) }), openDb, h.params);
+  return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+}
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  openDb = t.openDb;
+  basics = await seedBasics(db);
+  graph = await seedWorkbookGraph(db, [basics.abb.id]);
+  adminCookie = await login('admin@example.test', ADMIN_PASSWORD);
+  abbCookie = await login('user@abb.example.test', VENDOR_PASSWORD);
+});
+afterAll(async () => {
+  setEmailTransportForTests(undefined);
+  await t.close();
+});
+
+describe('tint only reacts to content', () => {
+  it('ignores style, notices value and formula changes', () => {
+    const plain = JSON.stringify(['abc', null]);
+    expect(contentOf(plain)).toBe(contentOf(JSON.stringify(['abc', null])));
+    expect(contentOf(plain)).not.toBe(contentOf(JSON.stringify(['abd', null])));
+    expect(contentOf(plain)).not.toBe(contentOf(JSON.stringify(['abc', '=A1'])));
+    expect(contentOf(undefined)).toBe(contentOf(JSON.stringify([null, null])));
+  });
+});
+
+describe('admin e-mail button', () => {
+  it('links to the vendor file with a pastel orange button and black text', async () => {
+    const sent: OutgoingEmail[] = [];
+    setEmailTransportForTests({ async send(m) { sent.push(m); return { id: 'x' }; } });
+    const env = { ...process.env, APP_BASE_URL: 'https://bhq.example.test/', RESEND_API_KEY: 're_test', NOTIFICATION_ADMIN_EMAIL: 'boss@jsw-mail.org' } as NodeJS.ProcessEnv;
+    await notifyAdmin(db, { dedupeKey: 'k1', type: 'WORKBOOK_SUBMITTED', subject: 'Submitted', heading: 'Submitted', facts: [['Vendor', 'ABB']], vendorWorkbookId: graph.workbooks[0]!.id }, env);
+    expect(sent).toHaveLength(1);
+    const m = sent[0]!;
+    expect(m.html).toContain(`href="https://bhq.example.test/admin/vendor-workbooks/${graph.workbooks[0]!.id}"`);
+    expect(m.html).toContain('#fed7aa');
+    expect(m.html).toContain('color:#000000');
+    expect(m.text).toContain(`/admin/vendor-workbooks/${graph.workbooks[0]!.id}`);
+  });
+  it('resolves the base URL from APP_BASE_URL or Vercel variables', () => {
+    expect(appBaseUrl({ APP_BASE_URL: 'https://x.test/' } as NodeJS.ProcessEnv)).toBe('https://x.test');
+    expect(appBaseUrl({ APP_BASE_URL: 'x.test' } as NodeJS.ProcessEnv)).toBe('https://x.test');
+    expect(appBaseUrl({ VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'prod.test', VERCEL_URL: 'pre.test' } as NodeJS.ProcessEnv)).toBe('https://prod.test');
+    expect(appBaseUrl({ VERCEL_ENV: 'preview', VERCEL_BRANCH_URL: 'br.test', VERCEL_URL: 'pre.test' } as NodeJS.ProcessEnv)).toBe('https://br.test');
+    expect(appBaseUrl({} as NodeJS.ProcessEnv)).toBeNull();
+  });
+});
+
+describe('audit log view and retention', () => {
+  it('keeps the newest entries, still refuses other deletes and updates, and filters by scope', async () => {
+    const rows = Array.from({ length: 1130 }, (_, i) => ({
+      action: `test.action.${i}`,
+      entityType: 'test',
+      actorRole: (i % 2 === 0 ? 'VENDOR_MEMBER' : 'ADMIN') as 'VENDOR_MEMBER' | 'ADMIN',
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)),
+    }));
+    for (let i = 0; i < rows.length; i += 200) await db.insert(s.activityLogs).values(rows.slice(i, i + 200));
+
+    await expect(db.execute(sql`delete from activity_logs`)).rejects.toThrow();
+    await expect(db.execute(sql`update activity_logs set action = 'x'`)).rejects.toThrow();
+
+    const removed = await pruneActivityLogs(db);
+    expect(removed).toBeGreaterThanOrEqual(130);
+    const count = (await db.execute(sql`select count(*)::int as n from activity_logs`)) as any;
+    expect(Number((count.rows ?? count)[0].n)).toBe(LOG_RETAIN);
+    const oldest = (await db.execute(sql`select count(*)::int as n from activity_logs where action = 'test.action.0'`)) as any;
+    expect(Number((oldest.rows ?? oldest)[0].n)).toBe(0);
+
+    const vendor = await listLogs(db, 'vendor');
+    expect(vendor.entries).toHaveLength(LOG_VIEW_LIMIT);
+    expect(vendor.entries.every((e) => e.actorRole === 'VENDOR_MEMBER' || e.actorRole === 'VENDOR_ADMIN')).toBe(true);
+    const all = await listLogs(db, 'all');
+    expect(all.entries).toHaveLength(LOG_VIEW_LIMIT);
+    expect(all.entries.some((e) => e.actorRole === 'ADMIN')).toBe(true);
+    const times = all.entries.map((e) => e.createdAt);
+    expect([...times].sort().reverse()).toEqual(times);
+  });
+
+  it('serves /api/admin/logs to the admin only', async () => {
+    const ok = await call('/api/admin/logs?scope=all', adminCookie);
+    expect(ok.status).toBe(200);
+    expect(ok.body.entries.length).toBeLessThanOrEqual(LOG_VIEW_LIMIT);
+    expect((await call('/api/admin/logs', abbCookie)).status).toBeGreaterThanOrEqual(401);
+    expect((await call('/api/admin/logs')).status).toBe(401);
+    expect(basics.abb.id).toBeTruthy();
+  });
+});

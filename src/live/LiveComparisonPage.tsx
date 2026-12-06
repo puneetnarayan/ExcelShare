@@ -68,7 +68,7 @@ export function LiveComparisonPage() {
       <Card className="mb-2.5">
         <div className="flex flex-wrap items-end gap-3 p-4">
           <SelectField label="Category" className="w-52" value={categoryId} onChange={(e) => set({ category: e.target.value, workbook: null, vendors: null, sheet: null })}>
-            <option value="">All categories</option>
+            <option value="">All packages</option>
             {(categories.data?.categories ?? []).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.code})
@@ -154,7 +154,7 @@ export function LiveComparisonPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-navy-50 text-xs uppercase text-navy-600">
                 <tr>
-                  {['Workbook', 'Category', 'Vendors', 'Not started', 'In progress', 'Submitted', 'Approved', 'Changes requested', ''].map((h) => (
+                  {['Workbook', 'Package', 'Vendors', 'Not started', 'In progress', 'Submitted', 'Approved', 'Changes requested', ''].map((h) => (
                     <th key={h} className="px-4 py-2 font-medium">
                       {h}
                     </th>

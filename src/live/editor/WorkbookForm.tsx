@@ -12,7 +12,7 @@ export interface WorkbookFormValues {
   categoryId: string;
 }
 
-/** Name, description and category of a master workbook (used to create and to edit). */
+/** Name, description and package of a master workbook (used to create and to edit). */
 export function WorkbookForm({
   initial,
   categories,
@@ -29,7 +29,7 @@ export function WorkbookForm({
   const [v, setV] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Archived categories cannot receive workbooks, but the current one must stay visible when editing.
+  // Archived packages cannot receive workbooks, but the current one must stay visible when editing.
   const options = categories.filter((c) => c.status === 'ACTIVE' || c.id === initial.categoryId);
 
   async function submit(e: FormEvent) {
@@ -55,14 +55,14 @@ export function WorkbookForm({
         <Field label="Workbook name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={200} autoFocus placeholder="e.g. PLC Master Specification" />
         <TextAreaField label="Description (optional)" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} maxLength={2000} />
         <SelectField label="Category" value={v.categoryId} onChange={(e) => setV({ ...v, categoryId: e.target.value })}>
-          <option value="">Select a category…</option>
+          <option value="">Select a package…</option>
           {options.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name} ({c.code})
             </option>
           ))}
         </SelectField>
-        {options.length === 0 && <p className="text-xs text-amber-800">No active categories yet. Create one under “Categories” first.</p>}
+        {options.length === 0 && <p className="text-xs text-amber-800">No active packages yet. Create one under “Packages” first.</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onCancel}>
             Cancel
