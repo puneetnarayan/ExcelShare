@@ -172,3 +172,38 @@ describe('publishing a new master version tells connected vendors what changed',
     delete process.env.RESEND_API_KEY;
   });
 });
+
+describe('time since last touched and vendor names per status', () => {
+  it('formats idle time', async () => {
+    const { formatIdle } = await import('../shared/idle.js');
+    const now = new Date('2026-12-06T12:00:00Z');
+    expect(formatIdle('2026-12-06T11:59:40Z', now)).toBe('just now');
+    expect(formatIdle('2026-12-06T11:53:00Z', now)).toBe('7 m');
+    expect(formatIdle('2026-12-06T06:48:00Z', now)).toBe('5 h 12 m');
+    expect(formatIdle('2026-12-02T08:00:00Z', now)).toBe('4 d 4 h');
+  });
+
+  it('reports the last vendor and Admin touch per active file, longest untouched first', async () => {
+    const { idleReport } = await import('../server/services/reports.js');
+    const { eq } = await import('drizzle-orm');
+    const old = new Date('2026-01-01T00:00:00Z');
+    await db.update(s.vendorWorkbooks).set({ lastActivityAt: old }).where(eq(s.vendorWorkbooks.id, graph.workbooks[0]!.id));
+    await db.insert(s.activityLogs).values({ action: 'test.admin', entityType: 'vendor_workbook', actorRole: 'ADMIN', vendorWorkbookId: graph.workbooks[0]!.id, vendorId: basics.abb.id, createdAt: new Date('2026-02-01T00:00:00Z') });
+    const rep = await idleReport(db, new Date('2026-12-06T00:00:00Z'));
+    const row = rep.rows.find((r) => r.vendorWorkbookId === graph.workbooks[0]!.id)!;
+    expect(row.lastVendorAt).toBe(old.toISOString());
+    expect(row.lastAdminAt).toBe('2026-02-01T00:00:00.000Z');
+    expect(new Date(row.lastTouchedAt).getTime()).toBeGreaterThanOrEqual(new Date('2026-02-01T00:00:00Z').getTime());
+    expect(rep.rows.map((r) => r.lastTouchedAt)).toEqual([...rep.rows.map((r) => r.lastTouchedAt)].sort());
+    expect((await call('/api/admin/reports/idle', adminCookie)).status).toBe(200);
+    expect((await call('/api/admin/reports/idle', abbCookie)).status).toBeGreaterThanOrEqual(401);
+  });
+
+  it('lists vendor names with their status in the comparison overview', async () => {
+    const { comparisonOverview } = await import('../server/services/comparison.js');
+    const rows = await comparisonOverview(db, {});
+    const r = rows.find((x) => x.masterWorkbookId === graph.master.id)!;
+    expect(r.vendors.map((v) => v.name)).toContain('ABB');
+    expect(r.vendors.find((v) => v.name === 'ABB')!.status).toBe('NOT_STARTED');
+  });
+});

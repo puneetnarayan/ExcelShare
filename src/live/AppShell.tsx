@@ -19,6 +19,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: '/admin/workbooks', label: 'Master workbooks', icon: '📊' },
   { to: '/admin/compare', label: 'Compare vendors', icon: '⚖️' },
   { to: '/admin/activity', label: 'Vendor activity', icon: '⏱️' },
+  { to: '/admin/idle', label: 'Time untouched', icon: '🕒' },
   { to: '/admin/connections', label: 'Package connections', icon: '🔗' },
   { to: '/admin/storage', label: 'Storage usage (MB)', icon: '💾' },
 ];

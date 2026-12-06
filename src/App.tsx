@@ -11,6 +11,7 @@ import { LiveAdminDashboard } from '@/live/LiveAdminDashboard';
 import { LiveComparisonPage } from '@/live/LiveComparisonPage';
 import { LiveConnectionsPage } from '@/live/LiveConnectionsPage';
 import { LiveStoragePage } from '@/live/LiveStoragePage';
+import { LiveIdlePage } from '@/live/LiveIdlePage';
 import { LiveActivityPage } from '@/live/LiveActivityPage';
 import { LiveCategoriesPage } from '@/live/LiveCategoriesPage';
 import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
@@ -59,6 +60,7 @@ export function App() {
           <Route path="/admin/activity" element={<LiveActivityPage />} />
           <Route path="/admin/connections" element={<LiveConnectionsPage />} />
           <Route path="/admin/storage" element={<LiveStoragePage />} />
+          <Route path="/admin/idle" element={<LiveIdlePage />} />
           <Route path="/admin/categories" element={<LiveCategoriesPage />} />
           <Route path="/admin/workbooks" element={<LiveMasterWorkbooksPage />} />
           <Route path="/admin/workbooks/:id" element={<WorkbookEditorPage />} />

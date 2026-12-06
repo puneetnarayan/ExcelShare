@@ -1,4 +1,4 @@
-import type { ConnectionsReport, StorageReport } from '@shared/schemas/reports';
+import type { ConnectionsReport, IdleReport, StorageReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
 import type {
@@ -98,6 +98,7 @@ export const adminApi = {
   },
   getAssignments: (workbookId: string) => api.get<AssignmentOverview>(`/api/admin/master-workbooks/${workbookId}/assignments`),
   setAssignmentCc: (assignmentId: string, ccEmails: string[]) => api.put<{ ccEmails: string[] }>(`/api/admin/assignments/${assignmentId}/cc`, { ccEmails }),
+  idleReport: () => api.get<IdleReport>('/api/admin/reports/idle'),
   connectionsReport: () => api.get<ConnectionsReport>('/api/admin/reports/connections'),
   storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
   assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(changeColour ? { changeColour } : {}) }),

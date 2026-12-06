@@ -44,3 +44,7 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 
 ## Also needs your action (batch 3)
 - **Migration `0008_assignment_change_colour.sql`** (adds `vendor_assignments.change_colour`): apply via the guarded plan → apply workflow. Without it the Assign dialog, assignments list and vendor sheets will error on Preview/Production.
+
+## Time untouched, vendor names per status (batch 4)
+- **Time untouched** (sidebar, `/admin/idle`): per active vendor file, how long since anyone last touched it (`3 d 4 h`), plus when the vendor and the Admin last did (never = no record), longest untouched first; optional "hide submitted and approved". Vendor side = the file's activity stamp, vendor audit entries and vendor cell changes; Admin side = Admin audit entries about the file and Admin cell changes. Audit entries beyond the 1000-entry retention may be gone; the file's own activity stamp is kept.
+- **Compare vendors** overview now lists vendor NAMES (linking to each file) under Vendors, Not started, In progress, Submitted, Approved and Changes requested instead of counts.

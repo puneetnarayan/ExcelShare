@@ -168,12 +168,14 @@ export function LiveComparisonPage() {
                     <td className="px-4 py-2">
                       {w.categoryName} ({w.categoryCode})
                     </td>
-                    <td className="px-4 py-2">{w.vendorCount}</td>
-                    <td className="px-4 py-2">{w.notStarted}</td>
-                    <td className="px-4 py-2">{w.inProgress}</td>
-                    <td className="px-4 py-2">{w.submitted}</td>
-                    <td className="px-4 py-2">{w.accepted}</td>
-                    <td className="px-4 py-2">{w.reopened}</td>
+                    <td className="px-4 py-2" data-testid="vendors-all">
+                      <VendorNames vendors={w.vendors} />
+                    </td>
+                    {(['NOT_STARTED', 'IN_PROGRESS', 'SUBMITTED', 'ACCEPTED', 'REOPENED'] as const).map((st) => (
+                      <td key={st} className="px-4 py-2" data-testid={`vendors-${st.toLowerCase()}`}>
+                        <VendorNames vendors={w.vendors.filter((v) => v.status === st)} />
+                      </td>
+                    ))}
                     <td className="px-4 py-2">
                       <Button size="sm" data-testid="compare-open" onClick={() => set({ workbook: w.masterWorkbookId, vendors: null, sheet: null })}>
                         Compare
@@ -322,5 +324,19 @@ function VendorCard({ v, onChanged }: { v: ComparisonVendor; onChanged: () => vo
         <ReviewActions workbookId={v.vendorWorkbookId} status={v.status} onDone={() => onChanged()} />
       </div>
     </div>
+  );
+}
+
+/** Vendor names (each opens that vendor's file in a new tab), or a dash when there are none. */
+function VendorNames({ vendors }: { vendors: { vendorWorkbookId: string; name: string }[] }) {
+  if (vendors.length === 0) return <span className="text-navy-400">—</span>;
+  return (
+    <ul className="space-y-0.5">
+      {vendors.map((v) => (
+        <li key={v.vendorWorkbookId}>
+          <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`}>{v.name}</Link>
+        </li>
+      ))}
+    </ul>
   );
 }

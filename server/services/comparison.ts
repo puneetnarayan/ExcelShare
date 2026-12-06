@@ -56,8 +56,12 @@ export async function comparisonOverview(db: Database, filter: { categoryId?: st
       categoryName: procurementCategories.name,
       vendorId: vendorAssignments.vendorId,
       wbStatus: vendorWorkbooks.status,
+      wbId: vendorWorkbooks.id,
+      vendorCode: vendors.code,
+      vendorName: vendors.name,
     })
     .from(vendorAssignments)
+    .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
     .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorAssignments.masterWorkbookId))
     .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
     .innerJoin(vendorWorkbooks, eq(vendorWorkbooks.assignmentId, vendorAssignments.id))
@@ -68,13 +72,14 @@ export async function comparisonOverview(db: Database, filter: { categoryId?: st
     let e = byMaster.get(r.id);
     if (!e) {
       e = {
-        row: { masterWorkbookId: r.id, name: r.name, code: r.code, status: r.status, categoryId: r.categoryId, categoryCode: r.categoryCode, categoryName: r.categoryName, vendorCount: 0, notStarted: 0, inProgress: 0, submitted: 0, accepted: 0, reopened: 0 },
+        row: { masterWorkbookId: r.id, name: r.name, code: r.code, status: r.status, categoryId: r.categoryId, categoryCode: r.categoryCode, categoryName: r.categoryName, vendorCount: 0, notStarted: 0, inProgress: 0, submitted: 0, accepted: 0, reopened: 0, vendors: [] },
         vendors: new Set(),
       };
       byMaster.set(r.id, e);
     }
     e.vendors.add(r.vendorId);
     e.row.vendorCount = e.vendors.size;
+    e.row.vendors.push({ vendorId: r.vendorId, vendorWorkbookId: r.wbId, code: r.vendorCode, name: r.vendorName, status: r.wbStatus });
     if (r.wbStatus === 'NOT_STARTED') e.row.notStarted++;
     else if (r.wbStatus === 'IN_PROGRESS') e.row.inProgress++;
     else if (r.wbStatus === 'SUBMITTED') e.row.submitted++;

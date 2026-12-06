@@ -31,6 +31,8 @@ export interface ComparisonOverviewRow {
   submitted: number;
   accepted: number;
   reopened: number;
+  /** Every assigned vendor with the status of its workbook (names for the overview table). */
+  vendors: { vendorId: string; vendorWorkbookId: string; code: string; name: string; status: string }[];
 }
 
 export interface ComparisonVendor {
