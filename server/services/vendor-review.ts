@@ -1,3 +1,4 @@
+import { compareWorkbook } from './comparison.js';
 import { overlayWorkDates } from './work-dates.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { effectiveCellAccess, type CellSettings, type SaveVendorResponsesInput, type VendorSheetDocument, type VendorCell } from '../../shared/sheet-document.js';
@@ -129,6 +130,12 @@ export async function saveAdminVendorResponses(db: Database, admin: SessionUser,
 export async function reviewVendorWorkbook(db: Database, admin: SessionUser, vendorWorkbookId: string, input: ReviewInput, meta: AuditMeta) {
   const pre = await loadWorkbook(db, vendorWorkbookId);
   assertTestCodeForChange(pre.code, 'workbook');
+  if (input.action === 'approve') {
+    // Final approval needs every row to end in "Point closed", written by the Admin.
+    const cmp = await compareWorkbook(db, pre.masterWorkbookId, { vendorIds: [pre.vendorId] });
+    const mine = cmp.vendors.find((v) => v.vendorWorkbookId === vendorWorkbookId);
+    if (mine && mine.rowsClosed < mine.rowsTotal) throw conflict(`Final approval needs every row to end in "Point closed" (${mine.rowsClosed} of ${mine.rowsTotal} rows are closed).`);
+  }
   return db.transaction(async (tx) => {
     const [wb] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, vendorWorkbookId)).for('update').limit(1);
     if (!wb) throw notFound();

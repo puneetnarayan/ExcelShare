@@ -31,3 +31,64 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 ## Also needs your action (this batch)
 - **Migration `0007_audit_log_retention.sql`** (allows pruning of `activity_logs` only through `prune_activity_logs()`): apply through the guarded plan → apply workflow. Until applied, pruning is silently skipped.
 - Optional `APP_BASE_URL` (e.g. your production domain) to control the e-mail link target.
+
+## Master changes, highlights and e-mail to self (batch 3)
+- **Dashboard cards** (Vendors, Users, Packages, Master workbooks, Compare vendors) are links that open the related page in a new tab, with the same pastel / orange hover / darker orange press colours as buttons. *Users* opens Package connections (there is no separate users list).
+- **Publishing a master** (Admin: "Publish changes") now records the new version in `schema_versions` with the net cell changes since the previous version and e-mails every connected vendor (To = contact e-mail, Cc = list) a table of *sheet · row · column: old → new* (max 40 listed) plus an "Open my file" button. Cells in columns/rows/cells hidden from vendors are never listed. Version 1 sends nothing. These mails are never auto-retried.
+- **Bright yellow cells**: content changed in the master after the first publication (Admin view) / after this file was allotted (vendor view). Computed from `cell_change_history` (net change: an edit that was reverted is not shown). Files published before this release have no version-1 record, so they show no yellow until their next publish.
+- **Frozen area**: light-yellow pastel with a bold boundary line (display only, never saved).
+- **Edited-cell tint** colour: vendors' own changes use the colour the Admin picked when the file was first allotted (Assign vendors → "Vendor change colour", default light magenta); everyone else's (Admin) use light red.
+- **Admin toggle "Changes: shown/hidden"** in the sheet toolbar hides/shows all change highlights in the Admin's own view only.
+- **Vendor**: "E-mail me this file" sends the Excel of the saved answers to the signed-in user only.
+- **Import**: no fixed file size limit; a worksheet whose data exceeds ~4.4 MB per request (Vercel Hobby limit ≈ 4.5 MB) is refused up front with a message naming the sheet.
+
+## Also needs your action (batch 3)
+- **Migration `0008_assignment_change_colour.sql`** (adds `vendor_assignments.change_colour`): apply via the guarded plan → apply workflow. Without it the Assign dialog, assignments list and vendor sheets will error on Preview/Production.
+
+## Time untouched, vendor names per status (batch 4)
+- **Time untouched** (sidebar, `/admin/idle`): per active vendor file, how long since anyone last touched it (`3 d 4 h`), plus when the vendor and the Admin last did (never = no record), longest untouched first; optional "hide submitted and approved". Vendor side = the file's activity stamp, vendor audit entries and vendor cell changes; Admin side = Admin audit entries about the file and Admin cell changes. Audit entries beyond the 1000-entry retention may be gone; the file's own activity stamp is kept.
+- **Compare vendors** overview now lists vendor NAMES (linking to each file) under Vendors, Not started, In progress, Submitted, Approved and Changes requested instead of counts.
+
+## Compare vendors: Excel view and matrix toggle (batch 5)
+- Compare now shows an **Excel-style grid**: one tab per worksheet; the master's **frozen columns** (light yellow, bold divider; if a worksheet has none, its first column) identify each row, followed by **each vendor's last 3 cells with content** in that row (hover a cell to see its column name). Rows with nothing in them are hidden. No field column or row number.
+- **Cards / Matrix toggle** switches the vendor summary between cards and a table. The previous per-field list (with differences / pending / lowest-highest colouring) is kept behind "Show detailed field list"; the Excel export is unchanged.
+
+## Compare grid refinements (batch 6)
+- Matrix is the default; every worksheet is a tab (switching shows that sheet's comparison).
+- **Cells per vendor**: 1-5 (default 3), always the vendor's last cells with content, right-aligned so the last cell is the last column of its block.
+- Vendor header cells have a different pastel colour each. A vendor's LAST cell is light green when its text is exactly "Point closed", "Noted" or "Noted for compliance" (case-insensitive), otherwise light red (slightly lighter than before; frozen cells are a lighter yellow too).
+- Checkbox "Show rows that end in green" (default on). Off hides a row only when EVERY vendor that has content in it ends in green; a row where any vendor is not closed stays visible.
+
+## Compare: full-screen view (batch 7)
+
+- The overview "Compare" button opens `/admin/compare/view?workbook=<id>` in a **new tab**; the in-page comparison also has "Open full-screen view ↗".
+- The view is a read-only Univer sheet (same engine as the vendor view): row/column highlight on the selected cell, frozen rows/columns with the bold boundary line, resizing, Compact toggle, search and Tools. Cell editing is blocked.
+- Worksheet tabs at the bottom switch the comparison per worksheet; "+" is blocked as read-only.
+- The sidebar is hidden; a ☰ button at top-left shows it as an overlay while the pointer is over it (not pinned).
+- Controls: "Cells per vendor" (1–5, default 3) and "Show rows that end in green" (default on). Changing either rebuilds the sheet.
+- Known limits: wrapped text in a fixed-height row can be clipped (e.g. "Noted for compliance"); column/row headers keep the vendor-mode locked styling.
+
+## Compare: review rules and professional layout (batch 8)
+
+- **Row complete** = the vendor's last cell says exactly "Point closed" **and** it was written by the Admin (or is master content). "Noted" / "Noted for compliance" stay green but do not complete a row. A vendor typing "Point closed" themselves does not count (decided from `cell_change_history.changed_by_role`).
+- Only rows where the vendor has at least one visible, editable field count (`rowsTotal` / `rowsClosed` per vendor in the comparison).
+- **Final approval** (the old "Approve") is enabled only when the file is Submitted and every row is closed; the server refuses it otherwise (409). **Request changes** (Reopen once approved) is enabled for Submitted/Approved files. Both buttons are always visible in the cards, the matrix (new Review column) and the full-screen view ("Review ▾" panel).
+- Last cell colours: green (closed/noted) → light yellow when it was edited or added since the Admin's last decision on that file (or since allotment if never decided) → light red otherwise. Content the master changed after allotment stays bright yellow; the master's own cell formatting is kept.
+- Full-screen layout: borders on every cell, bold line between vendor blocks, auto-fitted column widths, wrapped text with row heights to match, vendor header shows "rows closed x/y", neutral row/column headers (no lock colours).
+
+### Update (batch 8b)
+- Only "Point closed" is green. "Noted" / "Noted for compliance" typed by the vendor are light red; the Admin then adds "Point closed" in the next cell.
+- The light-yellow "edited/added since the Admin's last decision (or allotment)" last-cell colour is on (replaces the light red); baseline wording is still to be confirmed.
+
+## Compare: Admin review column (batch 9)
+
+- "+ Add Admin column" in the full-screen Compare view adds a column (default "Admin review") to every worksheet of the master, once. It is stored as a normal read-only column (`master_columns.options.adminReview = true`, no migration). The worksheet revision is bumped so an open master editor must reload instead of archiving it; the flag survives master saves from the editor.
+- In Compare each vendor block gets one Admin review cell per row (the only editable cells; everything else stays read-only). Typing a comment or "Point closed" autosaves after ~0.7 s per cell to that vendor's own `vendor_responses` (with `cell_change_history` as ADMIN) through the existing Admin edit endpoint, with optimistic versions. A conflict (409) asks to reload; other errors retry every 5 s and warn before leaving the page.
+- Because the value is in that vendor's responses, it appears in that vendor's file/Excel as a read-only column.
+- With a review column, a row is complete when its review cell says "Point closed" (the vendor's own last cell no longer decides completion); Final approval, the Review panel and "rows closed" use this. The review cell is green for "Point closed", light red otherwise.
+- The in-page cards/matrix grid is still read-only; edit in the full-screen view.
+
+## Worksheet display rules (batch 10)
+
+- Every worksheet (master editor, vendor views, Compare) uses Calibri; the default size is 9. A size set in the master's own cell styles is kept (an imported Excel file that sets 11 everywhere therefore stays 11). The app's own screens (menus, buttons) are not changed.
+- Only "Point closed" (any case) is light green (#dcfce7) and centred in every worksheet, also while typing; typing something else removes the green again. "Noted", "Agreed" etc. are not coloured. It overrides the "changed cell" tints.

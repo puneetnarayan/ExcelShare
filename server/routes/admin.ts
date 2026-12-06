@@ -68,8 +68,9 @@ import {
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs } from '../services/audit-log.js';
-import { connectionsReport, storageReport } from '../services/reports.js';
+import { connectionsReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, setAssignmentCc } from '../services/assignments.js';
+import { addReviewColumn } from '../services/review-columns.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
 
 const idSchema = z.uuid();
@@ -317,11 +318,22 @@ const workbookAssignments = defineRoute({
   }),
 });
 
+const reviewColumnRoute = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: z.object({ header: z.string().trim().max(200).optional() }),
+    handler: async (c) => ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c))) }),
+  }),
+});
+
 const connectionsRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await connectionsReport(db)) }) }),
 });
 const storageRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await storageReport(db)) }) }),
+});
+const idleRoute = defineRoute({
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await idleReport(db)) }) }),
 });
 
 const assignmentCc = defineRoute({
@@ -478,9 +490,11 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/comparison', route: comparisonOverviewRoute },
   { pattern: '/api/admin/comparison/:id', route: comparisonRoute },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
+  { pattern: '/api/admin/master-workbooks/:id/review-column', route: reviewColumnRoute },
   { pattern: '/api/admin/assignments/:id/cc', route: assignmentCc },
   { pattern: '/api/admin/reports/connections', route: connectionsRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },
+  { pattern: '/api/admin/reports/idle', route: idleRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },

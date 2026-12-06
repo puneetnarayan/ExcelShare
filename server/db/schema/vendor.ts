@@ -32,6 +32,8 @@ export const vendorAssignments = pgTable(
     notes: text('notes'),
     /** Cc addresses for e-mails about this vendor's workbook of this package (To = the vendor's contact e-mail). */
     ccEmails: text('cc_emails').array().notNull().default(sql`'{}'::text[]`),
+    /** Colour (hex) of the cells this vendor changes; chosen by the Admin at allotment. NULL = default light magenta. */
+    changeColour: text('change_colour'),
     assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'restrict' }),
     assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
     revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'restrict' }),

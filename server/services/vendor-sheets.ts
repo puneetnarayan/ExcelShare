@@ -26,6 +26,7 @@ import {
   procurementCategories,
   submissions,
   users,
+  vendorAssignments,
   vendorResponses,
   vendorSheets,
   vendorWorkbooks,
@@ -35,6 +36,8 @@ import { recordActivity } from './audit.js';
 import { overlayWorkDates } from './work-dates.js';
 import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
+import { netChangesSince } from './master-changes.js';
+import { DEFAULT_VENDOR_CHANGE_COLOUR } from '../../shared/schemas/assignment.js';
 
 /*
  * Vendor side of the spreadsheet engine.
@@ -235,6 +238,20 @@ export async function getVendorSheetDocument(
   const styleKeys = new Set(cells.map((c) => c.s).filter((s): s is string => !!s));
   const styles = Object.fromEntries(Object.entries(master.styles).filter(([k]) => styleKeys.has(k)));
 
+  // Content the Admin changed in the master after this file was allotted (never reveals hidden cells).
+  const rowIdx = new Map(master.rows.map((r, i) => [r.id, i]));
+  const colIdx = new Map(master.columns.map((c, i) => [c.id, i]));
+  const changed: { r: number; c: number }[] = [];
+  for (const ch of await netChangesSince(db, wb.masterWorkbookId, wb.createdAt, masterSheetId)) {
+    const r = rowIdx.get(ch.rowId);
+    const oldC = colIdx.get(ch.columnId);
+    const newC = oldC === undefined ? undefined : colMap.get(oldC);
+    if (r === undefined || oldC === undefined || newC === undefined) continue;
+    if (!effectiveCellAccess(master.columns[oldC]!, master.rows[r]!, cellByPos.get(`${r}|${oldC}`)?.p ?? null).visible) continue;
+    changed.push({ r, c: newC });
+  }
+  const [assignment] = await db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1);
+
   return {
     vendorWorkbookId: wb.id,
     masterSheetId,
@@ -245,6 +262,8 @@ export async function getVendorSheetDocument(
     cells,
     styles,
     config: { merges, freezeRows: master.config.freezeRows, freezeColumns },
+    changed,
+    changeColour: assignment?.changeColour ?? DEFAULT_VENDOR_CHANGE_COLOUR,
   };
 }
 

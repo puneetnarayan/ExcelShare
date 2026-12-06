@@ -110,6 +110,8 @@ export const docColumnSchema = z.object({
   changedKind: z.enum(['changed', 'submitted']).nullable().optional(),
   /** Admin's view of a vendor workbook only: true when the vendor cannot edit this column (the Admin still can). */
   vendorLocked: z.boolean().optional(),
+  /** Read-only, set by the server: the Admin's review column (per-vendor comments / "Point closed" written from Compare). */
+  adminReview: z.boolean().optional(),
 });
 export type DocColumn = z.infer<typeof docColumnSchema>;
 
@@ -184,6 +186,8 @@ export interface SheetDocument {
   cells: DocCell[];
   styles: Record<string, Record<string, unknown>>;
   config: SheetConfig;
+  /** Cells whose content changed after the first publication (shown bright yellow to the Admin). */
+  changed?: { r: number; c: number }[];
 }
 
 // ---- permissions ----------------------------------------------------------------------------
@@ -254,4 +258,8 @@ export interface VendorSheetDocument {
   cells: VendorCell[];
   styles: Record<string, Record<string, unknown>>;
   config: SheetConfig;
+  /** Cells the Admin changed in the master after this file was allotted (bright yellow). */
+  changed?: { r: number; c: number }[];
+  /** Colour (hex) for the cells this vendor changes. */
+  changeColour?: string;
 }

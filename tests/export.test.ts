@@ -118,8 +118,8 @@ const comparison = (): Comparison => ({
   sheets: [{ id: 's1', name: 'Technical' }],
   assigned: [],
   vendors: [
-    { vendorWorkbookId: 'w1', vendorId: 'v1', vendorCode: 'ABB', vendorName: 'ABB', workbookCode: 'BHQ_PLC_ABB', fileName: 'BHQ_PLC_ABB.xlsx', status: 'SUBMITTED', submission: { round: 1, status: 'SUBMITTED', submittedAt: '2026-12-05T10:00:00Z' }, lastActivityAt: null, inputCells: 4, filledCells: 4, completionPct: 100, requiredCells: 2, requiredFilled: 2, pendingRequired: 0 },
-    { vendorWorkbookId: 'w2', vendorId: 'v2', vendorCode: 'SIE', vendorName: 'Siemens', workbookCode: 'BHQ_PLC_SIE', fileName: 'BHQ_PLC_SIE.xlsx', status: 'IN_PROGRESS', submission: null, lastActivityAt: null, inputCells: 4, filledCells: 2, completionPct: 50, requiredCells: 2, requiredFilled: 1, pendingRequired: 1 },
+    { vendorWorkbookId: 'w1', vendorId: 'v1', vendorCode: 'ABB', vendorName: 'ABB', workbookCode: 'BHQ_PLC_ABB', fileName: 'BHQ_PLC_ABB.xlsx', status: 'SUBMITTED', submission: { round: 1, status: 'SUBMITTED', submittedAt: '2026-12-05T10:00:00Z' }, lastActivityAt: null, inputCells: 4, filledCells: 4, completionPct: 100, requiredCells: 2, requiredFilled: 2, pendingRequired: 0, rowsTotal: 0, rowsClosed: 0 },
+    { vendorWorkbookId: 'w2', vendorId: 'v2', vendorCode: 'SIE', vendorName: 'Siemens', workbookCode: 'BHQ_PLC_SIE', fileName: 'BHQ_PLC_SIE.xlsx', status: 'IN_PROGRESS', submission: null, lastActivityAt: null, inputCells: 4, filledCells: 2, completionPct: 50, requiredCells: 2, requiredFilled: 1, pendingRequired: 1, rowsTotal: 0, rowsClosed: 0 },
   ],
   lines: [
     { sheetId: 's1', sheetName: 'Technical', rowId: 'r1', columnId: 'c1', row: 1, field: 'Price', dataType: 'NUMBER', required: true, context: [{ header: 'Item', value: 'Cable' }], values: [100, 90], diff: 'different', lowest: [1], highest: [0] },
@@ -127,6 +127,7 @@ const comparison = (): Comparison => ({
     { sheetId: 's1', sheetName: 'Technical', rowId: 'r2', columnId: 'c1', row: 2, field: 'Price', dataType: 'NUMBER', required: true, context: [{ header: 'Item', value: 'Lamp ₹' }], values: [50, null], diff: 'partial', lowest: [], highest: [] },
     { sheetId: 's1', sheetName: 'Technical', rowId: 'r2', columnId: 'c2', row: 2, field: 'Make', dataType: 'TEXT', required: false, context: [{ header: 'Item', value: 'Lamp ₹' }], values: ['X', 'X'], diff: 'same', lowest: [], highest: [] },
   ],
+  grid: [],
   totals: { lines: 4, different: 1, partial: 2, same: 1, empty: 0 },
   truncated: false,
 });

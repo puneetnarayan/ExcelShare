@@ -31,6 +31,8 @@ export interface ComparisonOverviewRow {
   submitted: number;
   accepted: number;
   reopened: number;
+  /** Every assigned vendor with the status of its workbook (names for the overview table). */
+  vendors: { vendorId: string; vendorWorkbookId: string; code: string; name: string; status: string }[];
 }
 
 export interface ComparisonVendor {
@@ -51,6 +53,9 @@ export interface ComparisonVendor {
   requiredFilled: number;
   /** Required fields still empty. */
   pendingRequired: number;
+  /** Rows with something for the vendor to fill, and how many of them end in "Point closed" written by the Admin. */
+  rowsTotal: number;
+  rowsClosed: number;
 }
 
 export type LineDiff = 'same' | 'different' | 'partial' | 'empty';
@@ -75,6 +80,47 @@ export interface ComparisonLine {
   highest: number[];
 }
 
+/** One row of the Excel-style comparison: the master's frozen (identifier) cells, then the last 3 filled cells of each vendor. */
+export interface ComparisonGridCell {
+  v: CompareValue;
+  header: string;
+  /** Key into the sheet's `styles` (the master's own formatting of this cell). */
+  s?: string | null;
+  /** Master content changed after this vendor was allotted (bright yellow). */
+  changed?: boolean;
+  /** Content edited or added after the Admin's last decision on this vendor's file (or since allotment). */
+  edited?: boolean;
+  /** The value was written by the Admin (or is master content), not typed by the vendor. */
+  byAdmin?: boolean;
+}
+export interface ComparisonGridRow {
+  /** Master row id (for saving the Admin's review cell). */
+  rowId?: string;
+  /** The Admin review cell of each vendor (same order as `vendors`); `ver` is the response version for autosave. */
+  reviews?: ({ v: CompareValue; ver: number } | null)[];
+  frozen: CompareValue[];
+  /** Master styles / changed flags of the frozen cells (same order as `frozen`). */
+  frozenStyles?: (string | null)[];
+  frozenChanged?: boolean[];
+  /** One list per vendor (same order as `vendors`): up to 5 cells with content, the last ones of the row, in row order. */
+  vendors: ComparisonGridCell[][];
+}
+export interface ComparisonGridSheet {
+  sheetId: string;
+  sheetName: string;
+  frozenHeaders: string[];
+  /** True when the master has no frozen columns, so the first column is used to identify rows. */
+  frozenFallback: boolean;
+  /** The Admin's review column of this worksheet, when one has been added. */
+  review?: { columnId: string; header: string } | null;
+  /** The master's cell styles used by this worksheet, by key. */
+  styles?: Record<string, Record<string, unknown>>;
+  /** Widths (px) of the frozen columns in the master. */
+  frozenWidths?: number[];
+  rows: ComparisonGridRow[];
+  truncated: boolean;
+}
+
 export interface Comparison {
   master: { id: string; name: string; code: string; status: string; categoryCode: string; categoryName: string };
   sheets: { id: string; name: string }[];
@@ -82,6 +128,8 @@ export interface Comparison {
   assigned: { vendorId: string; code: string; name: string }[];
   vendors: ComparisonVendor[];
   lines: ComparisonLine[];
+  /** Excel-style view, one entry per worksheet. */
+  grid: ComparisonGridSheet[];
   totals: { lines: number; different: number; partial: number; same: number; empty: number };
   truncated: boolean;
 }

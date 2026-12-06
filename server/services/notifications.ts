@@ -124,6 +124,9 @@ export interface Notification {
   note?: string;
   vendorWorkbookId?: string | null;
   visitId?: string | null;
+  /** Overrides the default button (link to the vendor's file for the Admin). */
+  href?: string;
+  hrefLabel?: string;
 }
 
 const envPrefix = (env: NodeJS.ProcessEnv) => (env.VERCEL_ENV && env.VERCEL_ENV !== 'production' ? `[${env.VERCEL_ENV}] ` : '');
@@ -140,15 +143,16 @@ export function appBaseUrl(env: NodeJS.ProcessEnv = process.env): string | null 
 function render(n: Notification, env: NodeJS.ProcessEnv) {
   const subject = `${envPrefix(env)}${n.subject}`.slice(0, 200);
   const base = appBaseUrl(env);
-  const link = n.vendorWorkbookId && n.type !== 'TEST' && base ? `${base}/admin/vendor-workbooks/${n.vendorWorkbookId}` : null;
+  const link = n.href ?? (n.vendorWorkbookId && n.type !== 'TEST' && base ? `${base}/admin/vendor-workbooks/${n.vendorWorkbookId}` : null);
+  const label = n.hrefLabel ?? "Open vendor's file";
   const rows = n.facts
     .map(([k, v]) => `<tr><td style="padding:7px 16px 7px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top;border-bottom:1px solid #f0f0f0">${escapeHtml(k)}</td><td style="padding:7px 0;color:#111827;font-size:14px;font-weight:600;border-bottom:1px solid #f0f0f0">${escapeHtml(v)}</td></tr>`)
     .join('');
   const button = link
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 4px"><tr><td bgcolor="#fed7aa" style="background-color:#fed7aa;border:1px solid #fdba74;border-radius:6px"><a href="${escapeHtml(link)}" target="_blank" style="display:inline-block;padding:11px 22px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:600;color:#000000;text-decoration:none">Open vendor&#39;s file</a></td></tr></table>`
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 4px"><tr><td bgcolor="#fed7aa" style="background-color:#fed7aa;border:1px solid #fdba74;border-radius:6px"><a href="${escapeHtml(link)}" target="_blank" style="display:inline-block;padding:11px 22px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:600;color:#000000;text-decoration:none">${escapeHtml(label)}</a></td></tr></table>`
     : '';
   const html = `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f4f5f7"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px"><tr><td style="padding:26px 28px;font-family:Arial,Helvetica,sans-serif;color:#111827"><p style="margin:0 0 4px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#9ca3af">BHQ Vendor Management</p><h1 style="margin:0 0 16px;font-size:19px;line-height:1.3;color:#111827">${escapeHtml(n.heading)}</h1><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border-top:1px solid #f0f0f0">${rows}</table>${n.note ? `<p style="margin:16px 0 0;font-size:13px;line-height:1.5;color:#4b5563">${escapeHtml(n.note)}</p>` : ''}${button}</td></tr><tr><td style="padding:14px 28px;border-top:1px solid #f0f0f0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9ca3af">Automatic notification from the BHQ vendor portal. Please do not reply.</td></tr></table></td></tr></table></body></html>`;
-  const text = `${n.heading}\n\n${n.facts.map(([k, v]) => `${k}: ${v}`).join('\n')}${n.note ? `\n\n${n.note}` : ''}${link ? `\n\nOpen vendor's file: ${link}` : ''}\n\nBHQ Vendor Management - automatic notification`;
+  const text = `${n.heading}\n\n${n.facts.map(([k, v]) => `${k}: ${v}`).join('\n')}${n.note ? `\n\n${n.note}` : ''}${link ? `\n\n${label}: ${link}` : ''}\n\nBHQ Vendor Management - automatic notification`;
   return { subject, html, text };
 }
 
@@ -217,7 +221,7 @@ export async function retryNotifications(db: Database, now: Date = new Date(), e
       and(
         lt(notificationLog.attempts, MAX_ATTEMPTS),
         // Vendor copies carry an attachment that is not stored here and go to vendors, not the Admin: never auto-retried.
-        sql`${notificationLog.type} <> 'SUBMISSION_COPY'`,
+        sql`${notificationLog.type} not in ('SUBMISSION_COPY', 'MASTER_CHANGE')`,
         sql`${notificationLog.createdAt} > ${new Date(now.getTime() - RETRY_WINDOW_MS)}`,
         or(
           eq(notificationLog.status, 'FAILED'),
@@ -248,7 +252,7 @@ export async function recentNotifications(db: Database, vendorWorkbookIds: strin
  */
 export async function sendDirect(
   db: Database,
-  m: { dedupeKey: string; type: string; subject: string; heading: string; facts: [string, string][]; note?: string; to: string[]; cc: string[]; attachments?: { filename: string; content: Buffer }[]; vendorWorkbookId: string },
+  m: { dedupeKey: string; type: string; subject: string; heading: string; facts: [string, string][]; note?: string; to: string[]; cc: string[]; attachments?: { filename: string; content: Buffer }[]; vendorWorkbookId: string; href?: string; hrefLabel?: string },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ result: NotifyResult; to: string[]; cc: string[]; error?: string }> {
   const to = [...new Set(m.to.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e));

@@ -17,7 +17,11 @@ import { DEFAULT_COLUMN_WIDTH, type LoadedDocument } from './adapter.js';
  * word, so a second pass reads the zip's part names (via JSZip) to detect and report them.
  */
 
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/**
+ * No fixed cap on the uploaded file (it is read in the browser). What the server accepts per request is limited by the
+ * hosting plan (about 4.5 MB on Vercel Hobby); each worksheet is checked against this before anything is created.
+ */
+export const MAX_SHEET_REQUEST_BYTES = 4_400_000;
 const MAX_UNCOMPRESSED_BYTES = 150 * 1024 * 1024;
 
 export interface ImportIssue {
@@ -210,10 +214,6 @@ function toRule(dv: any, resolveRange: (ref: string) => string[] | null): { rule
 export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId: () => string = () => crypto.randomUUID()): Promise<ImportResult> {
   themeUsed = false;
   const result: ImportResult = { fileName, sheets: [], errors: [], warnings: [], unsupported: [] };
-  if (buffer.byteLength > MAX_UPLOAD_BYTES) {
-    result.errors.push({ message: `The file is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.` });
-    return result;
-  }
   const head = new Uint8Array(buffer.slice(0, 4));
   if (!(head[0] === 0x50 && head[1] === 0x4b)) {
     result.errors.push({ message: 'This is not an .xlsx workbook (the file is not a valid Office Open XML package). Old .xls files must be re-saved as .xlsx.' });

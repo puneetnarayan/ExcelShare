@@ -5,20 +5,21 @@ import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 import type { UserRole } from '@shared/constants';
 
-interface NavItem {
+export interface NavItem {
   to: string;
   label: string;
   end?: boolean;
   icon: string;
 }
 
-const ADMIN_NAV: NavItem[] = [
+export const ADMIN_NAV: NavItem[] = [
   { to: '/admin', label: 'Dashboard', end: true, icon: '🏠' },
   { to: '/admin/vendors', label: 'Vendors', icon: '🏢' },
   { to: '/admin/categories', label: 'Packages', icon: '🗂️' },
   { to: '/admin/workbooks', label: 'Master workbooks', icon: '📊' },
   { to: '/admin/compare', label: 'Compare vendors', icon: '⚖️' },
   { to: '/admin/activity', label: 'Vendor activity', icon: '⏱️' },
+  { to: '/admin/idle', label: 'Time untouched', icon: '🕒' },
   { to: '/admin/connections', label: 'Package connections', icon: '🔗' },
   { to: '/admin/storage', label: 'Storage usage (MB)', icon: '💾' },
 ];
@@ -51,7 +52,7 @@ export function AppShell() {
   const [prefs, setPrefs] = useState<SidebarPrefs>(loadPrefs);
   const [hover, setHover] = useState(false);
   const { pathname } = useLocation();
-  const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname);
+  const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname) || pathname === '/admin/compare/view';
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const nav = user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV;

@@ -7,12 +7,17 @@ import { ErrorNote } from '../ui';
 type Action = 'approve' | 'reopen';
 
 /** Approve / request changes (SUBMITTED) or reopen (ACCEPTED) for one vendor workbook, with an optional or required comment. */
-export function ReviewActions({ workbookId, status, size = 'sm', onDone }: { workbookId: string; status: string; size?: 'sm' | 'md'; onDone: (message: string) => void }) {
+export function ReviewActions({ workbookId, status, size = 'sm', onDone, rows, alwaysShow }: { workbookId: string; status: string; size?: 'sm' | 'md'; onDone: (message: string) => void; rows?: { closed: number; total: number }; alwaysShow?: boolean }) {
   const [action, setAction] = useState<Action | null>(null);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (status !== 'SUBMITTED' && status !== 'ACCEPTED') return null;
+  const reviewable = status === 'SUBMITTED' || status === 'ACCEPTED';
+  if (!reviewable && !alwaysShow) return null;
+  // Final approval opens only when every row ends in "Point closed" (written by the Admin).
+  const allClosed = !rows || rows.closed >= rows.total;
+  const canApprove = status === 'SUBMITTED' && allClosed;
+  const approveWhy = status !== 'SUBMITTED' ? 'Available once the vendor has submitted.' : !allClosed ? `${rows!.total - rows!.closed} of ${rows!.total} rows are not yet "Point closed".` : 'Approve this file.';
 
   const close = () => {
     setAction(null);
@@ -37,13 +42,13 @@ export function ReviewActions({ workbookId, status, size = 'sm', onDone }: { wor
   return (
     <>
       <span className="inline-flex gap-1">
-        {status === 'SUBMITTED' && (
-          <Button size={size} data-testid="review-approve" onClick={() => setAction('approve')}>
-            Approve
+        {(status === 'SUBMITTED' || alwaysShow) && (
+          <Button size={size} data-testid="review-approve" disabled={!canApprove} title={approveWhy} onClick={() => setAction('approve')}>
+            {rows ? 'Final approval' : 'Approve'}
           </Button>
         )}
-        <Button size={size} variant="secondary" data-testid="review-reopen" onClick={() => setAction('reopen')}>
-          {status === 'SUBMITTED' ? 'Request changes' : 'Reopen'}
+        <Button size={size} variant="secondary" data-testid="review-reopen" disabled={!reviewable} title={reviewable ? undefined : 'Available once the vendor has submitted.'} onClick={() => setAction('reopen')}>
+          {status === 'ACCEPTED' ? 'Reopen' : 'Request changes'}
         </Button>
       </span>
       {action && (

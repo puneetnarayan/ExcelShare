@@ -1,9 +1,7 @@
-import { Link } from '@/components/ui/AppLink';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
-import { StatCard } from '@/components/ui/StatCard';
+import { LinkCard } from './LinkCard';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import { ErrorNote, formatDate } from './ui';
@@ -19,19 +17,16 @@ export function LiveAdminDashboard() {
       {data && (
         <>
           <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard label="Vendors" value={data.vendors.total} hint={`${data.vendors.active} active`} />
-            <StatCard label="Users" value={data.users.total} hint={`${data.users.vendorUsers} vendor users · ${data.users.active} active`} />
-            <StatCard label="Packages" value={data.categories.total} hint={`${data.categories.active} active`} />
-            <StatCard label="Master workbooks" value={data.masterWorkbooks.total} />
+            <LinkCard testId="card-vendors" to="/admin/vendors" label="Vendors" value={data.vendors.total} hint={`${data.vendors.active} active`} />
+            <LinkCard testId="card-users" to="/admin/connections" label="Users" value={data.users.total} hint={`${data.users.vendorUsers} vendor users · ${data.users.active} active`} />
+            <LinkCard testId="card-packages" to="/admin/categories" label="Packages" value={data.categories.total} hint={`${data.categories.active} active`} />
+            <LinkCard testId="card-workbooks" to="/admin/workbooks" label="Master workbooks" value={data.masterWorkbooks.total} />
           </div>
-          <Card title="Compare vendors" className="mb-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm text-navy-700">
-              <p>See every vendor's answers for the same master workbook side by side: status, completion, pending fields and differences.</p>
-              <Link to="/admin/compare" data-plain>
-                <Button data-testid="dashboard-compare">Open comparison</Button>
-              </Link>
-            </div>
-          </Card>
+          <div className="mb-3">
+            <LinkCard testId="dashboard-compare" to="/admin/compare" label="Compare vendors">
+              <p className="mt-1.5 text-sm">See every vendor's answers for the same master workbook side by side: status, completion, pending fields and differences.</p>
+            </LinkCard>
+          </div>
           <LogCard />
         </>
       )}

@@ -14,6 +14,7 @@ import {
   type SheetDocument,
 } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
+import { firstPublishedAt, netChangesSince } from './master-changes.js';
 import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
@@ -45,6 +46,7 @@ interface StoredOptions {
   defaultValue?: CellScalar;
   currency?: string;
   validation?: unknown;
+  adminReview?: boolean;
 }
 const readOptions = (raw: unknown): StoredOptions => (raw && typeof raw === 'object' ? (raw as StoredOptions) : {});
 
@@ -105,6 +107,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       defaultValue: o.defaultValue ?? null,
       currency: typeof o.currency === 'string' ? o.currency : null,
       validation: rule.success ? rule.data : null,
+      ...(o.adminReview === true ? { adminReview: true } : {}),
       changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
       changedKind: 'changed' as const,
     };
@@ -146,6 +149,17 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     docCells.push(out);
   }
 
+  // Content changed after the first publication stays marked (bright yellow) for the Admin.
+  const since = await firstPublishedAt(db, sheet.masterWorkbookId);
+  const changed: { r: number; c: number }[] = [];
+  if (since) {
+    for (const ch of await netChangesSince(db, sheet.masterWorkbookId, since, sheet.id)) {
+      const r = rowIndex.get(ch.rowId);
+      const c = colIndex.get(ch.columnId);
+      if (r !== undefined && c !== undefined) changed.push({ r, c });
+    }
+  }
+
   return {
     sheetId: sheet.id,
     workbookId: sheet.masterWorkbookId,
@@ -156,6 +170,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     cells: docCells,
     styles,
     config: parseSheetConfig(sheet.config),
+    changed,
   };
 }
 
@@ -282,6 +297,8 @@ export async function saveSheetDocument(
       const old = colById.get(c.id);
       if (!old) continue;
       const next = colValues(c, i);
+      // The Admin-review flag is server-owned: the editor never sends it, so keep what is stored.
+      if ((old.options as { adminReview?: boolean } | null)?.adminReview === true) (next.options as Record<string, unknown>).adminReview = true;
       const changed =
         old.header !== next.header ||
         old.dataType !== next.dataType ||

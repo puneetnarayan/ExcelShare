@@ -32,6 +32,7 @@ import {
 } from '../db/schema/index.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import { recordActivity } from './audit.js';
+import { announceVersion, recordVersion, type DescribedChange } from './master-publish.js';
 import type { AuditMeta } from './admin.js';
 import { isUniqueViolation } from './vendors.js';
 
@@ -372,6 +373,7 @@ export async function createWorkbook(db: Database, input: CreateWorkbookInput, a
 }
 
 export async function updateWorkbook(db: Database, id: string, input: UpdateWorkbookInput, actor: SessionUser, meta: AuditMeta) {
+  let published: { version: number; changes: DescribedChange[] } | null = null;
   await db.transaction(async (tx) => {
     const wb = await lockWorkbook(asDb(tx), id, {
       allowArchived: input.archived === false,
@@ -409,6 +411,7 @@ export async function updateWorkbook(db: Database, id: string, input: UpdateWork
       patch.currentVersion = workingVersion(wb);
       action = 'master_workbook.published';
       changed.push(`version ${patch.currentVersion}`);
+      published = { version: patch.currentVersion, changes: await recordVersion(asDb(tx), id, patch.currentVersion, actor.id) };
     } else if (input.archived === true && wb.status !== 'ARCHIVED') {
       patch.status = 'ARCHIVED';
       patch.archivedAt = new Date();
@@ -432,6 +435,8 @@ export async function updateWorkbook(db: Database, id: string, input: UpdateWork
       metadata: { fields: changed },
     });
   });
+  const pub = published as { version: number; changes: DescribedChange[] } | null;
+  if (pub) await announceVersion(db, id, pub.version, pub.changes);
   return getWorkbook(db, id);
 }
 

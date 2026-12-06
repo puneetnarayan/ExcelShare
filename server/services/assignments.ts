@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { buildVendorWorkbookCode } from '../../shared/naming.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
-import type { AssignableVendor, AssignmentOverview, AssignmentRow, AssignVendorsInput, AssignVendorsResult, VendorWorkbookRow } from '../../shared/schemas/assignment.js';
+import { DEFAULT_VENDOR_CHANGE_COLOUR, type AssignableVendor, type AssignmentOverview, type AssignmentRow, type AssignVendorsInput, type AssignVendorsResult, type VendorWorkbookRow } from '../../shared/schemas/assignment.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
 import {
@@ -60,6 +60,7 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
       vendorStatus: vendors.status,
       vendorContactEmail: vendors.contactEmail,
       ccEmails: vendorAssignments.ccEmails,
+      changeColour: vendorAssignments.changeColour,
       vendorWorkbookId: vendorWorkbooks.id,
       workbookCode: vendorWorkbooks.code,
       workbookStatus: vendorWorkbooks.status,
@@ -95,6 +96,7 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
     vendorStatus: r.vendorStatus,
     vendorContactEmail: r.vendorContactEmail,
     ccEmails: r.ccEmails,
+    changeColour: r.changeColour ?? DEFAULT_VENDOR_CHANGE_COLOUR,
     assignmentStatus: r.assignmentStatus,
     assignedAt: r.assignedAt.toISOString(),
     vendorWorkbookId: r.vendorWorkbookId,
@@ -160,7 +162,7 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
           .where(and(eq(vendorAssignments.masterWorkbookId, masterId), eq(vendorAssignments.vendorId, vendor.id)))
           .limit(1);
         if (!assignment) {
-          [assignment] = await tx.insert(vendorAssignments).values({ masterWorkbookId: masterId, vendorId: vendor.id, assignedBy: actor.id }).returning();
+          [assignment] = await tx.insert(vendorAssignments).values({ masterWorkbookId: masterId, vendorId: vendor.id, assignedBy: actor.id, ...(input.changeColour ? { changeColour: input.changeColour.toLowerCase() } : {}) }).returning();
           outcome = 'created';
         } else if (assignment.status === 'REVOKED') {
           [assignment] = await tx

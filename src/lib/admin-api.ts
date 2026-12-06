@@ -1,4 +1,4 @@
-import type { ConnectionsReport, StorageReport } from '@shared/schemas/reports';
+import type { ConnectionsReport, IdleReport, StorageReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
 import type {
@@ -90,6 +90,7 @@ export const adminApi = {
     if (vendorId) q.set('vendorId', vendorId);
     return api.get<{ workbooks: ComparisonOverviewRow[] }>(`/api/admin/comparison${q.size ? `?${q}` : ''}`);
   },
+  addReviewColumn: (masterId: string, header?: string) => api.post<{ added: number }>(`/api/admin/master-workbooks/${masterId}/review-column`, header ? { header } : {}),
   compare: (masterId: string, vendorIds?: string[], sheetId?: string) => {
     const q = new URLSearchParams();
     if (vendorIds?.length) q.set('vendorIds', vendorIds.join(','));
@@ -98,9 +99,10 @@ export const adminApi = {
   },
   getAssignments: (workbookId: string) => api.get<AssignmentOverview>(`/api/admin/master-workbooks/${workbookId}/assignments`),
   setAssignmentCc: (assignmentId: string, ccEmails: string[]) => api.put<{ ccEmails: string[] }>(`/api/admin/assignments/${assignmentId}/cc`, { ccEmails }),
+  idleReport: () => api.get<IdleReport>('/api/admin/reports/idle'),
   connectionsReport: () => api.get<ConnectionsReport>('/api/admin/reports/connections'),
   storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
-  assignVendors: (workbookId: string, vendorIds: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds }),
+  assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(changeColour ? { changeColour } : {}) }),
   createSheet: (workbookId: string, name: string) => api.post<WorkbookDetail & { sheetId: string }>(`/api/admin/master-workbooks/${workbookId}/sheets`, { name }),
   updateSheet: (sheetId: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/sheets/${sheetId}`, body),
   reorderSheets: (workbookId: string, ids: string[]) => api.post<WorkbookDetail>(`/api/admin/master-workbooks/${workbookId}/sheets/reorder`, { ids }),

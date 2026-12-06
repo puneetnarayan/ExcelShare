@@ -88,6 +88,12 @@ const emailCopy = defineRoute({
     handler: async (c) => ({ ...(await emailSubmissionCopy(c.db, c.auth.user, param(c.params, 'id'))) }),
   }),
 });
+const emailMe = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorWorkbooks:submit' },
+    handler: async (c) => ({ ...(await emailSubmissionCopy(c.db, c.auth.user, param(c.params, 'id'), process.env, new Date(), { self: true })) }),
+  }),
+});
 const activityStart = defineRoute({
   POST: endpoint({
     policy: { permission: 'vendorActivity:track' },
@@ -117,6 +123,7 @@ export const vendorSheetsRouter = createRouter([
   { pattern: '/api/vendor/workbooks/:id/missing-required', route: validate },
   { pattern: '/api/vendor/workbooks/:id/submit', route: submit },
   { pattern: '/api/vendor/workbooks/:id/email-copy', route: emailCopy },
+  { pattern: '/api/vendor/workbooks/:id/email-me', route: emailMe },
   { pattern: '/api/vendor/workbooks/:id/activity/start', route: activityStart },
   { pattern: '/api/vendor/workbooks/:id/activity/heartbeat', route: activityHeartbeat },
   { pattern: '/api/vendor/workbooks/:id/activity/end', route: activityEnd },

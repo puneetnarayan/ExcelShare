@@ -5,8 +5,23 @@ import { MAX_CC_EMAILS } from '../emails.js';
 /** Max vendors per request keeps one assignment inside a single short transaction. */
 export const MAX_VENDORS_PER_ASSIGNMENT = 50;
 
+/** Default colours: cells a vendor changes after allotment, and cells changed by anyone else (e.g. the Admin). */
+export const DEFAULT_VENDOR_CHANGE_COLOUR = '#f5c2ee';
+export const OTHER_CHANGE_COLOUR = '#fecaca';
+/** Pastel choices offered to the Admin when a file is first allotted. */
+export const CHANGE_COLOUR_CHOICES = [
+  { name: 'Light magenta (default)', hex: DEFAULT_VENDOR_CHANGE_COLOUR },
+  { name: 'Light blue', hex: '#bfdbfe' },
+  { name: 'Light green', hex: '#bbf7d0' },
+  { name: 'Light purple', hex: '#ddd6fe' },
+  { name: 'Light orange', hex: '#fed7aa' },
+  { name: 'Light teal', hex: '#99f6e4' },
+] as const;
+
 export const assignVendorsSchema = z.object({
   vendorIds: z.array(z.uuid()).min(1, 'Select at least one vendor').max(MAX_VENDORS_PER_ASSIGNMENT),
+  /** Colour for the cells the vendor changes later. Used only when the file is first allotted. */
+  changeColour: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #f5c2ee').optional(),
 });
 export type AssignVendorsInput = z.infer<typeof assignVendorsSchema>;
 
@@ -30,6 +45,8 @@ export interface AssignmentRow {
   vendorContactEmail: string | null;
   /** Cc addresses (comma-separated in the UI). */
   ccEmails: string[];
+  /** Colour (hex) of the cells this vendor changes. */
+  changeColour: string;
   assignmentStatus: string;
   assignedAt: string;
   vendorWorkbookId: string;

@@ -90,10 +90,11 @@ async function setup() {
   const cPrice = col({ header: 'Price', owner: 'VENDOR', dataType: 'NUMBER', isRequired: true });
   const cMake = col({ header: 'Make', owner: 'VENDOR', dataType: 'SELECT', choices: ['ABB', 'Siemens'] });
   const cSecret = col({ header: 'Margin', owner: 'MASTER', visibleToVendors: false });
+  const cNote = col({ header: 'Closure', owner: 'VENDOR' });
   const rOpen = row();
   const doc = {
     baseRevision: 0,
-    columns: [cItem, cPrice, cMake, cSecret],
+    columns: [cItem, cPrice, cMake, cSecret, cNote],
     rows: [rOpen],
     cells: [
       { r: 0, c: 0, v: 'Cable' },
@@ -106,10 +107,12 @@ async function setup() {
   const masterId = b.workbook.id as string;
   const r = await ok(admin(`/api/admin/master-workbooks/${masterId}/assignments`, 'POST', { vendorIds: [abbId, siemensId] }));
   const wbOf = (code: string) => (r.assignments as any[]).find((a) => a.vendorCode === code).vendorWorkbookId as string;
-  return { masterId, sheetId, cItem, cPrice, cMake, cSecret, rOpen, abbWb: wbOf('ABB'), sieWb: wbOf('SIEMENS') };
+  return { masterId, sheetId, cItem, cPrice, cMake, cSecret, cNote, rOpen, abbWb: wbOf('ABB'), sieWb: wbOf('SIEMENS') };
 }
 const vput = (cookie: string, wb: string, sheet: string, edits: unknown[]) => as(cookie, `/api/vendor/workbooks/${wb}/sheets/${sheet}/responses`, 'PUT', { edits });
 const aput = (wb: string, sheet: string, edits: unknown[]) => as(adminCookie, `/api/admin/vendor-workbooks/${wb}/sheets/${sheet}/responses`, 'PUT', { edits });
+/** Final approval needs the row to end in "Point closed", written by the Admin. */
+const closeRow = (f: { abbWb: string; sheetId: string; rOpen: { id: string }; cNote: { id: string } }) => aput(f.abbWb, f.sheetId, [{ rowId: f.rOpen.id, columnId: f.cNote.id, value: 'Point closed', expectedVersion: 0 }]);
 const masterCellRows = async () => JSON.stringify((await db.select().from(s.masterCells)).map((c) => [c.id, c.value, c.version]));
 const logActions = async () => (await db.select().from(s.activityLogs)).map((l) => l.action);
 
@@ -148,6 +151,11 @@ describe('Phase 6: vendor editing, submission and review', () => {
     await vput(vendorCookie, f.abbWb, f.sheetId, [{ rowId: f.rOpen.id, columnId: f.cPrice.id, value: 10, expectedVersion: 0 }]);
     await as(vendorCookie, `/api/vendor/workbooks/${f.abbWb}/submit`, 'POST');
     expect((await as(siemensCookie, `/api/admin/vendor-workbooks/${f.abbWb}/review`, 'POST', { action: 'approve' })).status).toBe(403);
+    // not every row is closed yet: final approval is refused
+    const early = await as(adminCookie, `/api/admin/vendor-workbooks/${f.abbWb}/review`, 'POST', { action: 'approve' });
+    expect(early.status).toBe(409);
+    expect(early.body.error.message).toMatch(/Point closed/);
+    expect((await closeRow(f)).status).toBe(200);
     const r = await as(adminCookie, `/api/admin/vendor-workbooks/${f.abbWb}/review`, 'POST', { action: 'approve', comment: 'Looks good' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.status).toBe('ACCEPTED');
@@ -184,6 +192,7 @@ describe('Phase 6: vendor editing, submission and review', () => {
     // the other vendor was never affected
     expect((await as(siemensCookie, `/api/vendor/workbooks/${f.sieWb}`)).body.workbook.status).toBe('NOT_STARTED');
     // an approved workbook can also be reopened
+    await closeRow(f);
     await ok(Promise.resolve(as(adminCookie, `/api/admin/vendor-workbooks/${f.abbWb}/review`, 'POST', { action: 'approve' })));
     expect((await as(adminCookie, `/api/admin/vendor-workbooks/${f.abbWb}/review`, 'POST', { action: 'reopen', comment: 'One more fix' })).status).toBe(200);
   });
@@ -191,7 +200,7 @@ describe('Phase 6: vendor editing, submission and review', () => {
   it('lets the Admin open any vendor workbook with every column visible and every cell editable', async () => {
     const f = await setup();
     const d = (await as(adminCookie, `/api/admin/vendor-workbooks/${f.abbWb}/sheets/${f.sheetId}/document`)).body.document;
-    expect(d.columns.map((c: any) => c.header)).toEqual(['Item', 'Price', 'Make', 'Margin']); // the hidden column too
+    expect(d.columns.map((c: any) => c.header)).toEqual(['Item', 'Price', 'Make', 'Margin', 'Closure']); // the hidden column too
     expect(d.canEdit).toBe(true);
     expect(d.columns.every((c: any) => c.owner === 'VENDOR' && c.visibleToVendors)).toBe(true);
     expect((await as(vendorCookie, '/api/admin/vendor-workbooks/' + f.abbWb)).status).toBe(403);

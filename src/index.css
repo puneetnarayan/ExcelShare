@@ -91,6 +91,10 @@
     transition: background-color 0.12s, border-color 0.12s, color 0.12s;
     color: var(--color-navy-900);
   }
+  /* Clickable cards behave like buttons: pastel at rest, orange on hover, darker orange while pressed. */
+  .card-link { background: #f1ebfb; border-color: #e0d4f5; color: var(--color-navy-900); text-decoration: none; transition: background-color 0.12s, border-color 0.12s, color 0.12s; cursor: pointer; }
+  .card-link:hover { background: #fdba74; border-color: #fb923c; color: #431407; }
+  .card-link:active { background: #f97316; border-color: #ea580c; color: #fff; }
   .btn-primary { background: #d6e4ff; border-color: #b9cffb; }
   .btn-secondary { background: #e3f4ea; border-color: #c4e6d1; }
   .btn-ghost { background: #f1ebfb; border-color: #e0d4f5; }

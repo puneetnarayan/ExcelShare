@@ -62,3 +62,25 @@ export interface StorageReport {
   attributedBytes: number;
   neon: NeonCapacity;
 }
+
+/** One vendor file and when anybody last touched it. */
+export interface IdleRow {
+  vendorWorkbookId: string;
+  workbookCode: string;
+  status: string;
+  vendorId: string;
+  vendorName: string;
+  packageCode: string;
+  packageName: string;
+  /** ISO time of the last vendor-side activity (null = never). */
+  lastVendorAt: string | null;
+  /** ISO time of the last Admin action on this file (null = never). */
+  lastAdminAt: string | null;
+  /** The later of the two, or the allotment time when nobody has touched the file. */
+  lastTouchedAt: string;
+  assignedAt: string;
+}
+export interface IdleReport {
+  now: string;
+  rows: IdleRow[];
+}

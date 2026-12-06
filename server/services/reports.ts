@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
-import type { ConnectionsReport, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
+import type { ConnectionsReport, IdleReport, IdleRow, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
 import type { Database } from '../db/client.js';
 import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendorMembers, vendorWorkbooks, vendors } from '../db/schema/index.js';
 
@@ -162,4 +162,42 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
     // The message never contains the key (it is only ever sent in a header).
     return { ...base, configured: true, error: err instanceof Error ? err.message.slice(0, 200) : 'Neon API request failed' };
   }
+}
+
+/* -------------------------------------------------------------------- idle */
+
+/**
+ * How long each active vendor file has been untouched. Vendor side = the file's own activity stamp, vendor-role audit
+ * entries and vendor cell changes; Admin side = Admin audit entries about the file and Admin cell changes. Audit entries
+ * older than the retention window may have been pruned; the file's own activity stamp is kept.
+ */
+export async function idleReport(db: Database, now: Date = new Date()): Promise<IdleReport> {
+  const res = (await db.execute(sql`
+    select vw.id as id, vw.code as code, vw.status as status, vw.created_at as assigned_at,
+           v.id as vendor_id, v.name as vendor_name, mw.code as package_code, mw.name as package_name,
+           greatest(
+             vw.last_activity_at,
+             (select max(a.created_at) from activity_logs a where a.vendor_workbook_id = vw.id and a.actor_role in ('VENDOR_ADMIN', 'VENDOR_MEMBER')),
+             (select max(h.created_at) from cell_change_history h where h.vendor_workbook_id = vw.id and h.changed_by_role in ('VENDOR_ADMIN', 'VENDOR_MEMBER'))
+           ) as last_vendor,
+           greatest(
+             (select max(a.created_at) from activity_logs a where a.vendor_workbook_id = vw.id and a.actor_role = 'ADMIN'),
+             (select max(h.created_at) from cell_change_history h where h.vendor_workbook_id = vw.id and h.changed_by_role = 'ADMIN')
+           ) as last_admin
+      from vendor_workbooks vw
+      join vendor_assignments va on va.id = vw.assignment_id and va.status = 'ACTIVE'
+      join vendors v on v.id = vw.vendor_id
+      join master_workbooks mw on mw.id = vw.master_workbook_id
+     where mw.status <> 'ARCHIVED'
+  `)) as unknown as { rows?: Record<string, unknown>[] } & Record<string, unknown>[];
+  const iso = (x: unknown): string | null => (x ? new Date(x as string | Date).toISOString() : null);
+  const rows: IdleRow[] = ((res.rows ?? res) as Record<string, unknown>[]).map((r) => {
+    const lastVendorAt = iso(r.last_vendor);
+    const lastAdminAt = iso(r.last_admin);
+    const assignedAt = iso(r.assigned_at)!;
+    const last = [lastVendorAt, lastAdminAt, assignedAt].filter((x): x is string => !!x).sort().at(-1)!;
+    return { vendorWorkbookId: String(r.id), workbookCode: String(r.code), status: String(r.status), vendorId: String(r.vendor_id), vendorName: String(r.vendor_name), packageCode: String(r.package_code), packageName: String(r.package_name), lastVendorAt, lastAdminAt, lastTouchedAt: last, assignedAt };
+  });
+  rows.sort((a, b) => a.lastTouchedAt.localeCompare(b.lastTouchedAt)); // longest untouched first
+  return { now: now.toISOString(), rows };
 }

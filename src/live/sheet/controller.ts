@@ -1,4 +1,6 @@
+import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
 import { formatHeaderDate } from '../../../shared/header-date.js';
+import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import { checkCellValue } from '../../../shared/cell-values.js';
 import {
@@ -14,6 +16,7 @@ import {
   applyAdminDraft,
   applyVendorDraft,
   baselineFromDocument,
+  normaliseDocument,
   snapshotsEqual,
   type VendorDraftEdit,
   columnAt,
@@ -94,6 +97,16 @@ export interface ControllerOptions {
   sync?: { localMs?: number; idleMs?: number; maxMs?: number };
   /** Called once after opening if unsynced local changes from an older version of a sheet were found and NOT applied. */
   onStale?(count: number): void;
+  /** Show the worksheet tabs even in vendor (read-only) mode, e.g. in the comparison view. */
+  sheetBar?: boolean;
+  /**
+   * Comparison view only: individual cells stay editable in an otherwise read-only workbook (the Admin's review column).
+   * `onCommit` receives each typed value; saving is the caller's job.
+   */
+  reviewCells?: {
+    isEditable(sheetId: string, r: number, c: number): boolean;
+    onCommit(sheetId: string, r: number, c: number, value: string | null): void;
+  };
 }
 export interface SyncOptions {
   keepalive?: boolean;
@@ -131,6 +144,11 @@ function push(arr: number[], v: number) {
   if (arr.length > 500) arr.shift();
 }
 const keyOf = (rowId: string, colId: string) => `${rowId}|${colId}`;
+/** '#rrggbb' -> 'rgba(r, g, b, a)' for canvas overlays. */
+function rgba(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  return m ? `rgba(${parseInt(m[1]!, 16)}, ${parseInt(m[2]!, 16)}, ${parseInt(m[3]!, 16)}, ${alpha})` : `rgba(245, 194, 238, ${alpha})`;
+}
 
 export class SheetController {
   private univer: any;
@@ -158,6 +176,8 @@ export class SheetController {
   private rerun = false;
   private halted = false;
   private applyingValidation = false;
+  /** True while the engine itself restyles a cell (light green words); such changes are not user edits. */
+  private applyingStyle = false;
   private destroyed = false;
   private lastSheetOrder: string[] = [];
   private lastNames = new Map<string, string>();
@@ -192,13 +212,14 @@ export class SheetController {
       locale: LocaleType.EN_US,
       locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default) },
       presets: [
-        core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' } as any } as any),
+        core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' || !!this.o.sheetBar } as any } as any),
         dv.UniverSheetsDataValidationPreset(),
         find.UniverSheetsFindReplacePreset(),
       ],
     });
     this.univer = univer;
     this.api = univerAPI;
+    docs = docs.map(normaliseDocument);
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
     for (const d of docs) this.rememberDates(d);
@@ -303,6 +324,12 @@ export class SheetController {
       // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
       this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
       this.lastNames.set(server.sheetId, server.name);
+      this.extras.set(server.sheetId, {
+        plain: !!server.plainFreeze,
+        plainHeaders: !!server.plainHeaders,
+        changed: new Set((server.changed ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
+        colour: server.changeColour,
+      });
     }
     this.lastSheetOrder = docs.map((d) => d.sheetId);
     this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets });
@@ -410,13 +437,62 @@ export class SheetController {
     }
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
     if (e?.type !== 2) return;
+    if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
-    if (this.applyingValidation) return;
+    if (this.applyingValidation || this.applyingStyle) return;
+    if (e.id === 'sheet.mutation.set-range-values') this.styleOkWords(e.params);
+    if (this.o.reviewCells && e.id === 'sheet.mutation.set-range-values') {
+      const sid = e.params?.subUnitId ?? this.activeSheetId();
+      for (const [rk, rowData] of Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
+        for (const [ck, cell] of Object.entries(rowData ?? {})) {
+          if (!cell || !('v' in cell)) continue; // style-only changes (our own colouring) carry no value
+          const r = Number(rk);
+          const c = Number(ck);
+          if (!this.o.reviewCells.isEditable(sid, r, c)) continue;
+          const v = cell.v;
+          this.o.reviewCells.onCommit(sid, r, c, v === null || v === undefined || String(v).trim() === '' ? null : String(v));
+        }
+      }
+      return;
+    }
     if (this.o.mode === 'vendor' && !this.canEditAnything()) return;
     const sheetId = e.params?.subUnitId ?? this.activeSheetId();
     if (typeof e.id === 'string' && /formula|calculation|selection|scroll/i.test(e.id) && !/set-range-values/.test(e.id)) return;
     this.markDirty(sheetId, false);
+  }
+
+  /** Colours one cell (the comparison view recolours a review cell after it was saved). */
+  setCellFill(sheetId: string, r: number, c: number, hex: string) {
+    try {
+      this.fSheet(sheetId)?.getRange(r, c)?.setBackground(hex);
+    } catch {
+      /* the sheet is not rendered yet; the next load paints it */
+    }
+  }
+
+  /** Typed values: "Point closed" turns light green and centred; anything else loses that green again. */
+  private styleOkWords(params: any) {
+    const sid = params?.subUnitId ?? this.activeSheetId();
+    const fs = this.fSheet(sid);
+    if (!fs) return;
+    this.applyingStyle = true;
+    try {
+      for (const [rk, rowData] of Object.entries((params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
+        for (const [ck, cell] of Object.entries(rowData ?? {})) {
+          if (!cell || !('v' in cell)) continue;
+          const range = fs.getRange(Number(rk), Number(ck));
+          if (isOkWord(cell.v)) {
+            range.setBackground(OK_BG);
+            range.setHorizontalAlignment('center');
+          } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
+        }
+      }
+    } catch {
+      /* styling is cosmetic; never block an edit */
+    } finally {
+      this.applyingStyle = false;
+    }
   }
 
   private canEditAnything() {
@@ -831,28 +907,65 @@ export class SheetController {
     }, 300);
   }
 
+  /** Per sheet: cells the Admin changed in the master after allotment, and the colour for this vendor's own changes. */
+  private extras = new Map<string, { changed: Set<string>; colour: string | undefined; plain: boolean; plainHeaders: boolean }>();
+  private showChanges = true;
+  /** Admin only: show or hide every change highlight (master changes and edited-cell tints). Frozen-area shading stays. */
+  setShowChanges(on: boolean) {
+    this.showChanges = on;
+    this.paintTouched();
+  }
+  isShowingChanges() {
+    return this.showChanges;
+  }
+
+  /**
+   * View-only overlays (never saved): light-yellow frozen area with a bold boundary line, bright-yellow cells changed in
+   * the master after allotment, and a soft tint on cells changed in this session (vendor colour chosen by the Admin,
+   * light red for anyone else).
+   */
   private paintTouched() {
     for (const d of this.touchedDisposers) d.dispose();
     this.touchedDisposers = [];
     if (this.destroyed) return;
     try {
       const fSheet = this.wb.getActiveSheet();
-      const set = this.marksOf(fSheet.getSheetId());
-      if (!set.size) return;
-      const data = this.sheetData(fSheet.getSheetId());
+      const id = fSheet.getSheetId();
+      const data = this.sheetData(id);
+      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
+      const frozenRows = Math.max(0, data.freeze?.ySplit ?? 0);
+      const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
+      const bold = { stroke: '#1f2937', strokeWidth: 3 };
+      // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
+      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(254, 240, 138, 0.3)';
+      if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
+      if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: shade }));
+      if (!this.showChanges && this.o.mode === 'admin') return;
       const rowIdx = new Map<string, number>();
       const colIdx = new Map<string, number>();
       for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
       for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
-      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
       let n = 0;
+      const extra = this.extras.get(id);
+      for (const key of extra?.changed ?? []) {
+        const [rid, cid] = key.split('|') as [string, string];
+        const r = rowIdx.get(rid);
+        const c = colIdx.get(cid);
+        if (r === undefined || c === undefined) continue;
+        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue; // light-green words keep their own colour
+        if (n++ >= SheetController.MAX_TINTED) break;
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(255, 238, 0, 0.7)' }));
+      }
+      const set = this.marksOf(id);
+      const own = rgba(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
       for (const key of set) {
         const [rid, cid] = key.split('|') as [string, string];
         const r = rowIdx.get(rid);
         const c = colIdx.get(cid);
         if (r === undefined || c === undefined) continue; // row or column no longer here
-        if (n++ >= SheetController.MAX_TINTED) break;
-        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(253, 224, 71, 0.28)' }));
+        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue;
+        if (n++ >= SheetController.MAX_TINTED * 2) break;
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: own }));
       }
     } catch (err) {
       if (import.meta.env.DEV) console.error('change tint failed', err);
@@ -1150,12 +1263,25 @@ export class SheetController {
   // ================================================================ vendor guard
   private guardVendorCommand(e: any) {
     const id: string = e?.id ?? '';
+    if (this.applyingStyle) return;
     if (!id.startsWith('sheet.command') && !id.startsWith('sheet.mutation')) return;
     const cancel = (message?: string) => {
       e.cancel = true;
       if (message) this.o.onNotice(message);
     };
     if (this.phase === 'readonly') {
+      if (this.o.reviewCells && id === 'sheet.mutation.set-range-values') {
+        const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+        const cells = Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, unknown>>).flatMap(([rk, row]) => Object.keys(row ?? {}).map((ck) => [Number(rk), Number(ck)] as const));
+        if (cells.length > 0 && cells.every(([r, c]) => this.o.reviewCells!.isEditable(sheetId, r, c))) return;
+        return cancel('Only the Admin review column can be edited here.');
+      }
+      if (this.o.reviewCells && /set-range-values|clear-selection-content/.test(id) && id.startsWith('sheet.command')) {
+        const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+        const targets = this.targetCells(e.params, sheetId);
+        if (targets.length > 0 && targets.every((t) => this.o.reviewCells!.isEditable(sheetId, t.r, t.c))) return; // only review cells: allowed
+        return cancel('Only the Admin review column can be edited here.');
+      }
       if (/set-range-values|clear-selection|paste|cut|delete|insert|remove|move|merge/.test(id)) return cancel('This workbook is read-only.');
       return;
     }
@@ -1394,6 +1520,17 @@ export class SheetController {
       const sheet = this.sheetData(univerId);
       const d = this.dates.get(univerId);
       const hint = this.vendorLocks.get(univerId);
+      if (this.extras.get(univerId)?.plainHeaders) {
+        const cols: Record<number, unknown> = {};
+        for (let c = 0; c < sheet.columnCount; c++) cols[c] = { text: colLetters(c), fontSize: 11 };
+        fs.customizeColumnHeader({ columnsCfg: cols });
+        if (fs.customizeRowHeader) {
+          const rws: Record<number, unknown> = {};
+          for (let r = 0; r < sheet.rowCount; r++) rws[r] = { text: String(r + 1), fontSize: 11 };
+          fs.customizeRowHeader({ headerStyle: { size: ROW_HEADER_WIDTH }, rowsCfg: rws });
+        }
+        return;
+      }
       const admin = this.o.mode === 'admin';
       const label = (h: HeaderDate | undefined) => (h ? ` ${h.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(h.at)}` : '');
       const columnsCfg: Record<number, unknown> = {};
