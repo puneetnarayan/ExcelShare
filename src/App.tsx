@@ -12,6 +12,7 @@ import { LiveComparisonPage } from '@/live/LiveComparisonPage';
 import { LiveConnectionsPage } from '@/live/LiveConnectionsPage';
 import { LiveStoragePage } from '@/live/LiveStoragePage';
 import { LiveIdlePage } from '@/live/LiveIdlePage';
+import { LiveComparisonViewPage } from '@/live/LiveComparisonViewPage';
 import { LiveActivityPage } from '@/live/LiveActivityPage';
 import { LiveCategoriesPage } from '@/live/LiveCategoriesPage';
 import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
@@ -57,6 +58,7 @@ export function App() {
           <Route path="/admin/vendors" element={<LiveVendorsPage />} />
           <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
           <Route path="/admin/compare" element={<LiveComparisonPage />} />
+          <Route path="/admin/compare/view" element={<LiveComparisonViewPage />} />
           <Route path="/admin/activity" element={<LiveActivityPage />} />
           <Route path="/admin/connections" element={<LiveConnectionsPage />} />
           <Route path="/admin/storage" element={<LiveStoragePage />} />

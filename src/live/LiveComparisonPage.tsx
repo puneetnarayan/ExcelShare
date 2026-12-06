@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
+import { FROZEN_BG, GREEN_BG, RED_BG, VENDOR_TINTS, isClosedText } from './compare-docs';
 import type { CompareValue, Comparison, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -182,9 +183,11 @@ export function LiveComparisonPage() {
                       </td>
                     ))}
                     <td className="px-4 py-2">
-                      <Button size="sm" data-testid="compare-open" onClick={() => set({ workbook: w.masterWorkbookId, vendors: null, sheet: null })}>
-                        Compare
-                      </Button>
+                      <Link to={`/admin/compare/view?workbook=${w.masterWorkbookId}`} data-plain>
+                        <Button size="sm" data-testid="compare-open">
+                          Compare
+                        </Button>
+                      </Link>
                     </td>
                   </tr>
                 ))}
@@ -214,6 +217,11 @@ export function LiveComparisonPage() {
                 <Button size="sm" data-testid="mode-matrix" variant={mode === 'matrix' ? 'primary' : 'secondary'} aria-pressed={mode === 'matrix'} onClick={() => setMode('matrix')}>
                   Matrix
                 </Button>
+                <Link to={`/admin/compare/view?workbook=${workbookId}${picked.length ? `&vendors=${picked.join(',')}` : ''}`} data-plain className="ml-3">
+                  <Button size="sm" variant="secondary" data-testid="open-full-view">
+                    Open full-screen view ↗
+                  </Button>
+                </Link>
               </div>
               {mode === 'cards' ? (
                 <div className="mb-2.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -297,13 +305,7 @@ const showCell = (v: CompareValue) => {
   return t === null ? '' : String(t);
 };
 
-const CLOSED = new Set(['point closed', 'noted', 'noted for compliance']);
-const isClosed = (v: CompareValue) => typeof v === 'string' && CLOSED.has(v.trim().toLowerCase());
-/** Pastel header colour per vendor (cycles). */
-const VENDOR_TINTS = ['#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#ede9fe', '#cffafe', '#ffe4e6', '#e0e7ff'];
-const FROZEN_BG = '#fffbe0';
-const GREEN_BG = '#dcfce7';
-const RED_BG = '#fdeeee';
+const isClosed = isClosedText;
 
 /**
  * Excel-style comparison: one tab per worksheet. The master's frozen columns (light yellow) identify the row, then each vendor's

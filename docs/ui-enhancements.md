@@ -58,3 +58,12 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - **Cells per vendor**: 1-5 (default 3), always the vendor's last cells with content, right-aligned so the last cell is the last column of its block.
 - Vendor header cells have a different pastel colour each. A vendor's LAST cell is light green when its text is exactly "Point closed", "Noted" or "Noted for compliance" (case-insensitive), otherwise light red (slightly lighter than before; frozen cells are a lighter yellow too).
 - Checkbox "Show rows that end in green" (default on). Off hides a row only when EVERY vendor that has content in it ends in green; a row where any vendor is not closed stays visible.
+
+## Compare: full-screen view (batch 7)
+
+- The overview "Compare" button opens `/admin/compare/view?workbook=<id>` in a **new tab**; the in-page comparison also has "Open full-screen view ↗".
+- The view is a read-only Univer sheet (same engine as the vendor view): row/column highlight on the selected cell, frozen rows/columns with the bold boundary line, resizing, Compact toggle, search and Tools. Cell editing is blocked.
+- Worksheet tabs at the bottom switch the comparison per worksheet; "+" is blocked as read-only.
+- The sidebar is hidden; a ☰ button at top-left shows it as an overlay while the pointer is over it (not pinned).
+- Controls: "Cells per vendor" (1–5, default 3) and "Show rows that end in green" (default on). Changing either rebuilds the sheet.
+- Known limits: wrapped text in a fixed-height row can be clipped (e.g. "Noted for compliance"); column/row headers keep the vendor-mode locked styling.

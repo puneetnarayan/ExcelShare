@@ -78,6 +78,8 @@ export interface LoadedDocument {
   changed?: { r: number; c: number }[];
   /** Colour (hex) of the cells a vendor changes. */
   changeColour?: string;
+  /** The document colours its frozen cells itself; the engine then draws only the bold boundary lines. */
+  plainFreeze?: boolean;
 }
 
 const colMeta = (c: DocColumn): UMeta => ({

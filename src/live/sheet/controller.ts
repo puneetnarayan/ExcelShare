@@ -95,6 +95,8 @@ export interface ControllerOptions {
   sync?: { localMs?: number; idleMs?: number; maxMs?: number };
   /** Called once after opening if unsynced local changes from an older version of a sheet were found and NOT applied. */
   onStale?(count: number): void;
+  /** Show the worksheet tabs even in vendor (read-only) mode, e.g. in the comparison view. */
+  sheetBar?: boolean;
 }
 export interface SyncOptions {
   keepalive?: boolean;
@@ -198,7 +200,7 @@ export class SheetController {
       locale: LocaleType.EN_US,
       locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default) },
       presets: [
-        core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' } as any } as any),
+        core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' || !!this.o.sheetBar } as any } as any),
         dv.UniverSheetsDataValidationPreset(),
         find.UniverSheetsFindReplacePreset(),
       ],
@@ -310,6 +312,7 @@ export class SheetController {
       this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
       this.lastNames.set(server.sheetId, server.name);
       this.extras.set(server.sheetId, {
+        plain: !!server.plainFreeze,
         changed: new Set((server.changed ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
         colour: server.changeColour,
       });
@@ -843,7 +846,7 @@ export class SheetController {
   }
 
   /** Per sheet: cells the Admin changed in the master after allotment, and the colour for this vendor's own changes. */
-  private extras = new Map<string, { changed: Set<string>; colour: string | undefined }>();
+  private extras = new Map<string, { changed: Set<string>; colour: string | undefined; plain: boolean }>();
   private showChanges = true;
   /** Admin only: show or hide every change highlight (master changes and edited-cell tints). Frozen-area shading stays. */
   setShowChanges(on: boolean) {
@@ -871,8 +874,10 @@ export class SheetController {
       const frozenRows = Math.max(0, data.freeze?.ySplit ?? 0);
       const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
       const bold = { stroke: '#1f2937', strokeWidth: 3 };
-      if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: 'rgba(254, 240, 138, 0.3)' }));
-      if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: 'rgba(254, 240, 138, 0.3)' }));
+      // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
+      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(254, 240, 138, 0.3)';
+      if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
+      if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: shade }));
       if (!this.showChanges && this.o.mode === 'admin') return;
       const rowIdx = new Map<string, number>();
       const colIdx = new Map<string, number>();
