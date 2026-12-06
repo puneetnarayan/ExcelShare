@@ -90,6 +90,7 @@ export const adminApi = {
     if (vendorId) q.set('vendorId', vendorId);
     return api.get<{ workbooks: ComparisonOverviewRow[] }>(`/api/admin/comparison${q.size ? `?${q}` : ''}`);
   },
+  addReviewColumn: (masterId: string, header?: string) => api.post<{ added: number }>(`/api/admin/master-workbooks/${masterId}/review-column`, header ? { header } : {}),
   compare: (masterId: string, vendorIds?: string[], sheetId?: string) => {
     const q = new URLSearchParams();
     if (vendorIds?.length) q.set('vendorIds', vendorIds.join(','));

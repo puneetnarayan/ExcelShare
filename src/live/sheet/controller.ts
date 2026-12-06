@@ -97,6 +97,14 @@ export interface ControllerOptions {
   onStale?(count: number): void;
   /** Show the worksheet tabs even in vendor (read-only) mode, e.g. in the comparison view. */
   sheetBar?: boolean;
+  /**
+   * Comparison view only: individual cells stay editable in an otherwise read-only workbook (the Admin's review column).
+   * `onCommit` receives each typed value; saving is the caller's job.
+   */
+  reviewCells?: {
+    isEditable(sheetId: string, r: number, c: number): boolean;
+    onCommit(sheetId: string, r: number, c: number, value: string | null): void;
+  };
 }
 export interface SyncOptions {
   keepalive?: boolean;
@@ -428,10 +436,33 @@ export class SheetController {
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
     if (this.applyingValidation) return;
+    if (this.o.reviewCells && e.id === 'sheet.mutation.set-range-values') {
+      const sid = e.params?.subUnitId ?? this.activeSheetId();
+      for (const [rk, rowData] of Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
+        for (const [ck, cell] of Object.entries(rowData ?? {})) {
+          if (!cell || !('v' in cell)) continue; // style-only changes (our own colouring) carry no value
+          const r = Number(rk);
+          const c = Number(ck);
+          if (!this.o.reviewCells.isEditable(sid, r, c)) continue;
+          const v = cell.v;
+          this.o.reviewCells.onCommit(sid, r, c, v === null || v === undefined || String(v).trim() === '' ? null : String(v));
+        }
+      }
+      return;
+    }
     if (this.o.mode === 'vendor' && !this.canEditAnything()) return;
     const sheetId = e.params?.subUnitId ?? this.activeSheetId();
     if (typeof e.id === 'string' && /formula|calculation|selection|scroll/i.test(e.id) && !/set-range-values/.test(e.id)) return;
     this.markDirty(sheetId, false);
+  }
+
+  /** Colours one cell (the comparison view recolours a review cell after it was saved). */
+  setCellFill(sheetId: string, r: number, c: number, hex: string) {
+    try {
+      this.fSheet(sheetId)?.getRange(r, c)?.setBackground(hex);
+    } catch {
+      /* the sheet is not rendered yet; the next load paints it */
+    }
   }
 
   private canEditAnything() {
@@ -1206,6 +1237,18 @@ export class SheetController {
       if (message) this.o.onNotice(message);
     };
     if (this.phase === 'readonly') {
+      if (this.o.reviewCells && id === 'sheet.mutation.set-range-values') {
+        const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+        const cells = Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, unknown>>).flatMap(([rk, row]) => Object.keys(row ?? {}).map((ck) => [Number(rk), Number(ck)] as const));
+        if (cells.length > 0 && cells.every(([r, c]) => this.o.reviewCells!.isEditable(sheetId, r, c))) return;
+        return cancel('Only the Admin review column can be edited here.');
+      }
+      if (this.o.reviewCells && /set-range-values|clear-selection-content/.test(id) && id.startsWith('sheet.command')) {
+        const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+        const targets = this.targetCells(e.params, sheetId);
+        if (targets.length > 0 && targets.every((t) => this.o.reviewCells!.isEditable(sheetId, t.r, t.c))) return; // only review cells: allowed
+        return cancel('Only the Admin review column can be edited here.');
+      }
       if (/set-range-values|clear-selection|paste|cut|delete|insert|remove|move|merge/.test(id)) return cancel('This workbook is read-only.');
       return;
     }

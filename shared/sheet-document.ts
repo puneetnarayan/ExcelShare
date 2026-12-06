@@ -110,6 +110,8 @@ export const docColumnSchema = z.object({
   changedKind: z.enum(['changed', 'submitted']).nullable().optional(),
   /** Admin's view of a vendor workbook only: true when the vendor cannot edit this column (the Admin still can). */
   vendorLocked: z.boolean().optional(),
+  /** Read-only, set by the server: the Admin's review column (per-vendor comments / "Point closed" written from Compare). */
+  adminReview: z.boolean().optional(),
 });
 export type DocColumn = z.infer<typeof docColumnSchema>;
 

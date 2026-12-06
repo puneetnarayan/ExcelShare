@@ -261,3 +261,57 @@ describe('rows complete only with "Point closed" written by the Admin', () => {
     expect(g.styles).toBeTypeOf('object');
   });
 });
+
+describe('Admin review column in Compare', () => {
+  it('adds one column per worksheet, saves per-vendor Admin text, counts "Point closed", and shows it read-only in the vendor file', async () => {
+    const { and, eq } = await import('drizzle-orm');
+    const { compareWorkbook } = await import('../server/services/comparison.js');
+    const { addReviewColumn } = await import('../server/services/review-columns.js');
+    const { saveAdminVendorResponses } = await import('../server/services/vendor-review.js');
+    const admin = { id: basics.admin.id, role: 'ADMIN' } as never;
+    const meta = { ip: null, userAgent: null, requestId: 'r' } as never;
+    expect((await addReviewColumn(db, admin, graph.master.id, 'Admin review', meta)).added).toBe(1);
+    expect((await addReviewColumn(db, admin, graph.master.id, 'Again', meta)).added).toBe(0); // already there
+    const wb = graph.workbooks[0]!;
+    let cmp = await compareWorkbook(db, graph.master.id, {});
+    const g = cmp.grid[0]!;
+    expect(g.review?.header).toBe('Admin review');
+    const row = g.rows.find((r) => r.rowId === graph.row.id)!;
+    expect(row.reviews![0]).toEqual({ v: null, ver: 0 });
+    // the Admin comments, then closes
+    await saveAdminVendorResponses(db, admin, wb.id, graph.sheet.id, { edits: [{ rowId: graph.row.id, columnId: g.review!.columnId, value: 'Please confirm the delivery date', expectedVersion: 0 }] }, meta);
+    cmp = await compareWorkbook(db, graph.master.id, {});
+    let v = cmp.vendors.find((x) => x.vendorWorkbookId === wb.id)!;
+    expect(v.rowsClosed).toBe(0);
+    expect(cmp.grid[0]!.rows.find((r) => r.rowId === graph.row.id)!.reviews![0]).toMatchObject({ v: 'Please confirm the delivery date', ver: 1 });
+    await saveAdminVendorResponses(db, admin, wb.id, graph.sheet.id, { edits: [{ rowId: graph.row.id, columnId: g.review!.columnId, value: 'Point closed', expectedVersion: 1 }] }, meta);
+    cmp = await compareWorkbook(db, graph.master.id, {});
+    v = cmp.vendors.find((x) => x.vendorWorkbookId === wb.id)!;
+    expect(v.rowsClosed).toBe(v.rowsTotal);
+    // saved in the database against this vendor's workbook only
+    const [vs] = await db.select().from(s.vendorSheets).where(and(eq(s.vendorSheets.vendorWorkbookId, wb.id), eq(s.vendorSheets.masterSheetId, graph.sheet.id)));
+    const saved = await db.select().from(s.vendorResponses).where(and(eq(s.vendorResponses.vendorSheetId, vs!.id), eq(s.vendorResponses.masterColumnId, g.review!.columnId)));
+    expect(saved.map((x) => x.value)).toEqual(['Point closed']);
+    // the vendor sees the column and the Admin's text, but cannot edit it
+    const vd = await call(`/api/vendor/workbooks/${wb.id}/sheets/${graph.sheet.id}/document`, abbCookie);
+    expect(vd.status).toBe(200);
+    const doc = vd.body.document;
+    const ci = doc.columns.findIndex((c: any) => c.id === g.review!.columnId);
+    expect(ci).toBeGreaterThanOrEqual(0);
+    expect(doc.cells.find((c: any) => c.c === ci)?.v).toBe('Point closed');
+    expect(doc.cells.find((c: any) => c.c === ci)?.p).toBeUndefined(); // not an input cell
+  });
+
+  it('keeps the review flag when the master worksheet is saved from the editor', async () => {
+    const { getSheetDocument, saveSheetDocument } = await import('../server/services/sheet-document.js');
+    const admin = { id: basics.admin.id, role: 'ADMIN' } as never;
+    const meta = { ip: null, userAgent: null, requestId: 'r' } as never;
+    const doc = await getSheetDocument(db, graph.sheet.id);
+    const col = doc.columns.find((c) => c.adminReview)!;
+    expect(col).toBeTruthy();
+    const columns = doc.columns.map((c) => ({ ...c, ...(c.id === col.id ? { header: 'Admin comments' } : {}) }));
+    await saveSheetDocument(db, graph.sheet.id, { baseRevision: doc.revision, columns, rows: doc.rows, cells: [], styles: doc.styles, config: doc.config }, admin, meta);
+    const after = await getSheetDocument(db, graph.sheet.id);
+    expect(after.columns.find((c) => c.id === col.id)).toMatchObject({ header: 'Admin comments', adminReview: true });
+  });
+});

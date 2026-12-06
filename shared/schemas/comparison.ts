@@ -94,6 +94,10 @@ export interface ComparisonGridCell {
   byAdmin?: boolean;
 }
 export interface ComparisonGridRow {
+  /** Master row id (for saving the Admin's review cell). */
+  rowId?: string;
+  /** The Admin review cell of each vendor (same order as `vendors`); `ver` is the response version for autosave. */
+  reviews?: ({ v: CompareValue; ver: number } | null)[];
   frozen: CompareValue[];
   /** Master styles / changed flags of the frozen cells (same order as `frozen`). */
   frozenStyles?: (string | null)[];
@@ -107,6 +111,8 @@ export interface ComparisonGridSheet {
   frozenHeaders: string[];
   /** True when the master has no frozen columns, so the first column is used to identify rows. */
   frozenFallback: boolean;
+  /** The Admin's review column of this worksheet, when one has been added. */
+  review?: { columnId: string; header: string } | null;
   /** The master's cell styles used by this worksheet, by key. */
   styles?: Record<string, Record<string, unknown>>;
   /** Widths (px) of the frozen columns in the master. */

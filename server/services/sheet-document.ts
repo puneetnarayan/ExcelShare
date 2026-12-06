@@ -46,6 +46,7 @@ interface StoredOptions {
   defaultValue?: CellScalar;
   currency?: string;
   validation?: unknown;
+  adminReview?: boolean;
 }
 const readOptions = (raw: unknown): StoredOptions => (raw && typeof raw === 'object' ? (raw as StoredOptions) : {});
 
@@ -106,6 +107,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       defaultValue: o.defaultValue ?? null,
       currency: typeof o.currency === 'string' ? o.currency : null,
       validation: rule.success ? rule.data : null,
+      ...(o.adminReview === true ? { adminReview: true } : {}),
       changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
       changedKind: 'changed' as const,
     };
@@ -295,6 +297,8 @@ export async function saveSheetDocument(
       const old = colById.get(c.id);
       if (!old) continue;
       const next = colValues(c, i);
+      // The Admin-review flag is server-owned: the editor never sends it, so keep what is stored.
+      if ((old.options as { adminReview?: boolean } | null)?.adminReview === true) (next.options as Record<string, unknown>).adminReview = true;
       const changed =
         old.header !== next.header ||
         old.dataType !== next.dataType ||

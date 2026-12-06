@@ -79,3 +79,11 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 ### Update (batch 8b)
 - Only "Point closed" is green. "Noted" / "Noted for compliance" typed by the vendor are light red; the Admin then adds "Point closed" in the next cell.
 - The light-yellow "edited/added since the Admin's last decision (or allotment)" last-cell colour is on (replaces the light red); baseline wording is still to be confirmed.
+
+## Compare: Admin review column (batch 9)
+
+- "+ Add Admin column" in the full-screen Compare view adds a column (default "Admin review") to every worksheet of the master, once. It is stored as a normal read-only column (`master_columns.options.adminReview = true`, no migration). The worksheet revision is bumped so an open master editor must reload instead of archiving it; the flag survives master saves from the editor.
+- In Compare each vendor block gets one Admin review cell per row (the only editable cells; everything else stays read-only). Typing a comment or "Point closed" autosaves after ~0.7 s per cell to that vendor's own `vendor_responses` (with `cell_change_history` as ADMIN) through the existing Admin edit endpoint, with optimistic versions. A conflict (409) asks to reload; other errors retry every 5 s and warn before leaving the page.
+- Because the value is in that vendor's responses, it appears in that vendor's file/Excel as a read-only column.
+- With a review column, a row is complete when its review cell says "Point closed" (the vendor's own last cell no longer decides completion); Final approval, the Review panel and "rows closed" use this. The review cell is green for "Point closed", light red otherwise.
+- The in-page cards/matrix grid is still read-only; edit in the full-screen view.

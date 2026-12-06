@@ -36,18 +36,39 @@ const linesFor = (t: string, width: number) => {
   return t.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / per)), 0);
 };
 
+/** Where an Admin review cell is saved: that vendor's workbook, this worksheet, this row and column. */
+export interface ReviewTarget {
+  vendorWorkbookId: string;
+  masterSheetId: string;
+  rowId: string;
+  columnId: string;
+  ver: number;
+}
+export interface CompareBuild {
+  docs: LoadedDocument[];
+  /** Key `${sheetId}|${r}|${c}` (sheet-local row / column index in the document). */
+  targets: Map<string, ReviewTarget>;
+}
+export const reviewFill = (v: CompareValue) => (isPointClosed(v) ? GREEN_BG : RED_BG);
+
 /**
- * One read-only worksheet document per compared worksheet, laid out for reviewing: row 1 = frozen headers and each vendor's name
+ * One worksheet document per compared worksheet, laid out for reviewing: header row(s) = frozen headers and each vendor's name
  * (merged over its block, with rows closed), then the master's frozen identifier columns (keeping the master's own formatting)
- * and each vendor's last `count` filled cells. The vendor's last cell is green only when it says "Point closed" (vendor wording such as
- * "Noted" stays light red until the Admin adds "Point closed"); light yellow instead of red when it was edited or added since the
- * Admin's last decision on that file (or since allotment). Content the master changed after allotment stays bright yellow. Columns are auto-fitted, text wraps, all cells have borders.
+ * and each vendor's last `count` filled cells, followed - when the Admin added one - by the Admin review cell of that vendor
+ * (the only editable cell: a comment or "Point closed"). Without a review column, the vendor's last cell is green when it says
+ * "Point closed", light yellow when edited since the Admin's last decision, otherwise light red. Content the master changed after
+ * allotment stays bright yellow. Columns are auto-fitted, text wraps, all cells have borders.
  */
-export function buildCompareDocs(c: Comparison, count: number, showClosed: boolean): LoadedDocument[] {
+export function buildCompareDocs(c: Comparison, count: number, showClosed: boolean): CompareBuild {
   const n = Math.max(1, Math.min(5, count));
-  return c.grid.map((g) => {
+  const targets = new Map<string, ReviewTarget>();
+  const docs = c.grid.map((g) => {
     const F = g.frozenHeaders.length;
-    const total = F + c.vendors.length * n;
+    const rv = g.review ? 1 : 0;
+    const B = n + rv; // columns per vendor block
+    const H = rv ? 2 : 1; // header rows
+    const V = c.vendors.length;
+    const total = F + V * B;
     const styles: Record<string, Style> = {};
     const cache = new Map<string, string>();
     const border = (left = false): Style => {
@@ -67,44 +88,59 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
     };
     const baseOf = (key: string | null | undefined) => (key ? g.styles?.[key] : undefined);
     const hasBg = (st: Style | undefined) => !!(st && (st as { bg?: unknown }).bg);
+    const closedFor = (r: Comparison['grid'][number]['rows'][number], vi: number) => (g.review ? isPointClosed(r.reviews?.[vi]?.v ?? null) : isClosedText(r.vendors[vi]![r.vendors[vi]!.length - 1]?.v));
+    const hasContent = (r: Comparison['grid'][number]['rows'][number], vi: number) => r.vendors[vi]!.length > 0 || (g.review ? (r.reviews?.[vi]?.v ?? null) !== null : false);
 
     const rowsOut = g.rows.filter((r) => {
       if (showClosed) return true;
-      const withContent = r.vendors.filter((x) => x.length > 0);
-      return !(withContent.length > 0 && withContent.every((x) => isClosedText(x[x.length - 1]!.v)));
+      const withContent = c.vendors.map((_, vi) => vi).filter((vi) => hasContent(r, vi));
+      return !(withContent.length > 0 && withContent.every((vi) => closedFor(r, vi)));
     });
 
-    // ---- texts per column (for auto-fit) and per cell -------------------------------------------
+    // ---- texts per column (for auto-fit) ---------------------------------------------------------
     const colTexts: string[][] = Array.from({ length: total }, () => []);
     g.frozenHeaders.forEach((h, i) => colTexts[i]!.push(h));
     rowsOut.forEach((r) => {
       r.frozen.forEach((v, i) => colTexts[i]!.push(text(v)));
       r.vendors.forEach((all, vi) => {
         const shown = all.slice(-n);
-        shown.forEach((cell, j) => colTexts[F + vi * n + (n - shown.length + j)]!.push(text(cell.v)));
+        shown.forEach((cell, j) => colTexts[F + vi * B + (n - shown.length + j)]!.push(text(cell.v)));
+        if (rv) colTexts[F + vi * B + n]!.push(text(r.reviews?.[vi]?.v ?? null));
       });
     });
-    const widths = colTexts.map((t, i) => fitWidth(t, i < F ? Math.max(MIN_W, Math.min(g.frozenWidths?.[i] ?? MIN_W, 160)) : MIN_W + 10));
-    // a vendor block must be wide enough for the vendor's name
+    const widths = colTexts.map((t, i) => {
+      const inBlock = i >= F ? (i - F) % B : -1;
+      if (rv && inBlock === n) return Math.max(190, fitWidth(t, 190));
+      return fitWidth(t, i < F ? Math.max(MIN_W, Math.min(g.frozenWidths?.[i] ?? MIN_W, 160)) : MIN_W + 10);
+    });
     c.vendors.forEach((v, vi) => {
       const need = Math.round(`${v.vendorName} · ${v.rowsClosed}/${v.rowsTotal} closed`.length * 8 + 20);
-      const have = widths.slice(F + vi * n, F + vi * n + n).reduce((a, b) => a + b, 0);
-      if (have < need) for (let k = 0; k < n; k++) widths[F + vi * n + k] = Math.round(widths[F + vi * n + k]! + (need - have) / n);
+      const have = widths.slice(F + vi * B, F + vi * B + B).reduce((a, b) => a + b, 0);
+      if (have < need) for (let k = 0; k < B; k++) widths[F + vi * B + k] = Math.round(widths[F + vi * B + k]! + (need - have) / B);
     });
 
     const col = (i: number, header: string): DocColumn => ({ id: `${g.sheetId}:c${i}`, header, dataType: 'TEXT', owner: 'MASTER', isRequired: false, visibleToVendors: true, width: widths[i]!, choices: [], defaultValue: null, currency: null, validation: null });
-    const columns: DocColumn[] = Array.from({ length: total }, (_, i) => col(i, i < F ? g.frozenHeaders[i]! : (c.vendors[Math.floor((i - F) / n)]?.vendorName ?? '')));
+    const columns: DocColumn[] = Array.from({ length: total }, (_, i) => col(i, i < F ? g.frozenHeaders[i]! : (c.vendors[Math.floor((i - F) / B)]?.vendorName ?? '')));
 
     const cells: LoadedDocument['cells'] = [];
-    const heights: number[] = [34];
-    g.frozenHeaders.forEach((h, i) => cells.push({ r: 0, c: i, v: h, s: sty(undefined, { bg: { rgb: FROZEN_BG }, bl: 1, ht: 2, vt: 2, bd: border(), cl: { rgb: '#1f2937' } }) }));
+    const heights: number[] = rv ? [34, 26] : [34];
+    const headStyle = (bg: string, left = false) => sty(undefined, { bg: { rgb: bg }, bl: 1, ht: 2, vt: 2, bd: border(left), cl: { rgb: '#1f2937' } });
+    g.frozenHeaders.forEach((h, i) => {
+      cells.push({ r: 0, c: i, v: h, s: headStyle(FROZEN_BG) });
+      if (rv) cells.push({ r: 1, c: i, v: null, s: headStyle(FROZEN_BG) });
+    });
     c.vendors.forEach((v, vi) => {
       const label = `${v.vendorName} · ${v.rowsClosed}/${v.rowsTotal} closed`;
-      for (let k = 0; k < n; k++) cells.push({ r: 0, c: F + vi * n + k, v: k === 0 ? label : null, s: sty(undefined, { bg: { rgb: VENDOR_TINTS[vi % VENDOR_TINTS.length]! }, bl: 1, ht: 2, vt: 2, bd: border(k === 0), cl: { rgb: '#1f2937' } }) });
+      const tint = VENDOR_TINTS[vi % VENDOR_TINTS.length]!;
+      for (let k = 0; k < B; k++) cells.push({ r: 0, c: F + vi * B + k, v: k === 0 ? label : null, s: headStyle(tint, k === 0) });
+      if (rv) {
+        for (let k = 0; k < n; k++) cells.push({ r: 1, c: F + vi * B + k, v: k === 0 ? 'Vendor reply' : null, s: headStyle(tint, k === 0) });
+        cells.push({ r: 1, c: F + vi * B + n, v: g.review!.header, s: headStyle('#fde68a') });
+      }
     });
 
     rowsOut.forEach((r, ri) => {
-      const row = ri + 1;
+      const row = ri + H;
       let lines = 1;
       r.frozen.forEach((v, i) => {
         const base = baseOf(r.frozenStyles?.[i]);
@@ -113,13 +149,12 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
         const bg = r.frozenChanged?.[i] ? CHANGED_BG : hasBg(base) ? undefined : FROZEN_BG;
         cells.push({ r: row, c: i, v: v === null ? null : t, s: sty(base, { bd: border(), ...(bg ? { bg: { rgb: bg } } : {}) }) });
       });
-      // empty slots still get borders
-      for (let vi = 0; vi < c.vendors.length; vi++) {
+      for (let vi = 0; vi < V; vi++) {
         const all: ComparisonGridCell[] = r.vendors[vi] ?? [];
         const shown = all.slice(-n);
         for (let k = 0; k < n; k++) {
           const cell = shown[k - (n - shown.length)];
-          const ci = F + vi * n + k;
+          const ci = F + vi * B + k;
           const edge = k === 0;
           if (!cell) {
             cells.push({ r: row, c: ci, v: null, s: sty(undefined, { bd: border(edge) }) });
@@ -130,16 +165,30 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           const base = baseOf(cell.s);
           const last = k === n - 1;
           let bg: string | undefined;
-          if (last) bg = isClosedText(cell.v) ? GREEN_BG : cell.edited || cell.changed ? EDITED_BG : RED_BG;
+          if (last && !rv) bg = isClosedText(cell.v) ? GREEN_BG : cell.edited || cell.changed ? EDITED_BG : RED_BG;
           else if (cell.changed) bg = CHANGED_BG;
-          cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg } } : {}), ...(last ? { bl: 1 } : {}) }) });
+          cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg } } : {}), ...(last && !rv ? { bl: 1 } : {}) }) });
+        }
+        if (rv && r.rowId) {
+          const ci = F + vi * B + n;
+          const rev = r.reviews?.[vi] ?? null;
+          const t = text(rev?.v ?? null);
+          lines = Math.max(lines, linesFor(t, widths[ci]!));
+          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: reviewFill(rev?.v ?? null) }, bl: 1 }) });
+          targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: g.review!.columnId, ver: rev?.ver ?? 0 });
         }
       }
       heights.push(Math.max(24, lines * LINE_H + 8));
     });
 
-    const rows: DocRow[] = Array.from({ length: rowsOut.length + 1 }, (_, i) => ({ id: `${g.sheetId}:r${i}`, height: heights[i] ?? null, vendorEditable: false, isRequired: false, allowVendorDelete: false, isLocked: true }));
-    const merges = n > 1 ? c.vendors.map((_, vi) => ({ r1: 0, r2: 0, c1: F + vi * n, c2: F + vi * n + n - 1 })) : [];
-    return { sheetId: g.sheetId, name: g.sheetName, revision: 0, columns, rows, cells, styles, config: { merges, freezeRows: 1, freezeColumns: F }, plainFreeze: true, plainHeaders: true };
+    const rows: DocRow[] = Array.from({ length: rowsOut.length + H }, (_, i) => ({ id: `${g.sheetId}:r${i}`, height: heights[i] ?? null, vendorEditable: false, isRequired: false, allowVendorDelete: false, isLocked: true }));
+    const merges: { r1: number; r2: number; c1: number; c2: number }[] = [];
+    if (B > 1) c.vendors.forEach((_, vi) => merges.push({ r1: 0, r2: 0, c1: F + vi * B, c2: F + vi * B + B - 1 }));
+    if (rv) {
+      for (let i = 0; i < F; i++) merges.push({ r1: 0, r2: 1, c1: i, c2: i });
+      if (n > 1) c.vendors.forEach((_, vi) => merges.push({ r1: 1, r2: 1, c1: F + vi * B, c2: F + vi * B + n - 1 }));
+    }
+    return { sheetId: g.sheetId, name: g.sheetName, revision: 0, columns, rows, cells, styles, config: { merges, freezeRows: H, freezeColumns: F }, plainFreeze: true, plainHeaders: true } as LoadedDocument;
   });
+  return { docs, targets };
 }

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
 import { ConfigPanel } from './ConfigPanel';
-import { SheetController, type EngineApi, type Mode, type SaveState, type SelectionInfo } from './controller';
+import { SheetController, type ControllerOptions, type EngineApi, type Mode, type SaveState, type SelectionInfo } from './controller';
 import type { LoadedDocument } from './adapter';
 
 export interface SheetEngineProps {
@@ -17,6 +17,7 @@ export interface SheetEngineProps {
   readOnly?: boolean;
   /** Show worksheet tabs in read-only vendor mode (comparison view). */
   sheetBar?: boolean;
+  reviewCells?: ControllerOptions['reviewCells'];
   /** Extra namespace for the local cache, e.g. the vendor workbook id. Drafts are keyed by mode, user and this. */
   cacheKey?: string;
   /** Called when the user must reload (conflict). */
@@ -70,7 +71,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, cacheKey, onReload, onController, toolbarLeading, saveLabel = 'Save now' }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, reviewCells, cacheKey, onReload, onController, toolbarLeading, saveLabel = 'Save now' }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -115,6 +116,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       ...(userId ? { userId, cachePrefix: `${mode}:${userId}${cacheKey ? `:${cacheKey}` : ''}` } : {}),
       onStale: setStale,
       ...(sheetBar ? { sheetBar } : {}),
+      ...(reviewCells ? { reviewCells } : {}),
       // Development builds only: lets the browser tests shorten the timers.
       ...(import.meta.env.DEV ? { sync: (window as unknown as { __BHQ_SYNC?: Record<string, number> }).__BHQ_SYNC } : {}),
     });
