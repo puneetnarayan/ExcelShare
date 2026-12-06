@@ -30,6 +30,8 @@ export const vendorAssignments = pgTable(
     status: assignmentStatus('status').notNull().default('ACTIVE'),
     dueAt: timestamp('due_at', { withTimezone: true }),
     notes: text('notes'),
+    /** Cc addresses for e-mails about this vendor's workbook of this package (To = the vendor's contact e-mail). */
+    ccEmails: text('cc_emails').array().notNull().default(sql`'{}'::text[]`),
     assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'restrict' }),
     assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
     revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'restrict' }),

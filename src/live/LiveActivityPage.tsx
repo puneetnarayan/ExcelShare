@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -73,7 +73,7 @@ function History({ id }: { id: string }) {
   if (h.error) return <ErrorNote message={h.error} />;
   const d = h.data!;
   return (
-    <div className="grid gap-4 lg:grid-cols-2" data-testid="activity-history">
+    <div className="grid gap-3 lg:grid-cols-2" data-testid="activity-history">
       <div>
         <h3 className="mb-1 text-xs font-semibold uppercase text-navy-600">Sessions (newest first)</h3>
         {d.visits.length === 0 ? (
@@ -169,7 +169,7 @@ export function LiveActivityPage() {
         </p>
       )}
       <Card>
-        <div className="flex flex-wrap items-end gap-3 px-4 py-3">
+        <div className="flex flex-wrap items-end gap-3 px-4 py-1.5">
           <SelectField label="Vendor" className="w-56" value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
             <option value="">All vendors</option>
             {(vendors.data?.vendors ?? []).map((v) => (
@@ -189,7 +189,7 @@ export function LiveActivityPage() {
           {data.loading && !data.data ? (
             <Spinner label="Loading" />
           ) : items.length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm text-navy-500">No vendor workbooks yet. Assign vendors to a master workbook first.</p>
+            <p className="px-3 py-4 text-center text-sm text-navy-500">No vendor workbooks yet. Assign vendors to a master workbook first.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm" data-testid="activity-table">
@@ -227,7 +227,7 @@ function FragmentRow({ item: i, open, onToggle, onSaved }: { item: ActivityItem;
           <span className="font-medium">{i.vendorName}</span> <span className="font-mono text-xs text-navy-500">{i.vendorCode}</span>
         </td>
         <td className="px-3 py-2">
-          <Link className="text-navy-900 underline" to={`/admin/vendor-workbooks/${i.vendorWorkbookId}`}>
+          <Link to={`/admin/vendor-workbooks/${i.vendorWorkbookId}`}>
             {i.code}
           </Link>
           <div className="text-xs text-navy-500">{i.masterWorkbookName}</div>
@@ -253,7 +253,7 @@ function FragmentRow({ item: i, open, onToggle, onSaved }: { item: ActivityItem;
       </tr>
       {open && (
         <tr>
-          <td colSpan={9} className="bg-navy-50/50 px-4 py-3">
+          <td colSpan={9} className="bg-navy-50/50 px-4 py-1.5">
             <History id={i.vendorWorkbookId} />
           </td>
         </tr>

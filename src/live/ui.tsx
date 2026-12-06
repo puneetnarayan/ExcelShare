@@ -1,11 +1,12 @@
 import type { ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { formatDateTime } from '@shared/format-datetime';
 
 export function ErrorNote({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+    <p role="alert" className="mb-2.5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
       {message}
     </p>
   );
@@ -52,7 +53,7 @@ export function TemporaryPasswordNotice({
 }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div role="status" className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4">
+    <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
       <p className="text-sm font-semibold text-amber-900">Temporary password for {email}</p>
       <p className="mt-1 text-xs text-amber-900">
         Shown only once. Share it with the user through a secure channel (not email or chat). They must replace it at first
@@ -79,8 +80,7 @@ export function TemporaryPasswordNotice({
 }
 
 export function FormRow({ children }: { children: ReactNode }) {
-  return <div className="grid gap-4 sm:grid-cols-2">{children}</div>;
+  return <div className="grid gap-3 sm:grid-cols-2">{children}</div>;
 }
 
-export const formatDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+export const formatDate = (iso: string | null) => formatDateTime(iso);

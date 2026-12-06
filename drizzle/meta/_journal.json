@@ -43,6 +43,13 @@
       "when": 1796470132951,
       "tag": "0005_workbook_activity_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796569792368,
+      "tag": "0006_assignment_cc_emails",
+      "breakpoints": true
     }
   ]
 }

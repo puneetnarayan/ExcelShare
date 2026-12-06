@@ -170,5 +170,5 @@ function CategoryForm({
       </div>
     </form>
   );
-  return inline ? body : <Card title="New category" className="mb-6"><div className="p-5">{body}</div></Card>;
+  return inline ? body : <Card title="New category" className="mb-3"><div className="p-3">{body}</div></Card>;
 }

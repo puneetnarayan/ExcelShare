@@ -44,7 +44,7 @@ export function ExportDialog(props: Props) {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-navy-900/40 p-4" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} data-testid="export-dialog" className="w-full max-w-md space-y-4 rounded-lg bg-white p-5 shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label={title} data-testid="export-dialog" className="w-full max-w-md space-y-2.5 rounded-lg bg-white p-3 shadow-xl">
         <h2 className="text-base font-semibold text-navy-900">{title}</h2>
         {hint && <p className="text-xs text-navy-600">{hint}</p>}
         <ErrorNote message={error} />

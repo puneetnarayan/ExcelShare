@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import type { AdminUser } from '@shared/schemas/admin';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -41,7 +42,7 @@ export function LiveVendorDetailPage() {
     return (
       <>
         <ErrorNote message={error ?? 'Vendor not found'} />
-        <Link to="/admin/vendors" className="text-sm underline">
+        <Link to="/admin/vendors" className="text-sm">
           Back to vendors
         </Link>
       </>
@@ -109,8 +110,8 @@ export function LiveVendorDetailPage() {
           </>
         }
       />
-      <p className="-mt-3 mb-4 text-xs text-navy-500">
-        <Link to="/admin/vendors" className="underline">
+      <p className="-mt-3 mb-2.5 text-xs text-navy-500">
+        <Link to="/admin/vendors">
           ← All vendors
         </Link>
       </p>
@@ -128,7 +129,7 @@ export function LiveVendorDetailPage() {
             {
               header: 'Workbook',
               cell: (w) => (
-                <Link className="font-medium text-navy-800 underline-offset-2 hover:underline" to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`}>
+                <Link to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`}>
                   {w.fileName}
                 </Link>
               ),
@@ -137,7 +138,7 @@ export function LiveVendorDetailPage() {
             {
               header: 'Master workbook',
               cell: (w) => (
-                <Link className="underline-offset-2 hover:underline" to={`/admin/workbooks/${w.masterWorkbookId}`}>
+                <Link to={`/admin/workbooks/${w.masterWorkbookId}`}>
                   {w.masterName}
                 </Link>
               ),
@@ -149,7 +150,7 @@ export function LiveVendorDetailPage() {
               header: '',
               cell: (w) => (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Link to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`}>
+                  <Link to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`} data-plain>
                     <Button size="sm" variant="secondary">
                       Open
                     </Button>
@@ -260,7 +261,7 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
   }
   return (
     <Card title="Vendor details">
-      <form onSubmit={submit} className="space-y-4 p-5">
+      <form onSubmit={submit} className="space-y-2.5 p-3">
         <ErrorNote message={error} />
         <FormRow>
           <Field label="Code" hint="Changing it renames this vendor's workbooks (e.g. BHQ_PLC_ABB)" value={form.code} onChange={(e) => set('code')({ target: { value: e.target.value.toUpperCase() } })} required />
@@ -301,7 +302,7 @@ function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (em
     }
   }
   return (
-    <form onSubmit={submit} className="space-y-4 border-b border-navy-100 p-5">
+    <form onSubmit={submit} className="space-y-2.5 border-b border-navy-100 p-3">
       <ErrorNote message={error} />
       <FormRow>
         <Field label="Full name" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} required />

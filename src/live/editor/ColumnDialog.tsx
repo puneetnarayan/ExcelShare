@@ -66,12 +66,12 @@ export function ColumnDialog({
         role="dialog"
         aria-modal="true"
         aria-label={column ? 'Edit column' : 'Add column'}
-        className="w-full max-w-lg space-y-4 rounded-lg bg-white p-5 shadow-xl"
+        className="w-full max-w-lg space-y-2.5 rounded-lg bg-white p-3 shadow-xl"
       >
         <h2 className="text-base font-semibold text-navy-900">{column ? 'Edit column' : 'Add column'}</h2>
         <ErrorNote message={error} />
         <Field label="Header" value={header} onChange={(e) => setHeader(e.target.value)} maxLength={200} autoFocus />
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <SelectField label="Type" value={dataType} onChange={(e) => setDataType(e.target.value as ColumnDataType)}>
             {COLUMN_TYPE_ORDER.map((t) => (
               <option key={t} value={t}>

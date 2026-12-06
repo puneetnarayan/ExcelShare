@@ -50,6 +50,7 @@ export const vendorApi = {
     api.put<{ result: { versions: { rowId: string; columnId: string; version: number }[] } }>(`/api/vendor/workbooks/${id}/sheets/${sheetId}/responses`, body, opts),
   missingRequired: (id: string) => api.get<{ missingCount: number; missing: MissingRequired[] }>(`/api/vendor/workbooks/${id}/missing-required`),
   submit: (id: string) => api.post<Record<string, unknown>>(`/api/vendor/workbooks/${id}/submit`),
+  emailCopy: (id: string) => api.post<{ result: 'sent' | 'duplicate' | 'failed' | 'skipped'; to: string[]; cc: string[]; fileName: string; error?: string }>(`/api/vendor/workbooks/${id}/email-copy`),
   // Activity tracking (Admin notifications / working time). Best effort: callers must ignore failures.
   activityStart: (id: string, clientId: string) => api.post<{ tracked: boolean; heartbeatSeconds: number }>(`/api/vendor/workbooks/${id}/activity/start`, { clientId }),
   activityHeartbeat: (id: string, clientId: string, active: boolean) => api.post<{ tracked: boolean; heartbeatSeconds: number }>(`/api/vendor/workbooks/${id}/activity/heartbeat`, { clientId, active }),

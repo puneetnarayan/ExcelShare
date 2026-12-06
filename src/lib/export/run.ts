@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../../shared/format-datetime.js';
 import type { Comparison } from '../../../shared/schemas/comparison.js';
 import { adminApi } from '../admin-api';
 import { api } from '../api';
@@ -9,7 +10,7 @@ import type { ExportOptions, ExportSheet, WorkbookExport } from './types.js';
 
 /* Orchestration: fetch the saved data the Admin may already read, build the file in the browser, download it, audit it. */
 
-const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+const stamp = () => formatDateTime(new Date());
 
 async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat, kind: 'master_workbook' | 'vendor_workbook' | 'comparison', id: string): Promise<string> {
   const fileName = exportFileName(parts, format);

@@ -2,7 +2,7 @@ import { Badge, statusTone } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
-import { Link } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { api } from '@/lib/api';
 import { vendorApi } from '@/live/vendor-api';
 import { useLoad } from '@/lib/use-load';
@@ -20,7 +20,7 @@ export function LiveVendorHome() {
       {loading && !data && <Spinner label="Loading" />}
       {data?.vendor && (
         <Card title="Your company">
-          <dl className="grid gap-3 p-5 text-sm sm:grid-cols-3">
+          <dl className="grid gap-3 p-3 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-xs uppercase tracking-wide text-navy-500">Vendor</dt>
               <dd className="mt-0.5 font-medium">{data.vendor.name}</dd>
@@ -37,14 +37,14 @@ export function LiveVendorHome() {
             </div>
           </dl>
           {list.data && list.data.workbooks.length === 0 && (
-            <p className="border-t border-navy-100 px-5 py-4 text-sm text-navy-600">No workbooks have been assigned to you yet.</p>
+            <p className="border-t border-navy-100 px-3 py-4 text-sm text-navy-600">No workbooks have been assigned to you yet.</p>
           )}
           {list.data && list.data.workbooks.length > 0 && (
             <ul className="divide-y divide-navy-100 border-t border-navy-100" data-testid="vendor-workbooks">
               {list.data.workbooks.map((w) => (
-                <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+                <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-sm">
                   <div>
-                    <Link to={`/vendor/workbooks/${w.id}`} className="font-medium text-navy-900 underline-offset-2 hover:underline">
+                    <Link to={`/vendor/workbooks/${w.id}`}>
                       {w.fileName}
                     </Link>
                     <p className="text-xs text-navy-500">

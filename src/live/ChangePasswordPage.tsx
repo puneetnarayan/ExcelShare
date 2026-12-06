@@ -48,7 +48,7 @@ export function ChangePasswordPage() {
         <p className="mb-5 text-center text-sm text-navy-600">
           {user.mustChangePassword ? 'You signed in with a temporary password. Choose a new one to continue.' : 'Choose a new password for your account.'}
         </p>
-        <form onSubmit={submit} noValidate className="space-y-4 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
+        <form onSubmit={submit} noValidate className="space-y-2.5 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
           <ErrorNote message={error} />
           <Field label={user.mustChangePassword ? 'Temporary password' : 'Current password'} type="password" autoComplete="current-password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} disabled={busy} />
           <Field label="New password" type="password" autoComplete="new-password" hint="At least 12 characters" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} disabled={busy} />

@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
@@ -83,7 +84,7 @@ export function WorkbookEditorPage() {
     return (
       <>
         <ErrorNote message={wb.error} />
-        <Link to="/admin/workbooks" className="text-sm underline">
+        <Link to="/admin/workbooks" className="text-sm">
           Back to master workbooks
         </Link>
       </>
@@ -94,7 +95,7 @@ export function WorkbookEditorPage() {
   return (
     <>
       {archivedWorkbook && (
-        <p role="status" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <p role="status" className="mb-2.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           This workbook is archived and read-only. Restore it to make changes.
         </p>
       )}

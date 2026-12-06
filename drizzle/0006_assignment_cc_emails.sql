@@ -1,0 +1,1 @@
+ALTER TABLE "vendor_assignments" ADD COLUMN "cc_emails" text[] DEFAULT '{}'::text[] NOT NULL;

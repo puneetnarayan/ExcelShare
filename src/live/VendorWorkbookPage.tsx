@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
@@ -53,6 +54,9 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const [submitting, setSubmitting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [mailNote, setMailNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mailing, setMailing] = useState(false);
+  const [emailAfterSubmit, setEmailAfterSubmit] = useState(true);
 
   const engineApi = useMemo<EngineApi>(
     () => ({
@@ -75,6 +79,22 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
     setReloadKey((k) => k + 1);
   }, []);
 
+  /** E-mails the submitted Excel file to the vendor's configured address (Cc: the package's Cc list). */
+  async function sendCopy() {
+    setMailing(true);
+    try {
+      const r = await vendorApi.emailCopy(id);
+      const who = `${r.to.join(', ')}${r.cc.length ? ` (Cc: ${r.cc.join(', ')})` : ''}`;
+      if (r.result === 'sent') setMailNote({ ok: true, text: `Excel copy ${r.fileName} was e-mailed to ${who}.` });
+      else if (r.result === 'duplicate') setMailNote({ ok: true, text: 'An Excel copy was just e-mailed; wait a minute before sending another.' });
+      else setMailNote({ ok: false, text: `The Excel copy was not sent${r.error ? `: ${r.error}` : '.'}` });
+    } catch (e) {
+      setMailNote({ ok: false, text: `The Excel copy was not sent: ${errorMessage(e)}` });
+    } finally {
+      setMailing(false);
+    }
+  }
+
   async function submit(controller: { flush(): Promise<void>; hasUnsavedChanges(): boolean } | null) {
     setSubmitting(true);
     setSubmitError(null);
@@ -82,6 +102,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
       await controller?.flush();
       if (controller?.hasUnsavedChanges()) throw new Error('Your latest answers could not be saved yet. Fix the problem shown above, then submit again.');
       await vendorApi.submit(id);
+      if (emailAfterSubmit) await sendCopy();
       reload();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && (e.details as { missing?: MissingRequired[] } | undefined)?.missing) {
@@ -99,7 +120,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
     return (
       <>
         <ErrorNote message={wb.error} />
-        <Link to="/vendor" className="text-sm underline">
+        <Link to="/vendor" className="text-sm">
           Back to my workbooks
         </Link>
       </>
@@ -119,6 +140,14 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
       {!workbook.canEdit && (
         <p role="status" className="mb-3 rounded-md border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-800">
           {workbook.status === 'ACCEPTED' ? 'This workbook has been approved and is read-only.' : 'This workbook is read-only because it has been submitted.'}
+        </p>
+      )}
+      {mailNote && (
+        <p role="status" data-testid="mail-note" className={`mb-1 rounded-md border px-3 py-1.5 text-sm ${mailNote.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-800'}`}>
+          {mailNote.text}{' '}
+          <button type="button" className="btn-link" onClick={() => setMailNote(null)}>
+            Dismiss
+          </button>
         </p>
       )}
       {submitError && (
@@ -170,7 +199,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                         Export to Excel / PDF
                       </Button>
                       {workbook.masterWorkbookId && (
-                        <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm underline">
+                        <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm">
                           Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
                         </Link>
                       )}
@@ -190,8 +219,19 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     </>
                   )}
                   {!admin && workbook.canEdit && (
-                    <Button data-testid="submit-workbook" disabled={submitting || !controller} onClick={() => void submit(controller)}>
-                      {submitting ? 'Submitting…' : 'Submit workbook'}
+                    <>
+                      <label className="flex items-center gap-2 text-xs text-navy-700">
+                        <input type="checkbox" data-testid="email-after-submit" checked={emailAfterSubmit} onChange={(e) => setEmailAfterSubmit(e.target.checked)} />
+                        E-mail the Excel file to our configured address after submitting
+                      </label>
+                      <Button data-testid="submit-workbook" disabled={submitting || !controller} onClick={() => void submit(controller)}>
+                        {submitting ? 'Submitting…' : 'Submit workbook'}
+                      </Button>
+                    </>
+                  )}
+                  {!admin && !workbook.canEdit && (workbook.status === 'SUBMITTED' || workbook.status === 'ACCEPTED') && (
+                    <Button data-testid="email-copy" variant="secondary" disabled={mailing} onClick={() => void sendCopy()}>
+                      {mailing ? 'Sending…' : 'E-mail Excel copy'}
                     </Button>
                   )}
                 </PageMenu>

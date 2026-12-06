@@ -28,7 +28,7 @@ export function ConfirmDialog({
   }, [onCancel]);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/40 p-4" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" className="w-full max-w-md rounded-lg bg-white p-3 shadow-xl">
         <h2 id="confirm-title" className="text-base font-semibold text-navy-900">
           {title}
         </h2>
@@ -38,11 +38,11 @@ export function ConfirmDialog({
             ref={cancelRef}
             type="button"
             onClick={onCancel}
-            className="inline-flex h-9 items-center rounded-md border border-navy-200 bg-white px-3.5 text-sm font-medium text-navy-900 hover:bg-navy-50"
+            className="btn btn-secondary h-8 px-3 text-sm"
           >
             Cancel
           </button>
-          <Button onClick={onConfirm} disabled={busy} className={danger ? 'bg-red-700 hover:bg-red-800' : ''}>
+          <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={busy}>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         </div>

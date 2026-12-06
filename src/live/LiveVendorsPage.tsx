@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -40,7 +40,7 @@ export function LiveVendorsPage() {
       )}
       {secret && <TemporaryPasswordNotice email={secret.email} password={secret.password} onDismiss={() => setSecret(null)} />}
       <form
-        className="mb-4 flex flex-wrap items-end gap-3"
+        className="mb-2.5 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           setApplied({ q: q.trim(), status });
@@ -68,7 +68,7 @@ export function LiveVendorsPage() {
             {
               header: 'Vendor',
               cell: (v) => (
-                <Link className="font-medium text-navy-800 underline-offset-2 hover:underline" to={`/admin/vendors/${v.id}`}>
+                <Link to={`/admin/vendors/${v.id}`}>
                   {v.name}
                 </Link>
               ),
@@ -84,7 +84,7 @@ export function LiveVendorsPage() {
                       <li key={w.id} className="flex items-center gap-2">
                         <span className="font-mono text-xs">{w.code}</span>
                         <Badge tone={statusTone(w.status)}>{w.status.replace('_', ' ')}</Badge>
-                        <Link to={`/admin/vendor-workbooks/${w.id}`}>
+                        <Link to={`/admin/vendor-workbooks/${w.id}`} data-plain>
                           <Button size="sm" variant="secondary">
                             Open
                           </Button>
@@ -156,8 +156,8 @@ function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; p
   }
 
   return (
-    <Card title="New vendor" className="mb-6">
-      <form onSubmit={submit} className="space-y-4 p-5">
+    <Card title="New vendor" className="mb-3">
+      <form onSubmit={submit} className="space-y-2.5 p-3">
         <ErrorNote message={error} />
         <FormRow>
           <Field label="Code" hint="Create each vendor ONCE (e.g. ABB). Workbook names are built per category: BHQ_PLC + ABB = BHQ_PLC_ABB, BHQ_CCTV + ABB = BHQ_CCTV_ABB" value={form.code} onChange={set('code')} required />

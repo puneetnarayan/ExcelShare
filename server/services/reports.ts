@@ -1,0 +1,165 @@
+import { eq, sql } from 'drizzle-orm';
+import type { ConnectionsReport, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
+import type { Database } from '../db/client.js';
+import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendorMembers, vendorWorkbooks, vendors } from '../db/schema/index.js';
+
+/** Package = master workbook. Everything here is read-only. */
+
+export async function connectionsReport(db: Database): Promise<ConnectionsReport> {
+  const rows = await db
+    .select({
+      assignmentId: vendorAssignments.id,
+      status: vendorAssignments.status,
+      vendorId: vendors.id,
+      vendorCode: vendors.code,
+      vendorName: vendors.name,
+      toEmail: vendors.contactEmail,
+      ccEmails: vendorAssignments.ccEmails,
+      packageId: masterWorkbooks.id,
+      packageCode: masterWorkbooks.code,
+      packageName: masterWorkbooks.name,
+      vendorWorkbookCode: vendorWorkbooks.code,
+    })
+    .from(vendorAssignments)
+    .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
+    .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorAssignments.masterWorkbookId))
+    .leftJoin(vendorWorkbooks, eq(vendorWorkbooks.assignmentId, vendorAssignments.id));
+  const members = await db
+    .select({ email: users.email, name: users.displayName, active: users.isActive, vendorId: vendors.id, vendorName: vendors.name })
+    .from(vendorMembers)
+    .innerJoin(users, eq(users.id, vendorMembers.userId))
+    .innerJoin(vendors, eq(vendors.id, vendorMembers.vendorId));
+  return { assignments: rows, users: members };
+}
+
+/* ----------------------------------------------------------------- storage */
+
+type Raw = { vendor_id: string | null; master_id: string | null; b: string | number };
+
+/**
+ * Payload bytes (PostgreSQL's pg_column_size of each row) attributed to a vendor and/or a package. It is the size of the
+ * stored rows, not of the files on disk: indexes, free space and system tables are NOT included, so the attributed
+ * total is always below the database size reported by PostgreSQL.
+ */
+async function attributedRows(db: Database): Promise<{ vendorId: string | null; masterId: string | null; bytes: number }[]> {
+  const result = (await db.execute(sql`
+    select vw.vendor_id, vw.master_workbook_id as master_id, sum(pg_column_size(r.*))::bigint as b
+      from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id join vendor_workbooks vw on vw.id = vs.vendor_workbook_id group by 1, 2
+    union all select vw.vendor_id, vw.master_workbook_id, sum(pg_column_size(s.*))::bigint from submissions s join vendor_workbooks vw on vw.id = s.vendor_workbook_id group by 1, 2
+    union all select vw.vendor_id, vw.master_workbook_id, sum(pg_column_size(s.*))::bigint from vendor_sheets s join vendor_workbooks vw on vw.id = s.vendor_workbook_id group by 1, 2
+    union all select vw.vendor_id, vw.master_workbook_id, sum(pg_column_size(vw.*))::bigint from vendor_workbooks vw group by 1, 2
+    union all select vw.vendor_id, vw.master_workbook_id, sum(pg_column_size(h.*))::bigint from cell_change_history h join vendor_workbooks vw on vw.id = h.vendor_workbook_id group by 1, 2
+    union all select vw.vendor_id, vw.master_workbook_id, sum(pg_column_size(a.*))::bigint from workbook_visits a join vendor_workbooks vw on vw.id = a.vendor_workbook_id group by 1, 2
+    union all select vw.vendor_id, vw.master_workbook_id, sum(pg_column_size(a.*))::bigint from workbook_sessions a join vendor_workbooks vw on vw.id = a.vendor_workbook_id group by 1, 2
+    union all select vw.vendor_id, vw.master_workbook_id, sum(pg_column_size(a.*))::bigint from notification_log a join vendor_workbooks vw on vw.id = a.vendor_workbook_id group by 1, 2
+    union all select a.vendor_id, a.master_workbook_id, sum(pg_column_size(a.*))::bigint from vendor_assignments a group by 1, 2
+    union all select null::uuid, ms.master_workbook_id, sum(pg_column_size(ms.*))::bigint from master_sheets ms group by 1, 2
+    union all select null::uuid, ms.master_workbook_id, sum(pg_column_size(t.*))::bigint from master_columns t join master_sheets ms on ms.id = t.sheet_id group by 1, 2
+    union all select null::uuid, ms.master_workbook_id, sum(pg_column_size(t.*))::bigint from master_rows t join master_sheets ms on ms.id = t.sheet_id group by 1, 2
+    union all select null::uuid, ms.master_workbook_id, sum(pg_column_size(t.*))::bigint from master_cells t join master_sheets ms on ms.id = t.sheet_id group by 1, 2
+    union all select null::uuid, h.master_workbook_id, sum(pg_column_size(h.*))::bigint from cell_change_history h where h.vendor_workbook_id is null group by 1, 2
+  `)) as unknown as { rows?: Raw[] } & Raw[];
+  const rows = result.rows ?? result;
+  return rows.map((r) => ({ vendorId: r.vendor_id, masterId: r.master_id, bytes: Number(r.b) || 0 }));
+}
+
+async function databaseFacts(db: Database): Promise<{ name: string | null; bytes: number | null }> {
+  try {
+    const res = (await db.execute(sql`select current_database() as name, pg_database_size(current_database())::bigint as size`)) as unknown as { rows?: { name?: string; size?: string | number }[] } & { name?: string; size?: string | number }[];
+    const row = res.rows?.[0] ?? res[0];
+    return { name: row?.name ?? null, bytes: row?.size === undefined ? null : Number(row.size) };
+  } catch {
+    return { name: null, bytes: null };
+  }
+}
+
+export async function storageReport(db: Database, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<StorageReport> {
+  const [attributed, vendorList, packageList, facts, neon] = await Promise.all([
+    attributedRows(db),
+    db.select({ id: vendors.id, code: vendors.code, name: vendors.name }).from(vendors),
+    db
+      .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, category: procurementCategories.code })
+      .from(masterWorkbooks)
+      .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId)),
+    databaseFacts(db),
+    neonCapacity(env, fetchImpl),
+  ]);
+  const vendorBytes = new Map<string, number>();
+  const pkgMaster = new Map<string, number>();
+  const pkgVendor = new Map<string, number>();
+  const pkgVendors = new Map<string, Set<string>>();
+  let total = 0;
+  for (const r of attributed) {
+    total += r.bytes;
+    if (r.vendorId) vendorBytes.set(r.vendorId, (vendorBytes.get(r.vendorId) ?? 0) + r.bytes);
+    if (r.masterId) {
+      (r.vendorId ? pkgVendor : pkgMaster).set(r.masterId, ((r.vendorId ? pkgVendor : pkgMaster).get(r.masterId) ?? 0) + r.bytes);
+      if (r.vendorId) pkgVendors.set(r.masterId, (pkgVendors.get(r.masterId) ?? new Set()).add(r.vendorId));
+    }
+  }
+  const vRows: StorageRow[] = vendorList.map((v) => ({ id: v.id, code: v.code, name: v.name, bytes: vendorBytes.get(v.id) ?? 0 })).sort((a, b) => b.bytes - a.bytes);
+  const pRows: PackageStorageRow[] = packageList
+    .map((p) => {
+      const m = pkgMaster.get(p.id) ?? 0;
+      const v = pkgVendor.get(p.id) ?? 0;
+      return { id: p.id, code: p.code, name: p.name, bytes: m + v, masterBytes: m, vendorBytes: v, vendors: pkgVendors.get(p.id)?.size ?? 0 };
+    })
+    .sort((a, b) => b.bytes - a.bytes);
+  return { databaseBytes: facts.bytes, databaseName: facts.name, vendors: vRows, packages: pRows, attributedBytes: total, neon };
+}
+
+/* ------------------------------------------------------------ Neon capacity */
+
+const GIB = 1024 ** 3;
+const NEON_API = 'https://console.neon.tech/api/v2';
+const CAPACITY_CACHE_MS = 60_000;
+let capacityCache: { at: number; key: string; value: NeonCapacity } | null = null;
+export function resetNeonCapacityCache(): void {
+  capacityCache = null;
+}
+
+function limits(env: NodeJS.ProcessEnv) {
+  const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+  // Defaults are the Neon Free plan limits stated in Neon's plans documentation (1 GB per project, 20 GB in total).
+  return { perProject: num(env.NEON_PROJECT_LIMIT_GB, 1) * GIB, total: num(env.NEON_TOTAL_LIMIT_GB, 20) * GIB };
+}
+
+/**
+ * Storage of EVERY project in the Neon account (all apps that use it), from Neon's API.
+ * Needs NEON_API_KEY (server-side only; never sent to the browser or logged). Without it the report says so.
+ */
+export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<NeonCapacity> {
+  const { perProject, total } = limits(env);
+  const base: NeonCapacity = { configured: false, perProjectLimitBytes: perProject, totalLimitBytes: total, usedBytes: 0, projects: [], fetchedAt: null };
+  const key = env.NEON_API_KEY?.trim();
+  if (!key) return base;
+  if (capacityCache && capacityCache.key === key && Date.now() - capacityCache.at < CAPACITY_CACHE_MS) return capacityCache.value;
+  const get = async <T>(path: string): Promise<T> => {
+    const res = await fetchImpl(`${NEON_API}${path}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`Neon API responded ${res.status}`);
+    return (await res.json()) as T;
+  };
+  try {
+    const org = env.NEON_ORG_ID?.trim();
+    const list = await get<{ projects?: { id: string; name: string }[] }>(`/projects?limit=100${org ? `&org_id=${encodeURIComponent(org)}` : ''}`);
+    const projects: NeonProjectUsage[] = [];
+    const items = list.projects ?? [];
+    for (let i = 0; i < items.length; i += 5) {
+      const chunk = await Promise.all(
+        items.slice(i, i + 5).map(async (p) => {
+          const b = await get<{ branches?: { logical_size?: number | null }[] }>(`/projects/${encodeURIComponent(p.id)}/branches`);
+          const branches = b.branches ?? [];
+          return { id: p.id, name: p.name, usedBytes: branches.reduce((s, x) => s + (x.logical_size ?? 0), 0), limitBytes: perProject, branches: branches.length };
+        }),
+      );
+      projects.push(...chunk);
+    }
+    projects.sort((a, b) => b.usedBytes - a.usedBytes);
+    const value: NeonCapacity = { ...base, configured: true, projects, usedBytes: projects.reduce((s, p) => s + p.usedBytes, 0), fetchedAt: new Date().toISOString() };
+    capacityCache = { at: Date.now(), key, value };
+    return value;
+  } catch (err) {
+    // The message never contains the key (it is only ever sent in a header).
+    return { ...base, configured: true, error: err instanceof Error ? err.message.slice(0, 200) : 'Neon API request failed' };
+  }
+}

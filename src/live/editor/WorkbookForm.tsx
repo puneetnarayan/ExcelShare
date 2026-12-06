@@ -48,7 +48,7 @@ export function WorkbookForm({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-navy-900/40 p-4" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={submitLabel} className="w-full max-w-lg space-y-4 rounded-lg bg-white p-5 shadow-xl">
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={submitLabel} className="w-full max-w-lg space-y-2.5 rounded-lg bg-white p-3 shadow-xl">
         <h2 className="text-base font-semibold text-navy-900">{submitLabel}</h2>
         <ErrorNote message={error} />
         {initial.code !== undefined && <Field label="Workbook code" hint="A label only: linked vendor workbooks keep working if you change it" value={v.code ?? ''} onChange={(e) => setV({ ...v, code: e.target.value.toUpperCase() })} maxLength={60} />}

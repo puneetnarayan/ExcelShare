@@ -92,7 +92,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-navy-900/40 p-4" role="presentation">
-      <div role="dialog" aria-modal="true" aria-label="Import Excel workbook" data-testid="import-dialog" className="my-8 w-full max-w-3xl space-y-4 rounded-lg bg-white p-5 shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label="Import Excel workbook" data-testid="import-dialog" className="my-8 w-full max-w-3xl space-y-2.5 rounded-lg bg-white p-3 shadow-xl">
         <h2 className="text-base font-semibold text-navy-900">Import an Excel workbook</h2>
         <ErrorNote message={error} />
         {partialId && error && (
@@ -141,7 +141,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
         )}
 
         {preview && (
-          <div className="space-y-4" data-testid="import-preview">
+          <div className="space-y-2.5" data-testid="import-preview">
             <p className="text-sm text-navy-700">
               <span className="font-medium">{preview.fileName}</span>: {preview.sheets.length} worksheet{preview.sheets.length === 1 ? '' : 's'} found. Review what will be imported.
             </p>
