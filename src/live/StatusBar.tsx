@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { formatDateTime } from '@shared/format-datetime';
 import { api } from '@/lib/api';
 
 interface DbStatus {
@@ -100,7 +101,7 @@ export function StatusBar() {
       {data && data.storageUsedBytes != null && <span data-testid="status-storage">Storage used: {formatBytes(data.storageUsedBytes)}</span>}
       {data && data.storageUsedBytes === null && <span>Storage: not available</span>}
       <span className="ml-auto text-navy-500" data-testid="status-checked">
-        {when ? `Last successful check: ${when.toLocaleTimeString()}` : state === 'unavailable' ? 'No successful check yet' : ''}
+        {when ? `Last successful check: ${formatDateTime(when)}` : state === 'unavailable' ? 'No successful check yet' : ''}
       </span>
       {state === 'unavailable' && (
         <button type="button" className="underline" onClick={() => void check()}>

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { TrashButton } from '@/components/ui/TrashButton';
 import { Button } from '@/components/ui/Button';
@@ -66,7 +67,7 @@ export function LiveMasterWorkbooksPage() {
           </div>
         }
       />
-      <form onSubmit={search} className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" role="search">
+      <form onSubmit={search} className="mb-2.5 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" role="search">
         <Field label="Search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Name, code or description" />
         <SelectField label="Category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
           <option value="">All categories</option>
@@ -104,7 +105,7 @@ export function LiveMasterWorkbooksPage() {
               header: 'Workbook',
               cell: (w) => (
                 <div>
-                  <Link to={`/admin/workbooks/${w.id}`} className="font-medium text-navy-900 underline-offset-2 hover:underline">
+                  <Link to={`/admin/workbooks/${w.id}`}>
                     {w.name}
                   </Link>
                   <p className="font-mono text-xs text-navy-500">{w.code}</p>
@@ -122,9 +123,9 @@ export function LiveMasterWorkbooksPage() {
               header: 'Actions',
               cell: (w) => (
                 <div className="flex gap-1">
-                  <Button variant="secondary" onClick={() => navigate(`/admin/workbooks/${w.id}`)}>
+                  <Link to={`/admin/workbooks/${w.id}`} data-plain className="btn btn-secondary h-8 px-3 text-sm">
                     {w.status === 'ARCHIVED' ? 'View' : 'Open'}
-                  </Button>
+                  </Link>
                   {w.status === 'ARCHIVED' ? (
                     <Button variant="ghost" onClick={() => void setArchived(w, false)}>
                       Restore

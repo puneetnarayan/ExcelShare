@@ -26,8 +26,8 @@ afterAll(async () => t.close());
 
 describe('header dates and locks', () => {
   it('formats short dates for headers', () => {
-    expect(formatHeaderDate('2026-12-05T10:00:00Z', D('2026-12-20'))).toMatch(/^0[4-5] Dec$/);
-    expect(formatHeaderDate('2025-03-09T12:00:00Z', D('2026-12-20'))).toBe('09 Mar 2025');
+    expect(formatHeaderDate('2026-12-05T10:00:00Z')).toMatch(/^0[4-5]-Dec-2026$/);
+    expect(formatHeaderDate('2025-03-09T12:00:00Z')).toMatch(/^(09|10)-Mar-2025$/);
     expect(formatHeaderDate('nonsense')).toBe('');
   });
 

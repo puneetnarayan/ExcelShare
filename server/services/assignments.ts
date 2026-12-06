@@ -58,6 +58,8 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
       vendorCode: vendors.code,
       vendorName: vendors.name,
       vendorStatus: vendors.status,
+      vendorContactEmail: vendors.contactEmail,
+      ccEmails: vendorAssignments.ccEmails,
       vendorWorkbookId: vendorWorkbooks.id,
       workbookCode: vendorWorkbooks.code,
       workbookStatus: vendorWorkbooks.status,
@@ -91,6 +93,8 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
     vendorCode: r.vendorCode,
     vendorName: r.vendorName,
     vendorStatus: r.vendorStatus,
+    vendorContactEmail: r.vendorContactEmail,
+    ccEmails: r.ccEmails,
     assignmentStatus: r.assignmentStatus,
     assignedAt: r.assignedAt.toISOString(),
     vendorWorkbookId: r.vendorWorkbookId,
@@ -283,4 +287,13 @@ export async function syncVendorWorkbookCodes(db: Database, scope: { categoryId?
     renamed++;
   }
   return renamed;
+}
+
+/** Replaces the Cc list of one assignment (vendor + master workbook). Audited. */
+export async function setAssignmentCc(db: Database, assignmentId: string, ccEmails: string[], actor: SessionUser, meta: AuditMeta): Promise<{ ccEmails: string[] }> {
+  const unique = [...new Set(ccEmails)];
+  const [row] = await db.update(vendorAssignments).set({ ccEmails: unique, updatedAt: new Date() }).where(eq(vendorAssignments.id, assignmentId)).returning({ id: vendorAssignments.id, masterWorkbookId: vendorAssignments.masterWorkbookId });
+  if (!row) throw notFound();
+  await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'assignment.cc_updated', entityType: 'vendor_assignment', entityId: assignmentId, masterWorkbookId: row.masterWorkbookId, metadata: { count: unique.length }, ...meta });
+  return { ccEmails: unique };
 }

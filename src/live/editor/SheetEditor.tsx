@@ -1,4 +1,5 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
+import { formatDateTime } from '@shared/format-datetime';
 import { checkCellValue } from '@shared/cell-values';
 import type { MasterCell, MasterColumn, MasterRow } from '@shared/schemas/master-workbook';
 import { Button } from '@/components/ui/Button';
@@ -20,7 +21,7 @@ const without = <T,>(o: Record<string, T>, k: string) => {
 };
 
 const iconBtn =
-  'inline-flex size-6 items-center justify-center rounded text-xs text-navy-600 hover:bg-navy-200 disabled:cursor-not-allowed disabled:text-navy-300 disabled:hover:bg-transparent';
+  'btn btn-ghost size-6 text-xs';
 
 /**
  * The spreadsheet-style editor for ONE worksheet. Cells save when you leave them (blur / Enter /
@@ -151,7 +152,7 @@ export function SheetEditor({
         ? { text: 'Saving…', tone: 'text-navy-600' }
         : unsaved > 0
           ? { text: 'Unsaved changes', tone: 'text-amber-700' }
-          : { text: lastSavedAt ? `All changes saved at ${lastSavedAt.toLocaleTimeString()}` : 'All changes saved', tone: 'text-emerald-700' };
+          : { text: lastSavedAt ? `All changes saved at ${formatDateTime(lastSavedAt)}` : 'All changes saved', tone: 'text-emerald-700' };
 
   return (
     <div>
@@ -250,7 +251,7 @@ export function SheetEditor({
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={columns.length + 1} className="px-6 py-10 text-center text-navy-600">
+                  <td colSpan={columns.length + 1} className="px-6 py-5 text-center text-navy-600">
                     No rows yet. {editable ? 'Use “Add row” to create the first one.' : ''}
                   </td>
                 </tr>

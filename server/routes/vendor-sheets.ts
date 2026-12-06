@@ -4,6 +4,7 @@ import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { notFound } from '../http/errors.js';
 import { createRouter } from '../http/router.js';
 import { defineRoute, endpoint } from '../http/route.js';
+import { emailSubmissionCopy } from '../services/submission-copy.js';
 import { endActivity, heartbeat, notifySubmitted, startActivity } from '../services/activity.js';
 import {
   findMissingRequired,
@@ -81,6 +82,12 @@ const submit = defineRoute({
     },
   }),
 });
+const emailCopy = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorWorkbooks:submit' },
+    handler: async (c) => ({ ...(await emailSubmissionCopy(c.db, c.auth.user, param(c.params, 'id'))) }),
+  }),
+});
 const activityStart = defineRoute({
   POST: endpoint({
     policy: { permission: 'vendorActivity:track' },
@@ -109,6 +116,7 @@ export const vendorSheetsRouter = createRouter([
   { pattern: '/api/vendor/workbooks/:id', route: workbookItem },
   { pattern: '/api/vendor/workbooks/:id/missing-required', route: validate },
   { pattern: '/api/vendor/workbooks/:id/submit', route: submit },
+  { pattern: '/api/vendor/workbooks/:id/email-copy', route: emailCopy },
   { pattern: '/api/vendor/workbooks/:id/activity/start', route: activityStart },
   { pattern: '/api/vendor/workbooks/:id/activity/heartbeat', route: activityHeartbeat },
   { pattern: '/api/vendor/workbooks/:id/activity/end', route: activityEnd },

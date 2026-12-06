@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { setupAdminSchema, type SetupStatus } from '@shared/schemas/setup';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
@@ -49,10 +49,10 @@ export default function SetupPage() {
   if (done) {
     return (
       <Shell>
-        <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-900">
+        <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm text-emerald-900">
           The Admin account has been created and setup is now closed.
         </p>
-        <Link to="/login" className="mt-4 block text-center text-sm font-medium text-navy-800 underline">
+        <Link to="/login" className="mt-4 block text-center text-sm">
           Go to sign in
         </Link>
       </Shell>
@@ -61,9 +61,9 @@ export default function SetupPage() {
   if (data && !data.available) {
     return (
       <Shell>
-        <p role="status" className="rounded-md border border-navy-200 bg-white px-3 py-3 text-sm text-navy-800">{REASON_TEXT[data.reason]}</p>
+        <p role="status" className="rounded-md border border-navy-200 bg-white px-3 py-1.5 text-sm text-navy-800">{REASON_TEXT[data.reason]}</p>
         {data.reason === 'completed' && (
-          <Link to="/login" className="mt-4 block text-center text-sm font-medium text-navy-800 underline">
+          <Link to="/login" className="mt-4 block text-center text-sm">
             Go to sign in
           </Link>
         )}
@@ -74,7 +74,7 @@ export default function SetupPage() {
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
     <Shell>
-      <form onSubmit={submit} noValidate className="space-y-4 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
+      <form onSubmit={submit} noValidate className="space-y-2.5 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
         <ErrorNote message={formError} />
         <Field label="Setup secret" type="password" autoComplete="off" hint="The ADMIN_SETUP_SECRET value from the Vercel Preview environment" value={form.setupSecret} onChange={set('setupSecret')} disabled={busy} />
         <Field label="Admin name" autoComplete="name" value={form.displayName} onChange={set('displayName')} disabled={busy} />
@@ -93,7 +93,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center bg-navy-50/60 px-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 text-center">
+        <div className="mb-3 text-center">
           <span className="mx-auto mb-3 grid size-10 place-items-center rounded-lg bg-navy-900 text-base font-bold text-white">B</span>
           <h1 className="text-xl font-semibold text-navy-900">Initial administrator setup</h1>
           <p className="mt-1 text-sm text-navy-600">Preview environment only · one-time</p>

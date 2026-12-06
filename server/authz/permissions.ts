@@ -22,6 +22,7 @@ export const PERMISSIONS = {
   'comparison:read': ['ADMIN'],
   'export:run': ['ADMIN'],
   'activity:read': ['ADMIN'],
+  'reports:read': ['ADMIN'],
   'activity:write': ['ADMIN'],
   'vendorActivity:track': ['VENDOR_ADMIN', 'VENDOR_MEMBER'],
   'auditLogs:read': ['ADMIN'],

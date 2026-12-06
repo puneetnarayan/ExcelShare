@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 
@@ -25,7 +25,7 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const links: [string, string][] = user.role === 'ADMIN'
-    ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Procurement categories'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity']]
+    ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Procurement categories'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/connections', 'Package connections'], ['/admin/storage', 'Storage usage (MB)']]
     : [['/vendor', 'My workbooks']];
   return (
     <div ref={box} className="relative">
@@ -42,7 +42,7 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
           {children && <div className="space-y-2 border-t border-navy-100 pt-3">{children}</div>}
           <nav aria-label="Main" className="grid gap-0.5 border-t border-navy-100 pt-3">
             {links.map(([to, label]) => (
-              <Link key={to} to={to} className="rounded px-2 py-1.5 text-sm text-navy-800 hover:bg-navy-50">
+              <Link key={to} to={to} className="rounded px-2 py-1.5 text-sm hover:bg-orange-100">
                 {label}
               </Link>
             ))}

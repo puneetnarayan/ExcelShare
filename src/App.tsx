@@ -9,6 +9,8 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { ChangePasswordPage } from '@/live/ChangePasswordPage';
 import { LiveAdminDashboard } from '@/live/LiveAdminDashboard';
 import { LiveComparisonPage } from '@/live/LiveComparisonPage';
+import { LiveConnectionsPage } from '@/live/LiveConnectionsPage';
+import { LiveStoragePage } from '@/live/LiveStoragePage';
 import { LiveActivityPage } from '@/live/LiveActivityPage';
 import { LiveCategoriesPage } from '@/live/LiveCategoriesPage';
 import { LiveMasterWorkbooksPage } from '@/live/LiveMasterWorkbooksPage';
@@ -55,6 +57,8 @@ export function App() {
           <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
           <Route path="/admin/compare" element={<LiveComparisonPage />} />
           <Route path="/admin/activity" element={<LiveActivityPage />} />
+          <Route path="/admin/connections" element={<LiveConnectionsPage />} />
+          <Route path="/admin/storage" element={<LiveStoragePage />} />
           <Route path="/admin/categories" element={<LiveCategoriesPage />} />
           <Route path="/admin/workbooks" element={<LiveMasterWorkbooksPage />} />
           <Route path="/admin/workbooks/:id" element={<WorkbookEditorPage />} />

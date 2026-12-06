@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
 import type { CompareValue, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -64,7 +65,7 @@ export function LiveComparisonPage() {
           ) : undefined
         }
       />
-      <Card className="mb-4">
+      <Card className="mb-2.5">
         <div className="flex flex-wrap items-end gap-3 p-4">
           <SelectField label="Category" className="w-52" value={categoryId} onChange={(e) => set({ category: e.target.value, workbook: null, vendors: null, sheet: null })}>
             <option value="">All categories</option>
@@ -109,7 +110,7 @@ export function LiveComparisonPage() {
           )}
         </div>
         {comparison && comparison.assigned.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3 border-t border-navy-100 px-4 py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-3 border-t border-navy-100 px-4 py-1.5 text-sm">
             <span className="font-medium text-navy-800">Vendors:</span>
             {comparison.assigned.map((a) => {
               const on = picked.length === 0 || picked.includes(a.vendorId);
@@ -148,7 +149,7 @@ export function LiveComparisonPage() {
           {overview.loading && !overview.data ? (
             <Spinner label="Loading" />
           ) : (overview.data?.workbooks ?? []).length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm text-navy-500">No master workbook has vendors assigned yet. Open a master workbook and use “Assign vendors”.</p>
+            <p className="px-3 py-4 text-center text-sm text-navy-500">No master workbook has vendors assigned yet. Open a master workbook and use “Assign vendors”.</p>
           ) : (
             <table className="w-full text-left text-sm">
               <thead className="bg-navy-50 text-xs uppercase text-navy-600">
@@ -194,11 +195,11 @@ export function LiveComparisonPage() {
           </p>
           {comparison.vendors.length === 0 ? (
             <Card>
-              <p className="px-5 py-8 text-center text-sm text-navy-500">No vendors to compare. Assign vendors to this workbook, or tick at least one vendor above.</p>
+              <p className="px-3 py-4 text-center text-sm text-navy-500">No vendors to compare. Assign vendors to this workbook, or tick at least one vendor above.</p>
             </Card>
           ) : (
             <>
-              <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="mb-2.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {comparison.vendors.map((v) => (
                   <VendorCard key={v.vendorWorkbookId} v={v} onChanged={cmp.reload} />
                 ))}
@@ -230,7 +231,7 @@ export function LiveComparisonPage() {
                       <th className="px-3 py-2 font-medium">Field</th>
                       {comparison.vendors.map((v) => (
                         <th key={v.vendorWorkbookId} className="min-w-36 px-3 py-2 font-medium">
-                          <Link className="underline-offset-2 hover:underline" to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
+                          <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
                             {v.vendorName}
                           </Link>
                           <div className="font-mono text-[10px] font-normal text-navy-500">{v.workbookCode}</div>
@@ -241,7 +242,7 @@ export function LiveComparisonPage() {
                   <tbody>
                     {lines.length === 0 && (
                       <tr>
-                        <td colSpan={2 + comparison.vendors.length} className="px-4 py-8 text-center text-navy-500">
+                        <td colSpan={2 + comparison.vendors.length} className="px-4 py-4 text-center text-navy-500">
                           {view === 'different' ? 'No differences between the selected vendors.' : view === 'pending' ? 'Every compared field is answered.' : 'No fields to compare.'}
                         </td>
                       </tr>
@@ -313,7 +314,7 @@ function VendorCard({ v, onChanged }: { v: ComparisonVendor; onChanged: () => vo
         {v.submission && <p className="text-xs text-navy-500">Submission round {v.submission.round}: {v.submission.status.toLowerCase()}</p>}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`}>
+        <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} data-plain>
           <Button size="sm" variant="secondary" data-testid="open-vendor-workbook">
             Open workbook
           </Button>

@@ -40,7 +40,7 @@ interface HeaderDate {
 /** Locked rows/columns get a warm header colour; unlocked columns keep the green one (unlocked rows are left plain). */
 const LOCKED_HEADER = '#fecdd3';
 const OPEN_HEADER = '#d1fae5';
-const ROW_HEADER_WIDTH = 112;
+const ROW_HEADER_WIDTH = 150;
 /** dirty = being written to this device; local = safe on this device, waiting to sync; saving = syncing; saved = on the server. */
 export type SavePhase = 'idle' | 'dirty' | 'local' | 'saving' | 'saved' | 'error' | 'conflict' | 'readonly';
 export interface SaveState {

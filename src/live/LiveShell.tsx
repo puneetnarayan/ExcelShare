@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router-dom';
-import { AppShell } from '@/components/layout/AppShell';
+import { AppShell } from './AppShell';
 import { StatusBar } from './StatusBar';
 
 /** The signed-in layout with the persistent database status bar. (The demo layout never includes it: it must not touch the API.) */

@@ -13,7 +13,7 @@ export function DataTable<T>({ columns, rows, rowKey, empty = 'No records' }: { 
         <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase tracking-wide text-navy-600">
           <tr>
             {columns.map((c) => (
-              <th key={c.header} scope="col" className={`px-5 py-2.5 font-semibold ${c.className ?? ''}`}>
+              <th key={c.header} scope="col" className={`px-3 py-1.5 font-semibold ${c.className ?? ''}`}>
                 {c.header}
               </th>
             ))}
@@ -22,7 +22,7 @@ export function DataTable<T>({ columns, rows, rowKey, empty = 'No records' }: { 
         <tbody className="divide-y divide-navy-100">
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="px-5 py-10 text-center text-navy-500">
+              <td colSpan={columns.length} className="px-3 py-5 text-center text-navy-500">
                 {empty}
               </td>
             </tr>
@@ -30,7 +30,7 @@ export function DataTable<T>({ columns, rows, rowKey, empty = 'No records' }: { 
           {rows.map((row) => (
             <tr key={rowKey(row)} className="hover:bg-navy-50/50">
               {columns.map((c) => (
-                <td key={c.header} className={`px-5 py-3 align-middle ${c.className ?? ''}`}>
+                <td key={c.header} className={`px-3 py-1.5 align-middle ${c.className ?? ''}`}>
                   {c.cell(row)}
                 </td>
               ))}

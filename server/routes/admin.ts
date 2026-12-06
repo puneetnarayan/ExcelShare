@@ -28,7 +28,7 @@ import {
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
 import { comparisonOverviewQuerySchema, comparisonQuerySchema, exportLogSchema } from '../../shared/schemas/comparison.js';
-import { assignVendorsSchema } from '../../shared/schemas/assignment.js';
+import { assignVendorsSchema, assignmentCcSchema } from '../../shared/schemas/assignment.js';
 import { reviewSchema } from '../../shared/schemas/review.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
@@ -67,7 +67,8 @@ import {
   updateWorkbook,
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
-import { assignVendors, getAssignments } from '../services/assignments.js';
+import { connectionsReport, storageReport } from '../services/reports.js';
+import { assignVendors, getAssignments, setAssignmentCc } from '../services/assignments.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
 
 const idSchema = z.uuid();
@@ -305,6 +306,21 @@ const workbookAssignments = defineRoute({
   }),
 });
 
+const connectionsRoute = defineRoute({
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await connectionsReport(db)) }) }),
+});
+const storageRoute = defineRoute({
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await storageReport(db)) }) }),
+});
+
+const assignmentCc = defineRoute({
+  PUT: endpoint({
+    policy: { permission: 'assignments:write' },
+    body: assignmentCcSchema,
+    handler: async (c) => ({ ...(await setAssignmentCc(c.db, idParam(c.params), c.body.ccEmails, c.auth.user, meta(c))) }),
+  }),
+});
+
 const adminVendorWorkbook = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
@@ -450,6 +466,9 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/comparison', route: comparisonOverviewRoute },
   { pattern: '/api/admin/comparison/:id', route: comparisonRoute },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
+  { pattern: '/api/admin/assignments/:id/cc', route: assignmentCc },
+  { pattern: '/api/admin/reports/connections', route: connectionsRoute },
+  { pattern: '/api/admin/reports/storage', route: storageRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },

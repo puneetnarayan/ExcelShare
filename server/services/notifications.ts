@@ -1,5 +1,6 @@
 import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
+import { formatDateTime } from '../../shared/format-datetime.js';
 import { notificationLog, users } from '../db/schema/index.js';
 
 /**
@@ -23,6 +24,8 @@ const RETRY_WINDOW_MS = 48 * 3_600_000;
 
 export interface OutgoingEmail {
   to: string[];
+  cc?: string[];
+  attachments?: { filename: string; content: Buffer }[];
   subject: string;
   html: string;
   text: string;
@@ -44,7 +47,15 @@ export function resendTransport(apiKey: string, fetchImpl: typeof fetch = fetch)
           'Content-Type': 'application/json',
           'Idempotency-Key': message.idempotencyKey.slice(0, 256),
         },
-        body: JSON.stringify({ from: SENDER, to: message.to, subject: message.subject, html: message.html, text: message.text }),
+        body: JSON.stringify({
+          from: SENDER,
+          to: message.to,
+          ...(message.cc?.length ? { cc: message.cc } : {}),
+          subject: message.subject,
+          html: message.html,
+          text: message.text,
+          ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: a.content.toString('base64') })) } : {}),
+        }),
         signal: AbortSignal.timeout(10_000),
       });
       const body = (await res.json().catch(() => null)) as { id?: string; message?: string; name?: string } | null;
@@ -96,7 +107,7 @@ export function formatDuration(ms: number): string {
 export function formatTime(d: Date, env: NodeJS.ProcessEnv = process.env): string {
   const timeZone = env.NOTIFICATION_TIMEZONE?.trim() || 'Asia/Kolkata';
   try {
-    return `${new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium', timeStyle: 'medium', hour12: false }).format(d)} (${timeZone})`;
+    return `${formatDateTime(d, timeZone)} (${timeZone})`;
   } catch {
     return `${d.toISOString()} (UTC)`;
   }
@@ -191,6 +202,8 @@ export async function retryNotifications(db: Database, now: Date = new Date(), e
     .where(
       and(
         lt(notificationLog.attempts, MAX_ATTEMPTS),
+        // Vendor copies carry an attachment that is not stored here and go to vendors, not the Admin: never auto-retried.
+        sql`${notificationLog.type} <> 'SUBMISSION_COPY'`,
         sql`${notificationLog.createdAt} > ${new Date(now.getTime() - RETRY_WINDOW_MS)}`,
         or(
           eq(notificationLog.status, 'FAILED'),
@@ -212,4 +225,53 @@ export async function recentNotifications(db: Database, vendorWorkbookIds: strin
     .where(inArray(notificationLog.vendorWorkbookId, vendorWorkbookIds))
     .orderBy(sql`${notificationLog.createdAt} desc`)
     .limit(limit);
+}
+
+/**
+ * Sends one e-mail to explicit recipients (used for the vendor's copy of a submitted workbook). Same guarantees as
+ * notifyAdmin: the dedupe key is claimed first, the outcome is logged, and it never throws. Addresses on reserved/test
+ * domains are dropped, so a Preview with TEST_ records cannot mail anyone real by accident.
+ */
+export async function sendDirect(
+  db: Database,
+  m: { dedupeKey: string; type: string; subject: string; heading: string; facts: [string, string][]; note?: string; to: string[]; cc: string[]; attachments?: { filename: string; content: Buffer }[]; vendorWorkbookId: string },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ result: NotifyResult; to: string[]; cc: string[]; error?: string }> {
+  const to = [...new Set(m.to.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e));
+  const cc = [...new Set(m.cc.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e) && !to.includes(e));
+  const msg = render({ ...m, type: 'TEST' }, env);
+  try {
+    const [claimed] = await db
+      .insert(notificationLog)
+      .values({ dedupeKey: m.dedupeKey, type: m.type, vendorWorkbookId: m.vendorWorkbookId, subject: msg.subject, html: msg.html, text: msg.text })
+      .onConflictDoNothing({ target: notificationLog.dedupeKey })
+      .returning();
+    if (!claimed) return { result: 'duplicate', to, cc };
+    const finish = async (status: 'SENT' | 'FAILED' | 'SKIPPED', lastError: string | null, providerId: string | null = null) =>
+      db.update(notificationLog).set({ status, lastError, providerId, attempts: 1, ...(status === 'SENT' ? { sentAt: new Date() } : {}) }).where(eq(notificationLog.id, claimed.id));
+    const transport = getTransport(env);
+    if (!transport) {
+      await finish('SKIPPED', 'RESEND_API_KEY is not configured');
+      return { result: 'skipped', to, cc, error: 'E-mail is not configured on the server' };
+    }
+    if (!to.length) {
+      await finish('SKIPPED', 'No deliverable To address');
+      return { result: 'skipped', to, cc, error: 'The vendor e-mail address is a test/reserved address, so nothing was sent' };
+    }
+    try {
+      const { id } = await transport.send({ to, cc, ...(m.attachments ? { attachments: m.attachments } : {}), subject: msg.subject, html: msg.html, text: msg.text, idempotencyKey: m.dedupeKey });
+      await finish('SENT', null, id);
+      log('info', 'sent', { type: m.type, key: m.dedupeKey, to: to.length, cc: cc.length });
+      return { result: 'sent', to, cc };
+    } catch (err) {
+      const message = (err instanceof Error ? err.message : 'unknown error').slice(0, 300);
+      await finish('FAILED', message);
+      log('error', 'send failed', { type: m.type, key: m.dedupeKey, error: message });
+      return { result: 'failed', to, cc, error: message };
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message.slice(0, 300) : 'unknown';
+    log('error', 'could not record notification', { type: m.type, key: m.dedupeKey, error: message });
+    return { result: 'failed', to, cc, error: message };
+  }
 }

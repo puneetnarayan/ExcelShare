@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { formatDateTime } from '@shared/format-datetime';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
@@ -183,7 +184,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         {toolbarLeading}
         <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]} ${['dirty', 'local', 'saving'].includes(state.phase) ? 'heartbeat' : ''}`}>
           {PHASE_TEXT[state.phase]}
-          {state.phase === 'saved' && state.savedAt ? ` · ${state.savedAt.toLocaleTimeString()}` : ''}
+          {state.phase === 'saved' && state.savedAt ? ` · ${formatDateTime(state.savedAt)}` : ''}
         </span>
         <div className="ml-auto flex gap-1.5">
           <Button data-testid="tools-toggle" size="sm" variant="secondary" aria-expanded={toolsOpen} onClick={() => setToolsOpen((o) => !o)} disabled={!ready} title="Formatting, insert, formulas, data and view tools">
@@ -215,7 +216,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
                       type="button"
                       role="menuitem"
                       data-testid={`freeze-${kind}`}
-                      className="block w-full px-3 py-1.5 text-left text-navy-800 hover:bg-navy-50"
+                      className="block w-full px-3 py-1.5 text-left text-navy-800 hover:bg-orange-100"
                       onClick={() => {
                         controller.current?.freezeTo(kind);
                         setFreezeOpen(false);
@@ -257,7 +258,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
                     type="button"
                     role="menuitem"
                     data-testid="colour-clear"
-                    className="mt-2 block w-full rounded px-2 py-1 text-left text-navy-800 hover:bg-navy-50"
+                    className="mt-2 block w-full rounded px-2 py-1 text-left text-navy-800 hover:bg-orange-100"
                     onClick={() => {
                       controller.current?.fillSelection(null);
                       setColourOpen(false);
@@ -338,7 +339,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
               <div className="flex h-full w-80 flex-col">
                 <div className="flex items-center justify-between border-b border-navy-100 px-4 py-2">
                   <span className="text-sm font-semibold text-navy-900">Settings</span>
-                  <button type="button" data-testid="settings-close" aria-label="Close settings" className="rounded px-2 py-0.5 text-lg leading-none text-navy-600 hover:bg-navy-50" onClick={togglePanel}>
+                  <button type="button" data-testid="settings-close" aria-label="Close settings" className="rounded px-2 py-0.5 text-lg leading-none text-navy-600 hover:bg-orange-100" onClick={togglePanel}>
                     ×
                   </button>
                 </div>

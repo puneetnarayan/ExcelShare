@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { emailSchema } from './auth.js';
+import { MAX_CC_EMAILS } from '../emails.js';
 
 /** Max vendors per request keeps one assignment inside a single short transaction. */
 export const MAX_VENDORS_PER_ASSIGNMENT = 50;
@@ -7,6 +9,9 @@ export const assignVendorsSchema = z.object({
   vendorIds: z.array(z.uuid()).min(1, 'Select at least one vendor').max(MAX_VENDORS_PER_ASSIGNMENT),
 });
 export type AssignVendorsInput = z.infer<typeof assignVendorsSchema>;
+
+export const assignmentCcSchema = z.object({ ccEmails: z.array(emailSchema).max(MAX_CC_EMAILS, `At most ${MAX_CC_EMAILS} Cc addresses`) });
+export type AssignmentCcInput = z.infer<typeof assignmentCcSchema>;
 
 export interface AssignableVendor {
   id: string;
@@ -21,6 +26,10 @@ export interface AssignmentRow {
   vendorCode: string;
   vendorName: string;
   vendorStatus: string;
+  /** The vendor's configured e-mail: the To address of e-mails about this workbook. */
+  vendorContactEmail: string | null;
+  /** Cc addresses (comma-separated in the UI). */
+  ccEmails: string[];
   assignmentStatus: string;
   assignedAt: string;
   vendorWorkbookId: string;
