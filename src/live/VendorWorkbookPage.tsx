@@ -95,6 +95,21 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
     }
   }
 
+  /** E-mails the current Excel file to the signed-in user only (any time, saved data). */
+  async function sendToMe() {
+    setMailing(true);
+    try {
+      const r = await vendorApi.emailMe(id);
+      if (r.result === 'sent') setMailNote({ ok: true, text: `Excel file ${r.fileName} was e-mailed to ${r.to.join(', ')}.` });
+      else if (r.result === 'duplicate') setMailNote({ ok: true, text: 'An Excel copy was just e-mailed to you; wait a minute before sending another.' });
+      else setMailNote({ ok: false, text: `The Excel file was not sent${r.error ? `: ${r.error}` : '.'}` });
+    } catch (e) {
+      setMailNote({ ok: false, text: `The Excel file was not sent: ${errorMessage(e)}` });
+    } finally {
+      setMailing(false);
+    }
+  }
+
   async function submit(controller: { flush(): Promise<void>; hasUnsavedChanges(): boolean } | null) {
     setSubmitting(true);
     setSubmitError(null);
@@ -217,6 +232,11 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                         </div>
                       )}
                     </>
+                  )}
+                  {!admin && (
+                    <Button data-testid="email-me" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
+                      {mailing ? 'Sending…' : 'E-mail me this file'}
+                    </Button>
                   )}
                   {!admin && workbook.canEdit && (
                     <>

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage } from '@/lib/use-load';
-import type { AssignmentOverview } from '@shared/schemas/assignment';
+import { CHANGE_COLOUR_CHOICES, DEFAULT_VENDOR_CHANGE_COLOUR, type AssignmentOverview } from '@shared/schemas/assignment';
 import { Link } from '@/components/ui/AppLink';
 import { ErrorNote, formatDate } from '../ui';
 import { ReviewActions } from './ReviewActions';
@@ -19,6 +19,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
+  const [colour, setColour] = useState<string>(DEFAULT_VENDOR_CHANGE_COLOUR);
 
   const load = () =>
     adminApi
@@ -48,7 +49,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
   async function assign() {
     setBusy(true);
     try {
-      const r = await adminApi.assignVendors(workbookId, [...picked]);
+      const r = await adminApi.assignVendors(workbookId, [...picked], colour);
       setData(r);
       setPicked(new Set());
       setError(null);
@@ -175,7 +176,24 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
           )}
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-navy-100 px-3 py-1.5">
-          <span className="text-xs text-navy-500">{readOnly ? 'This workbook is archived. Restore it to assign vendors.' : `${picked.size} selected`}</span>
+          {readOnly ? (
+            <span className="text-xs text-navy-500">This workbook is archived. Restore it to assign vendors.</span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-navy-600">
+              <span>{picked.size} selected</span>
+              <label className="flex items-center gap-1" title="Colour of the cells these vendors change later. It is fixed when a file is first allotted to a vendor.">
+                Vendor change colour
+                <select data-testid="change-colour" className="rounded border border-navy-200 bg-white px-1 py-0.5" value={colour} onChange={(e) => setColour(e.target.value)}>
+                  {CHANGE_COLOUR_CHOICES.map((c) => (
+                    <option key={c.hex} value={c.hex}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <span aria-hidden="true" className="inline-block h-4 w-4 rounded border border-navy-300" style={{ background: colour }} />
+              </label>
+            </div>
+          )}
           <div className="flex gap-2">
             <Button variant="secondary" onClick={onClose}>
               Close

@@ -14,6 +14,7 @@ import {
   type SheetDocument,
 } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
+import { firstPublishedAt, netChangesSince } from './master-changes.js';
 import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
@@ -146,6 +147,17 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     docCells.push(out);
   }
 
+  // Content changed after the first publication stays marked (bright yellow) for the Admin.
+  const since = await firstPublishedAt(db, sheet.masterWorkbookId);
+  const changed: { r: number; c: number }[] = [];
+  if (since) {
+    for (const ch of await netChangesSince(db, sheet.masterWorkbookId, since, sheet.id)) {
+      const r = rowIndex.get(ch.rowId);
+      const c = colIndex.get(ch.columnId);
+      if (r !== undefined && c !== undefined) changed.push({ r, c });
+    }
+  }
+
   return {
     sheetId: sheet.id,
     workbookId: sheet.masterWorkbookId,
@@ -156,6 +168,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     cells: docCells,
     styles,
     config: parseSheetConfig(sheet.config),
+    changed,
   };
 }
 

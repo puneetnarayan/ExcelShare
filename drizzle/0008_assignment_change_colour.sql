@@ -1,0 +1,1 @@
+ALTER TABLE "vendor_assignments" ADD COLUMN "change_colour" text;

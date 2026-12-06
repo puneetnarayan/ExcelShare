@@ -74,6 +74,10 @@ export interface LoadedDocument {
   cells: DocCell[];
   styles: Record<string, Style>;
   config: SheetConfig;
+  /** Cells changed in the master after allotment / first publication (bright yellow). */
+  changed?: { r: number; c: number }[];
+  /** Colour (hex) of the cells a vendor changes. */
+  changeColour?: string;
 }
 
 const colMeta = (c: DocColumn): UMeta => ({

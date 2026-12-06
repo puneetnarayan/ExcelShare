@@ -108,7 +108,7 @@ Leaving the page with unsaved changes prompts (in-app navigation and tab close; 
 ### XLSX import
 Admin > Master workbooks > **Upload .xlsx** (drag and drop or file picker). The file is parsed locally, a preview lists each sheet's size, formulas, merges, formatted cells and dropdowns,
 plus *unsupported* features (charts, pivots, images, comments, macros, external links, conditional formatting, sheet protection, named ranges...) and *approximate* items. Nothing is saved until
-**Import workbook** is pressed. Files over 10 MB or over the row/column/cell limits are refused, never truncated. Imported columns start Master-owned (vendors cannot edit anything until opened up).
+**Import workbook** is pressed. There is no fixed file-size limit (the file is read in the browser); a worksheet whose data exceeds about 4.4 MB per server request (Vercel Hobby limit is about 4.5 MB), or the row/column/cell limits, is refused with a message, never truncated. Imported columns start Master-owned (vendors cannot edit anything until opened up).
 
 ### Migrations
 `0003` (CURRENCY / LONG_TEXT enum values) and `0004` (additive columns for the engine) are **not** applied by anything automatically. Use the guarded plan -> apply workflows.

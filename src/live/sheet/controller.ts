@@ -1,4 +1,5 @@
 import { formatHeaderDate } from '../../../shared/header-date.js';
+import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import { checkCellValue } from '../../../shared/cell-values.js';
 import {
@@ -131,6 +132,11 @@ function push(arr: number[], v: number) {
   if (arr.length > 500) arr.shift();
 }
 const keyOf = (rowId: string, colId: string) => `${rowId}|${colId}`;
+/** '#rrggbb' -> 'rgba(r, g, b, a)' for canvas overlays. */
+function rgba(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  return m ? `rgba(${parseInt(m[1]!, 16)}, ${parseInt(m[2]!, 16)}, ${parseInt(m[3]!, 16)}, ${alpha})` : `rgba(245, 194, 238, ${alpha})`;
+}
 
 export class SheetController {
   private univer: any;
@@ -303,6 +309,10 @@ export class SheetController {
       // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
       this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
       this.lastNames.set(server.sheetId, server.name);
+      this.extras.set(server.sheetId, {
+        changed: new Set((server.changed ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
+        colour: server.changeColour,
+      });
     }
     this.lastSheetOrder = docs.map((d) => d.sheetId);
     this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets });
@@ -410,6 +420,7 @@ export class SheetController {
     }
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
     if (e?.type !== 2) return;
+    if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
     if (this.applyingValidation) return;
@@ -831,28 +842,61 @@ export class SheetController {
     }, 300);
   }
 
+  /** Per sheet: cells the Admin changed in the master after allotment, and the colour for this vendor's own changes. */
+  private extras = new Map<string, { changed: Set<string>; colour: string | undefined }>();
+  private showChanges = true;
+  /** Admin only: show or hide every change highlight (master changes and edited-cell tints). Frozen-area shading stays. */
+  setShowChanges(on: boolean) {
+    this.showChanges = on;
+    this.paintTouched();
+  }
+  isShowingChanges() {
+    return this.showChanges;
+  }
+
+  /**
+   * View-only overlays (never saved): light-yellow frozen area with a bold boundary line, bright-yellow cells changed in
+   * the master after allotment, and a soft tint on cells changed in this session (vendor colour chosen by the Admin,
+   * light red for anyone else).
+   */
   private paintTouched() {
     for (const d of this.touchedDisposers) d.dispose();
     this.touchedDisposers = [];
     if (this.destroyed) return;
     try {
       const fSheet = this.wb.getActiveSheet();
-      const set = this.marksOf(fSheet.getSheetId());
-      if (!set.size) return;
-      const data = this.sheetData(fSheet.getSheetId());
+      const id = fSheet.getSheetId();
+      const data = this.sheetData(id);
+      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
+      const frozenRows = Math.max(0, data.freeze?.ySplit ?? 0);
+      const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
+      const bold = { stroke: '#1f2937', strokeWidth: 3 };
+      if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: 'rgba(254, 240, 138, 0.3)' }));
+      if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: 'rgba(254, 240, 138, 0.3)' }));
+      if (!this.showChanges && this.o.mode === 'admin') return;
       const rowIdx = new Map<string, number>();
       const colIdx = new Map<string, number>();
       for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
       for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
-      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
       let n = 0;
+      const extra = this.extras.get(id);
+      for (const key of extra?.changed ?? []) {
+        const [rid, cid] = key.split('|') as [string, string];
+        const r = rowIdx.get(rid);
+        const c = colIdx.get(cid);
+        if (r === undefined || c === undefined) continue;
+        if (n++ >= SheetController.MAX_TINTED) break;
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(255, 238, 0, 0.7)' }));
+      }
+      const set = this.marksOf(id);
+      const own = rgba(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
       for (const key of set) {
         const [rid, cid] = key.split('|') as [string, string];
         const r = rowIdx.get(rid);
         const c = colIdx.get(cid);
         if (r === undefined || c === undefined) continue; // row or column no longer here
-        if (n++ >= SheetController.MAX_TINTED) break;
-        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(253, 224, 71, 0.28)' }));
+        if (n++ >= SheetController.MAX_TINTED * 2) break;
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: own }));
       }
     } catch (err) {
       if (import.meta.env.DEV) console.error('change tint failed', err);

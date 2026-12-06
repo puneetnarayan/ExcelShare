@@ -24,10 +24,10 @@ const safeName = (s: string) => s.replace(/[^A-Za-z0-9_.-]+/g, '_');
  * assignment's Cc list. The file is built on the server from the saved data (never uploaded by the browser), so
  * the attachment always matches what was submitted. A repeat within the same minute is suppressed.
  */
-export async function emailSubmissionCopy(db: Database, user: SessionUser, vendorWorkbookId: string, env: NodeJS.ProcessEnv = process.env, now: Date = new Date()): Promise<SubmissionCopyResult> {
+export async function emailSubmissionCopy(db: Database, user: SessionUser, vendorWorkbookId: string, env: NodeJS.ProcessEnv = process.env, now: Date = new Date(), opts: { self?: boolean } = {}): Promise<SubmissionCopyResult> {
   const wb = await getVendorWorkbook(db, user, vendorWorkbookId); // 404 if this user may not see it
   const [last] = await db.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id)).orderBy(desc(submissions.roundNumber)).limit(1);
-  if (!last) throw conflict('Submit the workbook first; only a submitted workbook can be e-mailed.');
+  if (!last && !opts.self) throw conflict('Submit the workbook first; only a submitted workbook can be e-mailed.');
   const [target] = await db
     .select({ to: vendors.contactEmail, cc: vendorAssignments.ccEmails, vendorName: vendors.name })
     .from(vendorWorkbooks)
@@ -36,7 +36,7 @@ export async function emailSubmissionCopy(db: Database, user: SessionUser, vendo
     .where(eq(vendorWorkbooks.id, wb.id))
     .limit(1);
   const fileName = `${safeName(wb.code)}_${formatDateTime(now).slice(0, 11)}.xlsx`;
-  if (!target?.to) throw conflict('No e-mail address is configured for this vendor. Ask the BHQ Admin to add one.');
+  if (!opts.self && !target?.to) throw conflict('No e-mail address is configured for this vendor. Ask the BHQ Admin to add one.');
 
   const sheets: ExportSheet[] = [];
   for (const s of await listSheetsFor(db, wb.id)) sheets.push((await getVendorSheetDocument(db, user, wb.id, s.id)) as unknown as ExportSheet);
@@ -44,20 +44,20 @@ export async function emailSubmissionCopy(db: Database, user: SessionUser, vendo
   const sent = await sendDirect(
     db,
     {
-      dedupeKey: `submission-copy:${wb.id}:${last.roundNumber}:${Math.floor(now.getTime() / 60_000)}`,
+      dedupeKey: opts.self ? `self-copy:${wb.id}:${user.id}:${Math.floor(now.getTime() / 60_000)}` : `submission-copy:${wb.id}:${last!.roundNumber}:${Math.floor(now.getTime() / 60_000)}`,
       type: 'SUBMISSION_COPY',
-      subject: `${wb.code} - submitted workbook (Excel copy)`,
-      heading: 'Your submitted workbook',
+      subject: opts.self ? `${wb.code} - my Excel copy` : `${wb.code} - submitted workbook (Excel copy)`,
+      heading: opts.self ? 'Your Excel copy' : 'Your submitted workbook',
       facts: [
-        ['Vendor', target.vendorName],
+        ['Vendor', target?.vendorName ?? ''],
         ['Workbook', wb.code],
-        ['Submission round', String(last.roundNumber)],
-        ['Submitted at', formatDateTime(last.submittedAt, env.NOTIFICATION_TIMEZONE?.trim() || 'Asia/Kolkata')],
+        ...(last && !opts.self ? ([['Submission round', String(last.roundNumber)], ['Submitted at', formatDateTime(last.submittedAt, env.NOTIFICATION_TIMEZONE?.trim() || 'Asia/Kolkata')]] as [string, string][]) : []),
+        ...(opts.self ? ([['Status', wb.status.replace('_', ' ').toLowerCase()]] as [string, string][]) : []),
         ['Sent by', user.displayName && user.displayName !== user.email ? `${user.displayName} <${user.email}>` : user.email],
       ],
       note: 'The Excel file is attached.',
-      to: [target.to],
-      cc: target.cc,
+      to: opts.self ? [user.email] : [target!.to!],
+      cc: opts.self ? [] : (target?.cc ?? []),
       attachments: [{ filename: fileName, content: Buffer.from(bytes) }],
       vendorWorkbookId: wb.id,
     },

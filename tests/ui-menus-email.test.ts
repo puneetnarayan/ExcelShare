@@ -38,6 +38,7 @@ beforeAll(async () => {
   openDb = t.openDb;
   basics = await seedBasics(db);
   graph = await seedWorkbookGraph(db, [basics.abb.id]);
+  for (const wb of graph.workbooks) await db.insert(s.vendorSheets).values({ vendorWorkbookId: wb.id, masterWorkbookId: graph.master.id, masterSheetId: graph.sheet.id });
   adminCookie = await login('admin@example.test', ADMIN_PASSWORD);
   abbCookie = await login('user@abb.example.test', VENDOR_PASSWORD);
 });
@@ -115,5 +116,59 @@ describe('audit log view and retention', () => {
     expect((await call('/api/admin/logs', abbCookie)).status).toBeGreaterThanOrEqual(401);
     expect((await call('/api/admin/logs')).status).toBe(401);
     expect(basics.abb.id).toBeTruthy();
+  });
+});
+
+describe('publishing a new master version tells connected vendors what changed', () => {
+  it('records versions, e-mails To/Cc with the changed data, hides vendor-hidden columns, and marks cells yellow', async () => {
+    const { eq } = await import('drizzle-orm');
+    const { updateWorkbook } = await import('../server/services/master-workbooks.js');
+    const { setCell } = await import('../server/services/master-workbooks.js');
+    const { getVendorSheetDocument } = await import('../server/services/vendor-sheets.js');
+    const { getSheetDocument } = await import('../server/services/sheet-document.js');
+    const actor = { id: basics.admin.id, email: basics.admin.email, displayName: 'Admin', role: 'ADMIN' } as never;
+    const abbUser = { id: basics.abbUser.id, email: basics.abbUser.email, displayName: 'ABB User', role: 'VENDOR_MEMBER', vendor: { id: basics.abb.id } } as never;
+    await db.update(s.vendors).set({ contactEmail: 'purchasing@abb-corp.org' }).where(eq(s.vendors.id, basics.abb.id));
+    await db.update(s.vendorAssignments).set({ ccEmails: ['boss@abb-corp.org'] }).where(eq(s.vendorAssignments.id, graph.workbooks[0]!.assignmentId));
+    const sent: OutgoingEmail[] = [];
+    setEmailTransportForTests({ async send(m) { sent.push(m); return { id: `m${sent.length}` }; } });
+    process.env.APP_BASE_URL = 'https://bhq.example.test';
+    process.env.RESEND_API_KEY = 're_test';
+
+    await updateWorkbook(db, graph.master.id, { publish: true } as never, actor, {} as never);
+    expect(sent).toHaveLength(0); // version 1: nothing changed yet
+    await new Promise((r) => setTimeout(r, 15));
+    // before any change the vendor file has no yellow cells
+    const before = await getVendorSheetDocument(db, abbUser, graph.workbooks[0]!.id, graph.sheet.id);
+    expect(before.changed).toEqual([]);
+
+    await setCell(db, graph.row.id, graph.col.id, { value: '1234' } as never, actor);
+    await updateWorkbook(db, graph.master.id, { publish: true } as never, actor, {} as never);
+    expect(sent).toHaveLength(1);
+    const m = sent[0]!;
+    expect(m.to).toEqual(['purchasing@abb-corp.org']);
+    expect(m.cc).toEqual(['boss@abb-corp.org']);
+    expect(m.html).toContain('1234');
+    expect(m.html).toContain('Offered price');
+    expect(m.html).toContain(`/vendor/workbooks/${graph.workbooks[0]!.id}`);
+    expect(m.html).toContain('#fed7aa');
+    const versions = await db.select().from(s.schemaVersions).where(eq(s.schemaVersions.masterWorkbookId, graph.master.id));
+    expect(versions.map((v) => v.version).sort()).toEqual([1, 2]);
+
+    const vendorDoc = await getVendorSheetDocument(db, abbUser, graph.workbooks[0]!.id, graph.sheet.id);
+    expect(vendorDoc.changed).toHaveLength(1);
+    expect(vendorDoc.changeColour).toBe('#f5c2ee');
+    const masterDoc = await getSheetDocument(db, graph.sheet.id);
+    expect(masterDoc.changed).toHaveLength(1);
+
+    // hidden from vendors: no mail content and no yellow cell for them
+    await db.update(s.masterColumns).set({ visibleToVendors: false }).where(eq(s.masterColumns.id, graph.col.id));
+    await new Promise((r) => setTimeout(r, 15));
+    await setCell(db, graph.row.id, graph.col.id, { value: '9999' } as never, actor);
+    await updateWorkbook(db, graph.master.id, { publish: true } as never, actor, {} as never);
+    expect(sent).toHaveLength(1);
+    expect((await getVendorSheetDocument(db, abbUser, graph.workbooks[0]!.id, graph.sheet.id)).changed).toEqual([]);
+    delete process.env.APP_BASE_URL;
+    delete process.env.RESEND_API_KEY;
   });
 });

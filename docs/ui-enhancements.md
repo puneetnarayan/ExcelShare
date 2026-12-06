@@ -31,3 +31,16 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 ## Also needs your action (this batch)
 - **Migration `0007_audit_log_retention.sql`** (allows pruning of `activity_logs` only through `prune_activity_logs()`): apply through the guarded plan → apply workflow. Until applied, pruning is silently skipped.
 - Optional `APP_BASE_URL` (e.g. your production domain) to control the e-mail link target.
+
+## Master changes, highlights and e-mail to self (batch 3)
+- **Dashboard cards** (Vendors, Users, Packages, Master workbooks, Compare vendors) are links that open the related page in a new tab, with the same pastel / orange hover / darker orange press colours as buttons. *Users* opens Package connections (there is no separate users list).
+- **Publishing a master** (Admin: "Publish changes") now records the new version in `schema_versions` with the net cell changes since the previous version and e-mails every connected vendor (To = contact e-mail, Cc = list) a table of *sheet · row · column: old → new* (max 40 listed) plus an "Open my file" button. Cells in columns/rows/cells hidden from vendors are never listed. Version 1 sends nothing. These mails are never auto-retried.
+- **Bright yellow cells**: content changed in the master after the first publication (Admin view) / after this file was allotted (vendor view). Computed from `cell_change_history` (net change: an edit that was reverted is not shown). Files published before this release have no version-1 record, so they show no yellow until their next publish.
+- **Frozen area**: light-yellow pastel with a bold boundary line (display only, never saved).
+- **Edited-cell tint** colour: vendors' own changes use the colour the Admin picked when the file was first allotted (Assign vendors → "Vendor change colour", default light magenta); everyone else's (Admin) use light red.
+- **Admin toggle "Changes: shown/hidden"** in the sheet toolbar hides/shows all change highlights in the Admin's own view only.
+- **Vendor**: "E-mail me this file" sends the Excel of the saved answers to the signed-in user only.
+- **Import**: no fixed file size limit; a worksheet whose data exceeds ~4.4 MB per request (Vercel Hobby limit ≈ 4.5 MB) is refused up front with a message naming the sheet.
+
+## Also needs your action (batch 3)
+- **Migration `0008_assignment_change_colour.sql`** (adds `vendor_assignments.change_colour`): apply via the guarded plan → apply workflow. Without it the Assign dialog, assignments list and vendor sheets will error on Preview/Production.

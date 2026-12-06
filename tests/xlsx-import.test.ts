@@ -99,8 +99,9 @@ describe('XLSX import', () => {
     const broken = await parseWorkbook(new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3, 4]).buffer as ArrayBuffer, 'broken.xlsx', randomUUID);
     expect(broken.errors.length).toBeGreaterThan(0);
     expect(broken.sheets).toEqual([]);
+    // No fixed size cap any more: a big non-xlsx buffer is refused for what it is, not for its size.
     const big = await parseWorkbook(new ArrayBuffer(11 * 1024 * 1024), 'big.xlsx', randomUUID);
-    expect(big.errors[0]?.message).toMatch(/larger than 10 MB/);
+    expect(big.errors[0]?.message).toMatch(/not an \.xlsx/);
   });
 
   it('blocks a sheet that exceeds the supported size instead of truncating it', async () => {

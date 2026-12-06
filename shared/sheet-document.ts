@@ -184,6 +184,8 @@ export interface SheetDocument {
   cells: DocCell[];
   styles: Record<string, Record<string, unknown>>;
   config: SheetConfig;
+  /** Cells whose content changed after the first publication (shown bright yellow to the Admin). */
+  changed?: { r: number; c: number }[];
 }
 
 // ---- permissions ----------------------------------------------------------------------------
@@ -254,4 +256,8 @@ export interface VendorSheetDocument {
   cells: VendorCell[];
   styles: Record<string, Record<string, unknown>>;
   config: SheetConfig;
+  /** Cells the Admin changed in the master after this file was allotted (bright yellow). */
+  changed?: { r: number; c: number }[];
+  /** Colour (hex) for the cells this vendor changes. */
+  changeColour?: string;
 }

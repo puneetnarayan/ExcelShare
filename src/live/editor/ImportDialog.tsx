@@ -55,6 +55,17 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
     if (!categoryId) return setError('Choose a category.');
     const chosen = result.sheets.filter((_, i) => !excluded.has(i));
     if (!chosen.length) return setError('Select at least one worksheet to import.');
+    // The hosting plan limits one request; check every worksheet first so nothing is created that cannot be completed.
+    const { MAX_SHEET_REQUEST_BYTES } = await import('../sheet/xlsx-import');
+    for (const s of chosen) {
+      const d = s.doc;
+      const bytes = new Blob([JSON.stringify({ baseRevision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles, config: d.config })]).size;
+      if (bytes > MAX_SHEET_REQUEST_BYTES) {
+        return setError(
+          `Worksheet “${s.name}” is about ${(bytes / 1024 / 1024).toFixed(1)} MB once read, which is more than the server accepts in one request (about ${(MAX_SHEET_REQUEST_BYTES / 1024 / 1024).toFixed(1)} MB). Nothing was imported. Split that worksheet into smaller worksheets or files, or clear unused formatting, and try again.`,
+        );
+      }
+    }
     let workbookId: string | null = null;
     try {
       setStep({ kind: 'saving', done: 0, total: chosen.length });
@@ -134,7 +145,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
                     if (f) void read(f);
                   }}
                 />
-                <p className="mt-3 text-xs text-navy-500">Up to 10 MB. The file is read in your browser; nothing is saved until you confirm.</p>
+                <p className="mt-3 text-xs text-navy-500">There is no fixed file-size limit. The file is read in your browser; nothing is saved until you confirm. If a worksheet is too large for the server you will be told which one.</p>
               </>
             )}
           </div>

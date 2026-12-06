@@ -84,6 +84,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [freezeOpen, setFreezeOpen] = useState(false);
   const [colourOpen, setColourOpen] = useState(false);
   const [compact, setCompact] = useState(false);
+  const [showChanges, setShowChanges] = useState(true);
   const [panelOpen, setPanelOpen] = useState(readPanelPref);
   const togglePanel = () =>
     setPanelOpen((open) => {
@@ -253,6 +254,23 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
                 </div>
               )}
             </div>
+          )}
+          {mode === 'admin' && (
+            <Button
+              data-testid="changes-toggle"
+              size="sm"
+              variant={showChanges ? 'primary' : 'secondary'}
+              aria-pressed={showChanges}
+              disabled={!ready}
+              onClick={() => {
+                const next = !showChanges;
+                setShowChanges(next);
+                controller.current?.setShowChanges(next);
+              }}
+              title="Show or hide the highlighted changed cells (yellow: changed in the master after allotment; tinted: edited cells). Display only."
+            >
+              {showChanges ? 'Changes: shown' : 'Changes: hidden'}
+            </Button>
           )}
           <Button
             data-testid="compact-toggle"
