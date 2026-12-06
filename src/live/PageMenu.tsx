@@ -17,8 +17,8 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const links: [string, string][] = user.role === 'ADMIN'
-    ? [['/admin', 'Dashboard'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Packages'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/idle', 'Time untouched'], ['/admin/connections', 'Package connections'], ['/admin/storage', 'Storage usage (MB)']]
-    : [['/vendor', 'My workbooks']];
+    ? [['/admin', 'Dashboard'], ['/admin/search', 'Search'], ['/admin/vendors', 'Vendors'], ['/admin/categories', 'Packages'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/idle', 'Time untouched'], ['/admin/connections', 'Package connections'], ['/admin/storage', 'Storage usage (MB)']]
+    : [['/vendor', 'My workbooks'], ['/vendor/search', 'Search']];
   return (
     <div className="flex items-center gap-2">
     <div ref={box} className="relative">

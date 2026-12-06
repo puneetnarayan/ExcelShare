@@ -35,7 +35,7 @@ import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/
 import { notFound, validationFailed } from '../http/errors.js';
 import { compareWorkbook, comparisonOverview, recordExport } from '../services/comparison.js';
 import { createRouter } from '../http/router.js';
-import { adminSearch } from '../services/search.js';
+import { PAGE_PER_KIND, adminSearch } from '../services/search.js';
 import { defineRoute, endpoint, json } from '../http/route.js';
 import {
   createAdminVendor,
@@ -106,7 +106,7 @@ const dashboard = defineRoute({
 const searchRoute = defineRoute({
   GET: endpoint({
     policy: { permission: 'dashboard:read' },
-    handler: async ({ db, url }) => ({ ...(await adminSearch(db, url.searchParams.get('q') ?? '')) }),
+    handler: async ({ db, url }) => ({ ...(await adminSearch(db, url.searchParams.get('q') ?? '', url.searchParams.get('full') === '1' ? PAGE_PER_KIND : undefined)) }),
   }),
 });
 

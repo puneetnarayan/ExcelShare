@@ -22,6 +22,7 @@ import { LiveVendorDetailPage } from '@/live/LiveVendorDetailPage';
 import { LiveVendorHome } from '@/live/LiveVendorHome';
 import { VendorWorkbookPage } from '@/live/VendorWorkbookPage';
 import { LiveVendorsPage } from '@/live/LiveVendorsPage';
+import { SearchPage } from '@/live/SearchPage';
 
 // Compile-time gate: when demo mode is not allowed for this build (e.g. Production) the
 // condition folds to `null` and the bundler drops the demo module entirely.
@@ -58,6 +59,7 @@ export function App() {
       <Route element={<RequireRole roles={['ADMIN']} />}>
         <Route element={<LiveShell />}>
           <Route path="/admin" element={<LiveAdminDashboard />} />
+          <Route path="/admin/search" element={<SearchPage />} />
           <Route path="/admin/vendors" element={<LiveVendorsPage />} />
           <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
           <Route path="/admin/compare" element={<LiveComparisonPage />} />
@@ -76,6 +78,7 @@ export function App() {
       <Route element={<RequireRole roles={['VENDOR_ADMIN', 'VENDOR_MEMBER']} />}>
         <Route element={<LiveShell />}>
           <Route path="/vendor" element={<LiveVendorHome />} />
+          <Route path="/vendor/search" element={<SearchPage />} />
           <Route path="/vendor/workbooks/:id" element={<VendorWorkbookPage />} />
         </Route>
       </Route>

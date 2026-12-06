@@ -4,6 +4,7 @@ import { AppLink } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 import { GlobalSearch } from './GlobalSearch';
+import { SEARCH_SHORTCUT_LABEL, useSearchShortcut } from './search-shortcut';
 import type { UserRole } from '@shared/constants';
 
 export interface NavItem {
@@ -15,6 +16,7 @@ export interface NavItem {
 
 export const ADMIN_NAV: NavItem[] = [
   { to: '/admin', label: 'Dashboard', end: true, icon: '🏠' },
+  { to: '/admin/search', label: 'Search', icon: '🔍' },
   { to: '/admin/vendors', label: 'Vendors', icon: '🏢' },
   { to: '/admin/categories', label: 'Packages', icon: '🗂️' },
   { to: '/admin/workbooks', label: 'Master workbooks', icon: '📊' },
@@ -24,7 +26,10 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/connections', label: 'Package connections', icon: '🔗' },
   { to: '/admin/storage', label: 'Storage usage (MB)', icon: '💾' },
 ];
-const VENDOR_NAV: NavItem[] = [{ to: '/vendor', label: 'My workbooks', end: true, icon: '📊' }];
+const VENDOR_NAV: NavItem[] = [
+  { to: '/vendor', label: 'My workbooks', end: true, icon: '📊' },
+  { to: '/vendor/search', label: 'Search', icon: '🔍' },
+];
 
 interface SidebarPrefs {
   collapsed: boolean;
@@ -53,6 +58,7 @@ export function AppShell() {
   const [prefs, setPrefs] = useState<SidebarPrefs>(loadPrefs);
   const [hover, setHover] = useState(false);
   const { pathname } = useLocation();
+  useSearchShortcut();
   const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname) || pathname === '/admin/compare/view';
   if (state.status !== 'authenticated') return null;
   const { user } = state;
@@ -133,7 +139,7 @@ export function AppShell() {
               <AppLink
                 key={item.to}
                 to={item.to}
-                title={item.label}
+                title={item.to.endsWith('/search') ? `${item.label} (${SEARCH_SHORTCUT_LABEL})` : item.label}
                 data-plain
                 aria-current={active ? 'page' : undefined}
                 className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium ${active ? 'bg-blue-100 text-blue-800' : 'text-blue-700 hover:bg-orange-100 hover:text-orange-800'}`}

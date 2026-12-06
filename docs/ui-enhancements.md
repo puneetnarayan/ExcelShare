@@ -101,3 +101,10 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - **While the cursor is in the box the field turns pastel yellow.** The first four words are coloured cyan, pastel magenta, orange, light green; they blink slowly (off with "reduce motion") and the same colours mark the matches in the results.
 - **Logic**: a space between words is AND; the word `OR` (capitals) is OR, and AND binds tighter (`abb plc OR siemens` = (abb AND plc) OR siemens). Lower-case "or" is an ordinary word. Matching is case-insensitive "contains".
 - **Tab title and favicon**: every screen sets the tab title from its link name (for example "Vendors · BHQ") and its own emoji favicon (SVG data URI, allowed by the CSP); workbook, vendor and compare pages put the real name in front ("ABB · Vendor · BHQ"). Emoji favicons render in current Chrome and Firefox; I have not verified Safari.
+
+## Batch 12: Search page
+
+- **Sidebar "Search"** (🔍, also in the workbook-page Menu and the Compare hover menu; vendors have it too) opens the Search page in a new tab like every link.
+- **Shift+Alt+F** opens the Search page from any signed-in screen, also while typing in a field or the spreadsheet. On the Search page it just puts the cursor in the box. (Detected by the physical F key, so it also works where Alt changes the typed character, e.g. on a Mac.)
+- The Search page has a large box (same `/` shortcut, pastel-yellow focus, coloured blinking words) and shows results as you type in **one table per kind**: Vendors, Packages, Master workbooks, Vendor workbooks, E-mails, up to 100 rows each (`GET /api/admin/search?q=&full=1`). The first column links to the record (new tab); matches are coloured in every cell. A vendor sees one table of their own workbooks.
+- While the Search page is open the header search bar is hidden (it would duplicate the page's own box).

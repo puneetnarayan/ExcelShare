@@ -16,6 +16,7 @@ const ROUTES: [RegExp, Identity][] = [
   [/^\/setup/, { title: 'Setup', icon: '🛠️' }],
   [/^\/change-password/, { title: 'Change password', icon: '🔒' }],
   [/^\/admin\/?$/, { title: 'Dashboard', icon: '🏠' }],
+  [/^\/(admin|vendor)\/search/, { title: 'Search', icon: '🔍' }],
   [/^\/admin\/vendors\/[^/]+/, { title: 'Vendor', icon: '🏭' }],
   [/^\/admin\/vendors/, { title: 'Vendors', icon: '🏢' }],
   [/^\/admin\/categories/, { title: 'Packages', icon: '🗂️' }],

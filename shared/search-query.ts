@@ -65,7 +65,24 @@ export interface SearchHit {
   subtitle: string;
   /** In-app path the hit opens. */
   to: string;
+  /** Table columns of the Search page, in the order of SEARCH_COLUMNS[kind]. */
+  fields: string[];
 }
+/** Column headings of the Search page tables (the first column is the link). */
+export const SEARCH_COLUMNS: Record<SearchKind, string[]> = {
+  vendor: ['Name', 'Code', 'Contact e-mail', 'Phone', 'Status', 'Workbooks'],
+  package: ['Name', 'Code', 'Description', 'Master workbooks'],
+  workbook: ['Name', 'Code', 'Package', 'Status', 'Version'],
+  'vendor-workbook': ['Name', 'Code', 'Vendor', 'Master workbook', 'Status'],
+  email: ['E-mail', 'Used as'],
+};
+export const SEARCH_LABEL: Record<SearchKind, string> = {
+  vendor: 'Vendors',
+  package: 'Packages',
+  workbook: 'Master workbooks',
+  'vendor-workbook': 'Vendor workbooks',
+  email: 'E-mails',
+};
 export interface SearchResponse {
   hits: SearchHit[];
   /** True when more matched than were returned. */

@@ -46,7 +46,7 @@ export interface WorkbookDetail {
 
 /** Typed client for the Admin-only endpoints. The server enforces every permission. */
 export const adminApi = {
-  search: (q: string) => api.get<SearchResponse>(`/api/admin/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, full = false) => api.get<SearchResponse>(`/api/admin/search?q=${encodeURIComponent(q)}${full ? '&full=1' : ''}`),
   activity: (vendorId?: string) => api.get<{ items: ActivityItem[] }>(`/api/admin/activity${vendorId ? `?vendorId=${vendorId}` : ''}`),
   activityHistory: (id: string) => api.get<ActivityHistory>(`/api/admin/vendor-workbooks/${id}/activity`),
   setReminder: (id: string, body: { enabled: boolean; days: number }) => api.put<{ reminder: { enabled: boolean; days: number } }>(`/api/admin/vendor-workbooks/${id}/reminder`, body),

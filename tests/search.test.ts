@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { highlightParts, matchesSearch, parseSearch } from '../shared/search-query.js';
+import { SEARCH_COLUMNS, highlightParts, matchesSearch, parseSearch } from '../shared/search-query.js';
 import { faviconHref, identityFor } from '../src/lib/tab-meta.js';
 import type { Database, OpenDatabase } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
@@ -89,6 +89,17 @@ describe('admin search endpoint', () => {
     expect(either).toContain('vendor:Siemens');
     expect(titles(await search('plc v1'))).toEqual(['vendor-workbook:BHQ PLC V1']);
   });
+  it('returns table fields for the Search page, with long lists on request', async () => {
+    const r = await call(`/api/admin/search?q=${encodeURIComponent('abb')}&full=1`, adminCookie);
+    const hits = r.body.hits as { kind: string; fields: string[] }[];
+    expect(hits.find((h) => h.kind === 'vendor')!.fields).toHaveLength(SEARCH_COLUMNS.vendor.length);
+    expect(hits.find((h) => h.kind === 'vendor-workbook')!.fields).toHaveLength(SEARCH_COLUMNS['vendor-workbook'].length);
+    expect(hits.find((h) => h.kind === 'email')!.fields).toHaveLength(SEARCH_COLUMNS.email.length);
+    const pkg = (await search('plc')).body.hits.find((h: any) => h.kind === 'package');
+    expect(pkg.fields).toHaveLength(SEARCH_COLUMNS.package.length);
+    const wb = (await search('plc')).body.hits.find((h: any) => h.kind === 'workbook');
+    expect(wb.fields).toHaveLength(SEARCH_COLUMNS.workbook.length);
+  });
   it('returns nothing for an empty query and refuses vendors', async () => {
     expect((await search('')).body.hits).toEqual([]);
     expect((await search('abb', abbCookie)).status).toBe(403);
@@ -102,8 +113,10 @@ describe('tab identity', () => {
     expect(identityFor('/admin/vendors/abc').icon).not.toBe(identityFor('/admin/vendors').icon);
     expect(identityFor('/admin/compare/view').title).toBe('Compare view');
     expect(identityFor('/vendor').title).toBe('My workbooks');
-    const icons = new Set(['/admin', '/admin/vendors', '/admin/categories', '/admin/workbooks', '/admin/compare', '/admin/compare/view', '/admin/activity', '/admin/idle', '/admin/connections', '/admin/storage', '/vendor'].map((p) => identityFor(p).icon));
-    expect(icons.size).toBe(11);
+    expect(identityFor('/admin/search').title).toBe('Search');
+    expect(identityFor('/vendor/search').title).toBe('Search');
+    const icons = new Set(['/admin', '/admin/vendors', '/admin/categories', '/admin/workbooks', '/admin/compare', '/admin/compare/view', '/admin/activity', '/admin/idle', '/admin/connections', '/admin/storage', '/vendor', '/admin/search'].map((p) => identityFor(p).icon));
+    expect(icons.size).toBe(12);
   });
   it('builds a data-URI favicon the CSP allows', () => {
     expect(faviconHref('🏢')).toMatch(/^data:image\/svg\+xml,/);
