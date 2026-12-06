@@ -49,7 +49,7 @@ export interface CompareBuild {
   /** Key `${sheetId}|${r}|${c}` (sheet-local row / column index in the document). */
   targets: Map<string, ReviewTarget>;
 }
-export const reviewFill = (v: CompareValue) => (isPointClosed(v) ? GREEN_BG : RED_BG);
+export const reviewFill = (v: CompareValue) => (isClosedText(v) ? GREEN_BG : RED_BG);
 
 /**
  * One worksheet document per compared worksheet, laid out for reviewing: header row(s) = frozen headers and each vendor's name

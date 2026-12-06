@@ -87,3 +87,8 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - Because the value is in that vendor's responses, it appears in that vendor's file/Excel as a read-only column.
 - With a review column, a row is complete when its review cell says "Point closed" (the vendor's own last cell no longer decides completion); Final approval, the Review panel and "rows closed" use this. The review cell is green for "Point closed", light red otherwise.
 - The in-page cards/matrix grid is still read-only; edit in the full-screen view.
+
+## Worksheet display rules (batch 10)
+
+- Every worksheet (master editor, vendor views, Compare) uses Calibri; the default size is 9. A size set in the master's own cell styles is kept (an imported Excel file that sets 11 everywhere therefore stays 11). The app's own screens (menus, buttons) are not changed.
+- Only "Point closed" (any case) is light green (#dcfce7) and centred in every worksheet, also while typing; typing something else removes the green again. "Noted", "Agreed" etc. are not coloured. It overrides the "changed cell" tints.

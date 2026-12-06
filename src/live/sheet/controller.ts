@@ -1,3 +1,4 @@
+import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
 import { formatHeaderDate } from '../../../shared/header-date.js';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
@@ -15,6 +16,7 @@ import {
   applyAdminDraft,
   applyVendorDraft,
   baselineFromDocument,
+  normaliseDocument,
   snapshotsEqual,
   type VendorDraftEdit,
   columnAt,
@@ -174,6 +176,8 @@ export class SheetController {
   private rerun = false;
   private halted = false;
   private applyingValidation = false;
+  /** True while the engine itself restyles a cell (light green words); such changes are not user edits. */
+  private applyingStyle = false;
   private destroyed = false;
   private lastSheetOrder: string[] = [];
   private lastNames = new Map<string, string>();
@@ -215,6 +219,7 @@ export class SheetController {
     });
     this.univer = univer;
     this.api = univerAPI;
+    docs = docs.map(normaliseDocument);
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
     for (const d of docs) this.rememberDates(d);
@@ -435,7 +440,8 @@ export class SheetController {
     if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
-    if (this.applyingValidation) return;
+    if (this.applyingValidation || this.applyingStyle) return;
+    if (e.id === 'sheet.mutation.set-range-values') this.styleOkWords(e.params);
     if (this.o.reviewCells && e.id === 'sheet.mutation.set-range-values') {
       const sid = e.params?.subUnitId ?? this.activeSheetId();
       for (const [rk, rowData] of Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
@@ -462,6 +468,30 @@ export class SheetController {
       this.fSheet(sheetId)?.getRange(r, c)?.setBackground(hex);
     } catch {
       /* the sheet is not rendered yet; the next load paints it */
+    }
+  }
+
+  /** Typed values: "Point closed" turns light green and centred; anything else loses that green again. */
+  private styleOkWords(params: any) {
+    const sid = params?.subUnitId ?? this.activeSheetId();
+    const fs = this.fSheet(sid);
+    if (!fs) return;
+    this.applyingStyle = true;
+    try {
+      for (const [rk, rowData] of Object.entries((params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
+        for (const [ck, cell] of Object.entries(rowData ?? {})) {
+          if (!cell || !('v' in cell)) continue;
+          const range = fs.getRange(Number(rk), Number(ck));
+          if (isOkWord(cell.v)) {
+            range.setBackground(OK_BG);
+            range.setHorizontalAlignment('center');
+          } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
+        }
+      }
+    } catch {
+      /* styling is cosmetic; never block an edit */
+    } finally {
+      this.applyingStyle = false;
     }
   }
 
@@ -922,6 +952,7 @@ export class SheetController {
         const r = rowIdx.get(rid);
         const c = colIdx.get(cid);
         if (r === undefined || c === undefined) continue;
+        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue; // light-green words keep their own colour
         if (n++ >= SheetController.MAX_TINTED) break;
         this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(255, 238, 0, 0.7)' }));
       }
@@ -932,6 +963,7 @@ export class SheetController {
         const r = rowIdx.get(rid);
         const c = colIdx.get(cid);
         if (r === undefined || c === undefined) continue; // row or column no longer here
+        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue;
         if (n++ >= SheetController.MAX_TINTED * 2) break;
         this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: own }));
       }
@@ -1231,6 +1263,7 @@ export class SheetController {
   // ================================================================ vendor guard
   private guardVendorCommand(e: any) {
     const id: string = e?.id ?? '';
+    if (this.applyingStyle) return;
     if (!id.startsWith('sheet.command') && !id.startsWith('sheet.mutation')) return;
     const cancel = (message?: string) => {
       e.cancel = true;

@@ -8,6 +8,7 @@ import type {
   SheetConfig,
 } from '../../../shared/sheet-document.js';
 import { isoToSerial, serialToIso } from './dates.js';
+import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
 import {
   effectiveCellAccess,
   effectiveValidation,
@@ -58,6 +59,27 @@ export interface USheet {
   mergeData?: { startRow: number; endRow: number; startColumn: number; endColumn: number }[];
   freeze?: { xSplit?: number; ySplit?: number; startRow?: number; startColumn?: number };
   [key: string]: unknown;
+}
+
+export const SHEET_FONT = 'Calibri';
+export const SHEET_FONT_SIZE = 9;
+
+/**
+ * Display rules applied to every worksheet when it is opened (before the baseline is taken, so they are not edits):
+ * Calibri throughout, "Point closed" (any case) light green and centred. The size defaults to 9
+ * through the sheet's default style; a size set in the master's own cell styles is kept.
+ */
+export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
+  const styles: Record<string, Style> = {};
+  for (const [k, st] of Object.entries(doc.styles)) styles[k] = { ...st, ff: SHEET_FONT };
+  const okKey = (base: string | null | undefined) => `${base ?? ''}__ok`;
+  const cells = doc.cells.map((c) => {
+    if (!isOkWord(c.v)) return c;
+    const key = okKey(c.s);
+    styles[key] ??= { ...(c.s ? styles[c.s] : {}), ff: SHEET_FONT, bg: { rgb: OK_BG }, ht: 2 };
+    return { ...c, s: key };
+  });
+  return { ...doc, styles, cells };
 }
 
 export const DEFAULT_COLUMN_WIDTH = 88;
@@ -162,7 +184,7 @@ export function docToUniver(
     rowCount,
     columnCount,
     defaultColumnWidth: DEFAULT_COLUMN_WIDTH,
-    defaultStyle: { tb: 3 }, // word wrap on by default (3 = WrapStrategy.WRAP); row heights follow the text
+    defaultStyle: { tb: 3, ff: SHEET_FONT, fs: SHEET_FONT_SIZE }, // word wrap on by default (3 = WrapStrategy.WRAP); Calibri 9
     cellData,
     rowData,
     columnData,

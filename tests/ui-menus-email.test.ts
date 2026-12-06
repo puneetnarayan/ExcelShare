@@ -315,3 +315,16 @@ describe('Admin review column in Compare', () => {
     expect(after.columns.find((c) => c.id === col.id)).toMatchObject({ header: 'Admin comments', adminReview: true });
   });
 });
+
+describe('worksheet display rules', () => {
+  it('recognises only "Point closed" (any case) and styles them Calibri, green, centred', async () => {
+    const { isOkWord } = await import('../shared/ok-words.js');
+    const { normaliseDocument } = await import('../src/live/sheet/adapter.js');
+    for (const w of ['Point closed', 'POINT CLOSED', ' point closed ']) expect(isOkWord(w)).toBe(true);
+    for (const w of ['Noted', 'Agreed', 'Noted for compliance', 'Not point closed', 'closed', '', null, 5]) expect(isOkWord(w)).toBe(false);
+    const doc = normaliseDocument({ sheetId: 's', name: 'S', revision: 0, columns: [], rows: [], cells: [{ r: 0, c: 0, v: 'POINT closed', s: 'a' }, { r: 0, c: 1, v: 'x', s: 'a' }], styles: { a: { ff: 'Arial', fs: 12 } }, config: { merges: [], freezeRows: 0, freezeColumns: 0 } } as never);
+    expect(doc.styles.a).toMatchObject({ ff: 'Calibri', fs: 12 }); // size set in the master is kept
+    expect(doc.styles[doc.cells[0]!.s!]).toMatchObject({ ff: 'Calibri', ht: 2, bg: { rgb: '#dcfce7' }, fs: 12 });
+    expect(doc.cells[1]!.s).toBe('a');
+  });
+});

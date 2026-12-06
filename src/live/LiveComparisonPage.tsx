@@ -309,7 +309,7 @@ const isClosed = isClosedText;
 
 /**
  * Excel-style comparison: one tab per worksheet. The master's frozen columns (light yellow) identify the row, then each vendor's
- * last N cells with content. The last cell of a vendor is green when it says "Point closed" / "Noted" / "Noted for compliance",
+ * last N cells with content. The last cell of a vendor is green when it says "Point closed",
  * otherwise light red. Rows where every vendor with content is green can be hidden.
  */
 function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onShowClosed }: { grid: Comparison['grid']; vendors: ComparisonVendor[]; tab: string; onTab: (id: string) => void; count: number; onCount: (n: number) => void; showClosed: boolean; onShowClosed: (b: boolean) => void }) {
@@ -382,9 +382,10 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
                     // cells are right-aligned in the block so the vendor's LAST cell is always the last column of its block
                     const c = cells[k - (count - cells.length)];
                     const isLast = !!c && k === count - 1;
-                    const bg = isLast ? (isClosed(c.v) ? GREEN_BG : c.edited || c.changed ? EDITED_BG : RED_BG) : c?.changed ? CHANGED_BG : undefined;
+                    const ok = !!c && isClosed(c.v);
+                    const bg = ok ? GREEN_BG : isLast ? (c.edited || c.changed ? EDITED_BG : RED_BG) : c?.changed ? CHANGED_BG : undefined;
                     return (
-                      <td key={`${vi}-${k}`} title={c?.header} style={bg ? { background: bg } : undefined} className="border border-navy-200 px-2 py-1 align-top" data-testid="grid-cell" data-last={isLast ? (isClosed(c!.v) ? 'closed' : 'open') : undefined}>
+                      <td key={`${vi}-${k}`} title={c?.header} style={bg ? { background: bg } : undefined} className={`border border-navy-200 px-2 py-1 align-top ${ok ? 'text-center' : ''}`} data-testid="grid-cell" data-last={isLast ? (isClosed(c!.v) ? 'closed' : 'open') : undefined}>
                         {c ? <span className="whitespace-pre-wrap break-words">{showCell(c.v)}</span> : null}
                       </td>
                     );
