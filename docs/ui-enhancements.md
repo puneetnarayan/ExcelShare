@@ -78,4 +78,4 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 
 ### Update (batch 8b)
 - Only "Point closed" is green. "Noted" / "Noted for compliance" typed by the vendor are light red; the Admin then adds "Point closed" in the next cell.
-- The "edited since last decision" yellow for last cells is switched off for now (the data flag stays in the comparison payload).
+- The light-yellow "edited/added since the Admin's last decision (or allotment)" last-cell colour is on (replaces the light red); baseline wording is still to be confirmed.

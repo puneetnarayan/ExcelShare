@@ -10,6 +10,8 @@ export const FROZEN_BG = '#fffbe0';
 export const GREEN_BG = '#dcfce7';
 export const RED_BG = '#fdeeee';
 /** Master content changed after allotment (kept from the workbook views). */
+/** Last cell edited / added after the Admin's last decision (replaces the light red). */
+export const EDITED_BG = '#fff59d';
 export const CHANGED_BG = '#fff466';
 const GRID_LINE = '#94a3b8';
 const BLOCK_LINE = '#475569';
@@ -38,7 +40,8 @@ const linesFor = (t: string, width: number) => {
  * One read-only worksheet document per compared worksheet, laid out for reviewing: row 1 = frozen headers and each vendor's name
  * (merged over its block, with rows closed), then the master's frozen identifier columns (keeping the master's own formatting)
  * and each vendor's last `count` filled cells. The vendor's last cell is green only when it says "Point closed" (vendor wording such as
- * "Noted" stays light red until the Admin adds "Point closed"). Content the master changed after allotment stays bright yellow. Columns are auto-fitted, text wraps, all cells have borders.
+ * "Noted" stays light red until the Admin adds "Point closed"); light yellow instead of red when it was edited or added since the
+ * Admin's last decision on that file (or since allotment). Content the master changed after allotment stays bright yellow. Columns are auto-fitted, text wraps, all cells have borders.
  */
 export function buildCompareDocs(c: Comparison, count: number, showClosed: boolean): LoadedDocument[] {
   const n = Math.max(1, Math.min(5, count));
@@ -127,7 +130,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           const base = baseOf(cell.s);
           const last = k === n - 1;
           let bg: string | undefined;
-          if (last) bg = isClosedText(cell.v) ? GREEN_BG : RED_BG;
+          if (last) bg = isClosedText(cell.v) ? GREEN_BG : cell.edited || cell.changed ? EDITED_BG : RED_BG;
           else if (cell.changed) bg = CHANGED_BG;
           cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg } } : {}), ...(last ? { bl: 1 } : {}) }) });
         }
