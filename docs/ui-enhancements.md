@@ -48,3 +48,7 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 ## Time untouched, vendor names per status (batch 4)
 - **Time untouched** (sidebar, `/admin/idle`): per active vendor file, how long since anyone last touched it (`3 d 4 h`), plus when the vendor and the Admin last did (never = no record), longest untouched first; optional "hide submitted and approved". Vendor side = the file's activity stamp, vendor audit entries and vendor cell changes; Admin side = Admin audit entries about the file and Admin cell changes. Audit entries beyond the 1000-entry retention may be gone; the file's own activity stamp is kept.
 - **Compare vendors** overview now lists vendor NAMES (linking to each file) under Vendors, Not started, In progress, Submitted, Approved and Changes requested instead of counts.
+
+## Compare vendors: Excel view and matrix toggle (batch 5)
+- Compare now shows an **Excel-style grid**: one tab per worksheet; the master's **frozen columns** (light yellow, bold divider; if a worksheet has none, its first column) identify each row, followed by **each vendor's last 3 cells with content** in that row (hover a cell to see its column name). Rows with nothing in them are hidden. No field column or row number.
+- **Cards / Matrix toggle** switches the vendor summary between cards and a table. The previous per-field list (with differences / pending / lowest-highest colouring) is kept behind "Show detailed field list"; the Excel export is unchanged.

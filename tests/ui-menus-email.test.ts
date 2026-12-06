@@ -207,3 +207,23 @@ describe('time since last touched and vendor names per status', () => {
     expect(r.vendors.find((v) => v.name === 'ABB')!.status).toBe('NOT_STARTED');
   });
 });
+
+describe('Excel-style comparison grid', () => {
+  it('shows the frozen columns and each vendor\'s last 3 filled cells', async () => {
+    const { eq } = await import('drizzle-orm');
+    const { compareWorkbook } = await import('../server/services/comparison.js');
+    const item = (await db.insert(s.masterColumns).values({ sheetId: graph.sheet.id, header: 'Item', position: 0, owner: 'MASTER', introducedVersion: 1 }).returning())[0]!;
+    const extra = [];
+    for (let i = 2; i <= 6; i++) extra.push((await db.insert(s.masterColumns).values({ sheetId: graph.sheet.id, header: `C${i}`, position: i, owner: 'MASTER', introducedVersion: 1 }).returning())[0]!);
+    await db.update(s.masterSheets).set({ config: { merges: [], freezeRows: 0, freezeColumns: 1 } as never }).where(eq(s.masterSheets.id, graph.sheet.id));
+    await db.insert(s.masterCells).values({ sheetId: graph.sheet.id, rowId: graph.row.id, columnId: item.id, value: 'Cable' });
+    const vals = ['a', null, 'c', 'd', 'e'];
+    for (const [i, c] of extra.entries()) if (vals[i] !== null) await db.insert(s.masterCells).values({ sheetId: graph.sheet.id, rowId: graph.row.id, columnId: c.id, value: vals[i] });
+    const cmp = await compareWorkbook(db, graph.master.id, {});
+    const g = cmp.grid[0]!;
+    expect(g.frozenHeaders).toEqual(['Item']);
+    expect(g.frozenFallback).toBe(false);
+    const row = g.rows.find((r) => r.frozen[0] === 'Cable')!;
+    expect(row.vendors[0]!.map((c) => c.v)).toEqual(['c', 'd', 'e']);
+  });
+});

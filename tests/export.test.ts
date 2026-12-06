@@ -127,6 +127,7 @@ const comparison = (): Comparison => ({
     { sheetId: 's1', sheetName: 'Technical', rowId: 'r2', columnId: 'c1', row: 2, field: 'Price', dataType: 'NUMBER', required: true, context: [{ header: 'Item', value: 'Lamp ₹' }], values: [50, null], diff: 'partial', lowest: [], highest: [] },
     { sheetId: 's1', sheetName: 'Technical', rowId: 'r2', columnId: 'c2', row: 2, field: 'Make', dataType: 'TEXT', required: false, context: [{ header: 'Item', value: 'Lamp ₹' }], values: ['X', 'X'], diff: 'same', lowest: [], highest: [] },
   ],
+  grid: [],
   totals: { lines: 4, different: 1, partial: 2, same: 1, empty: 0 },
   truncated: false,
 });

@@ -77,6 +77,22 @@ export interface ComparisonLine {
   highest: number[];
 }
 
+/** One row of the Excel-style comparison: the master's frozen (identifier) cells, then the last 3 filled cells of each vendor. */
+export interface ComparisonGridRow {
+  frozen: CompareValue[];
+  /** One list per vendor (same order as `vendors`): up to 3 cells with content, from the right-hand end of the row. */
+  vendors: { v: CompareValue; header: string }[][];
+}
+export interface ComparisonGridSheet {
+  sheetId: string;
+  sheetName: string;
+  frozenHeaders: string[];
+  /** True when the master has no frozen columns, so the first column is used to identify rows. */
+  frozenFallback: boolean;
+  rows: ComparisonGridRow[];
+  truncated: boolean;
+}
+
 export interface Comparison {
   master: { id: string; name: string; code: string; status: string; categoryCode: string; categoryName: string };
   sheets: { id: string; name: string }[];
@@ -84,6 +100,8 @@ export interface Comparison {
   assigned: { vendorId: string; code: string; name: string }[];
   vendors: ComparisonVendor[];
   lines: ComparisonLine[];
+  /** Excel-style view, one entry per worksheet. */
+  grid: ComparisonGridSheet[];
   totals: { lines: number; different: number; partial: number; same: number; empty: number };
   truncated: boolean;
 }

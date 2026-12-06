@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
-import type { CompareValue, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
+import type { CompareValue, Comparison, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -29,6 +29,9 @@ export function LiveComparisonPage() {
   const sheetId = params.get('sheet') ?? '';
   const picked = useMemo(() => (params.get('vendors') ?? '').split(',').filter(Boolean), [params]);
   const [view, setView] = useState<View>('all');
+  const [mode, setMode] = useState<'cards' | 'matrix'>('cards');
+  const [showLines, setShowLines] = useState(false);
+  const [gridTab, setGridTab] = useState('');
   const [exporting, setExporting] = useState(false);
   const { state: auth } = useAuth();
 
@@ -201,12 +204,34 @@ export function LiveComparisonPage() {
             </Card>
           ) : (
             <>
-              <div className="mb-2.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {comparison.vendors.map((v) => (
-                  <VendorCard key={v.vendorWorkbookId} v={v} onChanged={cmp.reload} />
-                ))}
+              <div className="mb-2.5 flex items-center gap-2 text-sm">
+                <span className="text-navy-600">Vendors shown as</span>
+                <Button size="sm" data-testid="mode-cards" variant={mode === 'cards' ? 'primary' : 'secondary'} aria-pressed={mode === 'cards'} onClick={() => setMode('cards')}>
+                  Cards
+                </Button>
+                <Button size="sm" data-testid="mode-matrix" variant={mode === 'matrix' ? 'primary' : 'secondary'} aria-pressed={mode === 'matrix'} onClick={() => setMode('matrix')}>
+                  Matrix
+                </Button>
               </div>
+              {mode === 'cards' ? (
+                <div className="mb-2.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {comparison.vendors.map((v) => (
+                    <VendorCard key={v.vendorWorkbookId} v={v} onChanged={cmp.reload} />
+                  ))}
+                </div>
+              ) : (
+                <VendorMatrix vendors={comparison.vendors} />
+              )}
 
+              <ExcelGrid grid={comparison.grid} vendors={comparison.vendors} tab={gridTab} onTab={setGridTab} />
+
+              <div className="mb-2.5 mt-3">
+                <Button size="sm" variant="ghost" data-testid="toggle-lines" onClick={() => setShowLines((x) => !x)}>
+                  {showLines ? 'Hide detailed field list' : 'Show detailed field list'}
+                </Button>
+              </div>
+              {showLines && (
+              <>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
                 {(
                   [
@@ -255,11 +280,120 @@ export function LiveComparisonPage() {
                   </tbody>
                 </table>
               </div>
+              </>
+              )}
             </>
           )}
         </>
       )}
     </>
+  );
+}
+
+const showCell = (v: CompareValue) => {
+  const t = show(v);
+  return t === null ? '' : String(t);
+};
+
+/** Excel-style comparison: one tab per worksheet; the master's frozen columns (light yellow) identify the row, then each vendor's last 3 filled cells. */
+function ExcelGrid({ grid, vendors, tab, onTab }: { grid: Comparison['grid']; vendors: ComparisonVendor[]; tab: string; onTab: (id: string) => void }) {
+  if (grid.length === 0) return null;
+  const sheet = grid.find((g) => g.sheetId === tab) ?? grid[0]!;
+  const bold = 'border-r-2 border-r-navy-700';
+  return (
+    <div className="rounded-lg border border-navy-200 bg-white" data-testid="excel-grid">
+      <div className="overflow-x-auto">
+        <table className="min-w-full border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b-2 border-b-navy-700 bg-navy-50 text-xs text-navy-700">
+              {sheet.frozenHeaders.map((h, i) => (
+                <th key={i} className={`border border-navy-200 bg-yellow-100 px-2 py-1 font-medium ${i === sheet.frozenHeaders.length - 1 ? bold : ''}`}>
+                  {h}
+                </th>
+              ))}
+              {vendors.map((v) => (
+                <th key={v.vendorWorkbookId} colSpan={3} className="min-w-48 border border-navy-200 px-2 py-1 text-center font-medium">
+                  <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
+                    {v.vendorName}
+                  </Link>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sheet.rows.length === 0 && (
+              <tr>
+                <td colSpan={sheet.frozenHeaders.length + vendors.length * 3} className="px-4 py-4 text-center text-navy-500">
+                  Nothing to show on this worksheet yet.
+                </td>
+              </tr>
+            )}
+            {sheet.rows.map((r, ri) => (
+              <tr key={ri} data-testid="grid-row">
+                {r.frozen.map((v, i) => (
+                  <td key={i} className={`border border-navy-200 bg-yellow-100 px-2 py-1 align-top ${i === r.frozen.length - 1 ? bold : ''}`}>
+                    {showCell(v)}
+                  </td>
+                ))}
+                {r.vendors.map((cells, vi) =>
+                  [0, 1, 2].map((k) => {
+                    const c = cells[k];
+                    return (
+                      <td key={`${vi}-${k}`} title={c?.header} className="border border-navy-200 px-2 py-1 align-top" data-testid="grid-cell">
+                        {c ? <span className="whitespace-pre-wrap break-words">{showCell(c.v)}</span> : null}
+                      </td>
+                    );
+                  }),
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {sheet.truncated && <p className="px-3 py-1 text-xs text-amber-800">Only the first rows are shown. Pick a single worksheet to see the rest.</p>}
+      <div role="tablist" aria-label="Worksheets" className="flex flex-wrap gap-1 border-t border-navy-200 bg-navy-50 px-2 py-1">
+        {grid.map((g) => (
+          <button key={g.sheetId} role="tab" type="button" aria-selected={g.sheetId === sheet.sheetId} data-testid="grid-tab" onClick={() => onTab(g.sheetId)} className={`rounded-t px-3 py-0.5 text-xs ${g.sheetId === sheet.sheetId ? 'border border-b-0 border-navy-300 bg-white font-semibold' : 'text-navy-600 hover:bg-white'}`}>
+            {g.sheetName}
+          </button>
+        ))}
+      </div>
+      {sheet.frozenFallback && <p className="px-3 pb-1 text-[11px] text-navy-500">This worksheet has no frozen columns in the master, so its first column identifies the rows. Showing each vendor's last 3 cells with content.</p>}
+    </div>
+  );
+}
+
+function VendorMatrix({ vendors }: { vendors: ComparisonVendor[] }) {
+  return (
+    <div className="mb-2.5 overflow-x-auto rounded-lg border border-navy-200 bg-white" data-testid="vendor-matrix">
+      <table className="min-w-full text-left text-sm">
+        <thead className="bg-navy-50 text-xs uppercase text-navy-600">
+          <tr>
+            {['Vendor', 'File', 'Status', 'Completion', 'Required pending', 'Submission'].map((h) => (
+              <th key={h} className="px-3 py-1.5 font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-navy-100">
+          {vendors.map((v) => (
+            <tr key={v.vendorWorkbookId}>
+              <td className="px-3 py-1.5">
+                <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`}>{v.vendorName}</Link>
+              </td>
+              <td className="px-3 py-1.5 font-mono text-xs">{v.workbookCode}</td>
+              <td className="px-3 py-1.5">
+                <Badge tone={statusTone(v.status)}>{STATUS_LABEL[v.status] ?? v.status}</Badge>
+              </td>
+              <td className="px-3 py-1.5">{v.completionPct}%</td>
+              <td className="px-3 py-1.5">{v.pendingRequired}</td>
+              <td className="px-3 py-1.5 text-xs">{v.submission ? `Round ${v.submission.round} · ${v.submission.status}` : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

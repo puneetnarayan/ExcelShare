@@ -3,6 +3,7 @@ import type { CellScalar } from '../../shared/cell-values.js';
 import type {
   CompareValue,
   Comparison,
+  ComparisonGridSheet,
   ComparisonLine,
   ComparisonOverviewRow,
   ComparisonVendor,
@@ -173,10 +174,44 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
 
   const stats = picked.map(() => ({ input: 0, filled: 0, required: 0, requiredFilled: 0 }));
   const lines: ComparisonLine[] = [];
+  const grid: ComparisonGridSheet[] = [];
   let truncated = false;
   for (const sheet of sheets) {
     const doc = await getSheetDocument(db, sheet.id);
     const cellByPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
+    // Excel-style view: frozen identifier columns of the master + the last 3 filled cells of each vendor's row.
+    const frozenFallback = doc.config.freezeColumns <= 0;
+    const frozenCount = Math.min(doc.columns.length, frozenFallback ? 1 : doc.config.freezeColumns);
+    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, rows: [], truncated: false };
+    for (let r = 0; r < doc.rows.length; r++) {
+      const row = doc.rows[r]!;
+      const frozen: CompareValue[] = [];
+      for (let c = 0; c < frozenCount; c++) {
+        const v = cellByPos.get(`${r}|${c}`)?.v as CompareValue | undefined;
+        frozen.push(v === undefined || isEmpty(v as CellScalar) ? null : v);
+      }
+      const perVendor = picked.map((p) => {
+        const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
+        const found: { v: CompareValue; header: string }[] = [];
+        for (let c = doc.columns.length - 1; c >= frozenCount && found.length < 3; c--) {
+          const col = doc.columns[c]!;
+          const m = cellByPos.get(`${r}|${c}`);
+          const access = effectiveCellAccess(col, row, m?.p ?? null);
+          if (!access.visible) continue;
+          const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${col.id}`) : undefined;
+          const value = (access.editable ? (resp ? resp.value : (m?.p?.defaultValue ?? col.defaultValue ?? m?.v ?? null)) : (m?.v ?? null)) as CompareValue;
+          if (!isEmpty(value as CellScalar)) found.push({ v: value, header: col.header || `Column ${c + 1}` });
+        }
+        return found.reverse();
+      });
+      if (frozen.every((v) => v === null) && perVendor.every((x) => x.length === 0)) continue; // nothing in this row
+      if (gridSheet.rows.length >= MAX_COMPARISON_LINES) {
+        gridSheet.truncated = true;
+        continue;
+      }
+      gridSheet.rows.push({ frozen, vendors: perVendor });
+    }
+    grid.push(gridSheet);
     for (let r = 0; r < doc.rows.length; r++) {
       const row = doc.rows[r]!;
       // Master-owned values of this row identify the line (item, specification ...).
@@ -249,7 +284,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   });
   const totals = { lines: lines.length, different: 0, partial: 0, same: 0, empty: 0 };
   for (const l of lines) totals[l.diff]++;
-  return { master, sheets: sheetRows, assigned, vendors: vendorsOut, lines, totals, truncated };
+  return { master, sheets: sheetRows, assigned, vendors: vendorsOut, lines, grid, totals, truncated };
 }
 
 /** Phase 8: writes an audit entry whenever the Admin downloads an Excel / PDF export. Nothing else changes. */
