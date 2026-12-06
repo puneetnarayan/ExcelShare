@@ -313,6 +313,7 @@ export class SheetController {
       this.lastNames.set(server.sheetId, server.name);
       this.extras.set(server.sheetId, {
         plain: !!server.plainFreeze,
+        plainHeaders: !!server.plainHeaders,
         changed: new Set((server.changed ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
         colour: server.changeColour,
       });
@@ -846,7 +847,7 @@ export class SheetController {
   }
 
   /** Per sheet: cells the Admin changed in the master after allotment, and the colour for this vendor's own changes. */
-  private extras = new Map<string, { changed: Set<string>; colour: string | undefined; plain: boolean }>();
+  private extras = new Map<string, { changed: Set<string>; colour: string | undefined; plain: boolean; plainHeaders: boolean }>();
   private showChanges = true;
   /** Admin only: show or hide every change highlight (master changes and edited-cell tints). Frozen-area shading stays. */
   setShowChanges(on: boolean) {
@@ -1443,6 +1444,17 @@ export class SheetController {
       const sheet = this.sheetData(univerId);
       const d = this.dates.get(univerId);
       const hint = this.vendorLocks.get(univerId);
+      if (this.extras.get(univerId)?.plainHeaders) {
+        const cols: Record<number, unknown> = {};
+        for (let c = 0; c < sheet.columnCount; c++) cols[c] = { text: colLetters(c), fontSize: 11 };
+        fs.customizeColumnHeader({ columnsCfg: cols });
+        if (fs.customizeRowHeader) {
+          const rws: Record<number, unknown> = {};
+          for (let r = 0; r < sheet.rowCount; r++) rws[r] = { text: String(r + 1), fontSize: 11 };
+          fs.customizeRowHeader({ headerStyle: { size: ROW_HEADER_WIDTH }, rowsCfg: rws });
+        }
+        return;
+      }
       const admin = this.o.mode === 'admin';
       const label = (h: HeaderDate | undefined) => (h ? ` ${h.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(h.at)}` : '');
       const columnsCfg: Record<number, unknown> = {};

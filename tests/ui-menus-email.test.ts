@@ -227,3 +227,37 @@ describe('Excel-style comparison grid', () => {
     expect(row.vendors[0]!.map((c) => c.v)).toEqual(['a', 'c', 'd', 'e']); // up to 5 are sent; the page shows the last N (1-5)
   });
 });
+
+describe('rows complete only with "Point closed" written by the Admin', () => {
+  it('counts closed rows per vendor, rejects the vendor\'s own "Point closed", and gates final approval', async () => {
+    const { and, eq } = await import('drizzle-orm');
+    const { compareWorkbook } = await import('../server/services/comparison.js');
+    const { reviewVendorWorkbook } = await import('../server/services/vendor-review.js');
+    const status = (await db.insert(s.masterColumns).values({ sheetId: graph.sheet.id, header: 'Status', position: 20, owner: 'VENDOR', introducedVersion: 1 }).returning())[0]!;
+    const wb = graph.workbooks[0]!;
+    const [vs] = await db.select().from(s.vendorSheets).where(and(eq(s.vendorSheets.vendorWorkbookId, wb.id), eq(s.vendorSheets.masterSheetId, graph.sheet.id)));
+    const put = (value: string) => db.insert(s.vendorResponses).values({ vendorSheetId: vs!.id, masterSheetId: graph.sheet.id, masterRowId: graph.row.id, masterColumnId: status.id, value }).returning();
+    const [resp] = await put('Pending reply');
+    const mine = async () => (await compareWorkbook(db, graph.master.id, {})).vendors.find((v) => v.vendorWorkbookId === wb.id)!;
+    let v = await mine();
+    expect(v.rowsTotal).toBeGreaterThan(0);
+    expect(v.rowsClosed).toBe(0);
+    const admin = { id: basics.admin.id, role: 'ADMIN' } as never;
+    const meta = { ip: null, userAgent: null, requestId: 'r' } as never;
+    await expect(reviewVendorWorkbook(db, admin, wb.id, { action: 'approve' }, meta)).rejects.toThrow(/Point closed/);
+
+    await db.update(s.vendorResponses).set({ value: 'Point closed' }).where(eq(s.vendorResponses.id, resp!.id));
+    v = await mine();
+    expect(v.rowsClosed).toBe(v.rowsTotal); // no history = master / Admin content
+    // the vendor typing it themselves does not close the row
+    await db.insert(s.cellChangeHistory).values({ scope: 'VENDOR', masterWorkbookId: graph.master.id, vendorWorkbookId: wb.id, sheetId: graph.sheet.id, rowId: graph.row.id, columnId: status.id, oldValue: null, newValue: 'Point closed', changedByRole: 'VENDOR_MEMBER' });
+    v = await mine();
+    expect(v.rowsClosed).toBe(0);
+    // ...and a later Admin write does
+    await db.insert(s.cellChangeHistory).values({ scope: 'VENDOR', masterWorkbookId: graph.master.id, vendorWorkbookId: wb.id, sheetId: graph.sheet.id, rowId: graph.row.id, columnId: status.id, oldValue: 'Point closed', newValue: 'Point closed', changedByRole: 'ADMIN' });
+    v = await mine();
+    expect(v.rowsClosed).toBe(v.rowsTotal);
+    const g = (await compareWorkbook(db, graph.master.id, {})).grid[0]!;
+    expect(g.styles).toBeTypeOf('object');
+  });
+});

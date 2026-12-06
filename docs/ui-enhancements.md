@@ -67,3 +67,11 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - The sidebar is hidden; a ☰ button at top-left shows it as an overlay while the pointer is over it (not pinned).
 - Controls: "Cells per vendor" (1–5, default 3) and "Show rows that end in green" (default on). Changing either rebuilds the sheet.
 - Known limits: wrapped text in a fixed-height row can be clipped (e.g. "Noted for compliance"); column/row headers keep the vendor-mode locked styling.
+
+## Compare: review rules and professional layout (batch 8)
+
+- **Row complete** = the vendor's last cell says exactly "Point closed" **and** it was written by the Admin (or is master content). "Noted" / "Noted for compliance" stay green but do not complete a row. A vendor typing "Point closed" themselves does not count (decided from `cell_change_history.changed_by_role`).
+- Only rows where the vendor has at least one visible, editable field count (`rowsTotal` / `rowsClosed` per vendor in the comparison).
+- **Final approval** (the old "Approve") is enabled only when the file is Submitted and every row is closed; the server refuses it otherwise (409). **Request changes** (Reopen once approved) is enabled for Submitted/Approved files. Both buttons are always visible in the cards, the matrix (new Review column) and the full-screen view ("Review ▾" panel).
+- Last cell colours: green (closed/noted) → light yellow when it was edited or added since the Admin's last decision on that file (or since allotment if never decided) → light red otherwise. Content the master changed after allotment stays bright yellow; the master's own cell formatting is kept.
+- Full-screen layout: borders on every cell, bold line between vendor blocks, auto-fitted column widths, wrapped text with row heights to match, vendor header shows "rows closed x/y", neutral row/column headers (no lock colours).

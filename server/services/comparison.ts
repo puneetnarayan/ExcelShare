@@ -1,8 +1,10 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { isPointClosed } from '../../shared/compare-status.js';
 import type { CellScalar } from '../../shared/cell-values.js';
 import type {
   CompareValue,
   Comparison,
+  ComparisonGridCell,
   ComparisonGridSheet,
   ComparisonLine,
   ComparisonOverviewRow,
@@ -13,6 +15,7 @@ import type {
 import { effectiveCellAccess } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
 import {
+  cellChangeHistory,
   masterSheets,
   masterWorkbooks,
   procurementCategories,
@@ -27,6 +30,7 @@ import { notFound } from '../http/errors.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { recordActivity } from './audit.js';
 import type { AuditMeta } from './admin.js';
+import { firstPublishedAt, netChangesSince } from './master-changes.js';
 import { getSheetDocument } from './sheet-document.js';
 
 /*
@@ -143,6 +147,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       workbookCode: vendorWorkbooks.code,
       status: vendorWorkbooks.status,
       lastActivityAt: vendorWorkbooks.lastActivityAt,
+      createdAt: vendorWorkbooks.createdAt,
     })
     .from(vendorAssignments)
     .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
@@ -174,6 +179,27 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     }
   }
 
+  // What changed, and who wrote the last value of each cell (to colour the last cell and to tell Admin-written "Point closed").
+  const baseline = new Map<string, Date>(); // vendorWorkbookId -> start of "new" content
+  for (const p of picked) baseline.set(p.vendorWorkbookId, p.createdAt);
+  for (const s of await (wbIds.length ? db.select().from(submissions).where(inArray(submissions.vendorWorkbookId, wbIds)) : Promise.resolve([]))) {
+    for (const d of [s.reviewedAt, s.reopenedAt]) if (d && d > (baseline.get(s.vendorWorkbookId) ?? new Date(0))) baseline.set(s.vendorWorkbookId, d);
+  }
+  const lastBy = new Map<string, { vendor: boolean; at: Date }>(); // `${wb}|${row}|${col}`
+  if (wbIds.length) {
+    const hist = await db
+      .select({ wb: cellChangeHistory.vendorWorkbookId, row: cellChangeHistory.rowId, col: cellChangeHistory.columnId, role: cellChangeHistory.changedByRole, at: cellChangeHistory.createdAt })
+      .from(cellChangeHistory)
+      .where(and(eq(cellChangeHistory.scope, 'VENDOR'), inArray(cellChangeHistory.vendorWorkbookId, wbIds)))
+      .orderBy(asc(cellChangeHistory.createdAt), asc(cellChangeHistory.id));
+    for (const h of hist) if (h.wb) lastBy.set(`${h.wb}|${h.row}|${h.col}`, { vendor: h.role !== 'ADMIN', at: h.at });
+  }
+  const masterChangedByWb = new Map<string, Set<string>>(); // master edits after each vendor's allotment
+  for (const p of picked) masterChangedByWb.set(p.vendorWorkbookId, new Set((await netChangesSince(db, masterId, p.createdAt)).map((c) => `${c.sheetId}|${c.rowId}|${c.columnId}`)));
+  const firstPub = await firstPublishedAt(db, masterId);
+  const masterChanged = firstPub ? new Set((await netChangesSince(db, masterId, firstPub)).map((c) => `${c.sheetId}|${c.rowId}|${c.columnId}`)) : new Set<string>();
+  const rowStats = picked.map(() => ({ total: 0, closed: 0 }));
+
   const stats = picked.map(() => ({ input: 0, filled: 0, required: 0, requiredFilled: 0 }));
   const lines: ComparisonLine[] = [];
   const grid: ComparisonGridSheet[] = [];
@@ -184,17 +210,34 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     // Excel-style view: frozen identifier columns of the master + the last 3 filled cells of each vendor's row.
     const frozenFallback = doc.config.freezeColumns <= 0;
     const frozenCount = Math.min(doc.columns.length, frozenFallback ? 1 : doc.config.freezeColumns);
-    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, rows: [], truncated: false };
+    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
+    const useStyle = (key: string | null | undefined): string | null => {
+      if (!key || !doc.styles[key]) return null;
+      gridSheet.styles![key] = doc.styles[key] as Record<string, unknown>;
+      return key;
+    };
     for (let r = 0; r < doc.rows.length; r++) {
       const row = doc.rows[r]!;
       const frozen: CompareValue[] = [];
+      const frozenStyles: (string | null)[] = [];
+      const frozenChanged: boolean[] = [];
       for (let c = 0; c < frozenCount; c++) {
-        const v = cellByPos.get(`${r}|${c}`)?.v as CompareValue | undefined;
+        const m = cellByPos.get(`${r}|${c}`);
+        const v = m?.v as CompareValue | undefined;
         frozen.push(v === undefined || isEmpty(v as CellScalar) ? null : v);
+        frozenStyles.push(useStyle(m?.s));
+        frozenChanged.push(masterChanged.has(`${sheet.id}|${row.id}|${doc.columns[c]!.id}`));
+      }
+      // A row needs closing when the vendor has at least one field to fill in it.
+      let needsClosing = false;
+      for (let c = 0; c < doc.columns.length && !needsClosing; c++) {
+        const access = effectiveCellAccess(doc.columns[c]!, row, cellByPos.get(`${r}|${c}`)?.p ?? null);
+        if (access.visible && access.editable) needsClosing = true;
       }
       const perVendor = picked.map((p) => {
         const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
-        const found: { v: CompareValue; header: string }[] = [];
+        const since = baseline.get(p.vendorWorkbookId)!;
+        const found: ComparisonGridCell[] = [];
         for (let c = doc.columns.length - 1; c >= frozenCount && found.length < GRID_MAX_CELLS; c--) {
           const col = doc.columns[c]!;
           const m = cellByPos.get(`${r}|${c}`);
@@ -202,16 +245,29 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
           if (!access.visible) continue;
           const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${col.id}`) : undefined;
           const value = (access.editable ? (resp ? resp.value : (m?.p?.defaultValue ?? col.defaultValue ?? m?.v ?? null)) : (m?.v ?? null)) as CompareValue;
-          if (!isEmpty(value as CellScalar)) found.push({ v: value, header: col.header || `Column ${c + 1}` });
+          if (isEmpty(value as CellScalar)) continue;
+          const hist = lastBy.get(`${p.vendorWorkbookId}|${row.id}|${col.id}`);
+          const fromVendor = !!resp && !!hist?.vendor;
+          const cell: ComparisonGridCell = { v: value, header: col.header || `Column ${c + 1}`, s: useStyle(m?.s), byAdmin: !fromVendor };
+          if (masterChangedByWb.get(p.vendorWorkbookId)?.has(`${sheet.id}|${row.id}|${col.id}`)) cell.changed = true;
+          if (access.editable && hist && hist.at > since) cell.edited = true;
+          found.push(cell);
         }
         return found.reverse();
       });
+      if (needsClosing) {
+        perVendor.forEach((cells, vi) => {
+          rowStats[vi]!.total++;
+          const last = cells[cells.length - 1];
+          if (last && isPointClosed(last.v) && last.byAdmin) rowStats[vi]!.closed++;
+        });
+      }
       if (frozen.every((v) => v === null) && perVendor.every((x) => x.length === 0)) continue; // nothing in this row
       if (gridSheet.rows.length >= MAX_COMPARISON_LINES) {
         gridSheet.truncated = true;
         continue;
       }
-      gridSheet.rows.push({ frozen, vendors: perVendor });
+      gridSheet.rows.push({ frozen, frozenStyles, frozenChanged, vendors: perVendor });
     }
     grid.push(gridSheet);
     for (let r = 0; r < doc.rows.length; r++) {
@@ -282,6 +338,8 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       requiredCells: s.required,
       requiredFilled: s.requiredFilled,
       pendingRequired: s.required - s.requiredFilled,
+      rowsTotal: rowStats[i]!.total,
+      rowsClosed: rowStats[i]!.closed,
     };
   });
   const totals = { lines: lines.length, different: 0, partial: 0, same: 0, empty: 0 };

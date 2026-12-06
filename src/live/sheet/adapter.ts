@@ -80,6 +80,8 @@ export interface LoadedDocument {
   changeColour?: string;
   /** The document colours its frozen cells itself; the engine then draws only the bold boundary lines. */
   plainFreeze?: boolean;
+  /** Neutral row/column headers (no lock colours or icons), for read-only review sheets. */
+  plainHeaders?: boolean;
 }
 
 const colMeta = (c: DocColumn): UMeta => ({

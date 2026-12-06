@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
-import { FROZEN_BG, GREEN_BG, RED_BG, VENDOR_TINTS, isClosedText } from './compare-docs';
+import { CHANGED_BG, EDITED_BG, FROZEN_BG, GREEN_BG, RED_BG, VENDOR_TINTS, isClosedText } from './compare-docs';
 import type { CompareValue, Comparison, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -230,7 +230,7 @@ export function LiveComparisonPage() {
                   ))}
                 </div>
               ) : (
-                <VendorMatrix vendors={comparison.vendors} />
+                <VendorMatrix vendors={comparison.vendors} onChanged={cmp.reload} />
               )}
 
               <ExcelGrid grid={comparison.grid} vendors={comparison.vendors} tab={gridTab} onTab={setGridTab} count={cellCount} onCount={setCellCount} showClosed={showClosed} onShowClosed={setShowClosed} />
@@ -340,7 +340,7 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
           Show rows that end in green (Point closed / Noted)
         </label>
         <span className="flex items-center gap-2">
-          <Swatch className="bg-green-100" /> closed/noted <Swatch className="bg-red-50" /> other last cell
+          <Swatch className="bg-green-100" /> closed/noted <Swatch className="bg-yellow-200" /> edited since last decision <Swatch className="bg-red-50" /> other last cell
         </span>
       </div>
       <div className="overflow-x-auto">
@@ -382,7 +382,7 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
                     // cells are right-aligned in the block so the vendor's LAST cell is always the last column of its block
                     const c = cells[k - (count - cells.length)];
                     const isLast = !!c && k === count - 1;
-                    const bg = isLast ? (isClosed(c.v) ? GREEN_BG : RED_BG) : undefined;
+                    const bg = isLast ? (isClosed(c.v) ? GREEN_BG : c.edited || c.changed ? EDITED_BG : RED_BG) : c?.changed ? CHANGED_BG : undefined;
                     return (
                       <td key={`${vi}-${k}`} title={c?.header} style={bg ? { background: bg } : undefined} className="border border-navy-200 px-2 py-1 align-top" data-testid="grid-cell" data-last={isLast ? (isClosed(c!.v) ? 'closed' : 'open') : undefined}>
                         {c ? <span className="whitespace-pre-wrap break-words">{showCell(c.v)}</span> : null}
@@ -408,13 +408,13 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
   );
 }
 
-function VendorMatrix({ vendors }: { vendors: ComparisonVendor[] }) {
+function VendorMatrix({ vendors, onChanged }: { vendors: ComparisonVendor[]; onChanged: () => void }) {
   return (
     <div className="mb-2.5 overflow-x-auto rounded-lg border border-navy-200 bg-white" data-testid="vendor-matrix">
       <table className="min-w-full text-left text-sm">
         <thead className="bg-navy-50 text-xs uppercase text-navy-600">
           <tr>
-            {['Vendor', 'File', 'Status', 'Completion', 'Required pending', 'Submission'].map((h) => (
+            {['Vendor', 'File', 'Status', 'Completion', 'Required pending', 'Rows closed', 'Submission', 'Review'].map((h) => (
               <th key={h} className="px-3 py-1.5 font-medium">
                 {h}
               </th>
@@ -433,7 +433,13 @@ function VendorMatrix({ vendors }: { vendors: ComparisonVendor[] }) {
               </td>
               <td className="px-3 py-1.5">{v.completionPct}%</td>
               <td className="px-3 py-1.5">{v.pendingRequired}</td>
+              <td className="px-3 py-1.5" data-testid="matrix-rows-closed">
+                {v.rowsClosed} of {v.rowsTotal}
+              </td>
               <td className="px-3 py-1.5 text-xs">{v.submission ? `Round ${v.submission.round} · ${v.submission.status}` : '—'}</td>
+              <td className="px-3 py-1.5">
+                <ReviewActions workbookId={v.vendorWorkbookId} status={v.status} rows={{ closed: v.rowsClosed, total: v.rowsTotal }} alwaysShow onDone={() => onChanged()} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -492,6 +498,9 @@ function VendorCard({ v, onChanged }: { v: ComparisonVendor; onChanged: () => vo
         <p className="mt-1 text-xs text-navy-500">
           {v.filledCells} of {v.inputCells} fields answered · {v.pendingRequired > 0 ? <span className="text-red-700">{v.pendingRequired} mandatory pending</span> : 'no mandatory pending'}
         </p>
+        <p className="text-xs text-navy-500" data-testid="rows-closed">
+          Rows closed: {v.rowsClosed} of {v.rowsTotal}
+        </p>
         {v.submission && <p className="text-xs text-navy-500">Submission round {v.submission.round}: {v.submission.status.toLowerCase()}</p>}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -500,7 +509,7 @@ function VendorCard({ v, onChanged }: { v: ComparisonVendor; onChanged: () => vo
             Open workbook
           </Button>
         </Link>
-        <ReviewActions workbookId={v.vendorWorkbookId} status={v.status} onDone={() => onChanged()} />
+        <ReviewActions workbookId={v.vendorWorkbookId} status={v.status} rows={{ closed: v.rowsClosed, total: v.rowsTotal }} alwaysShow onDone={() => onChanged()} />
       </div>
     </div>
   );
