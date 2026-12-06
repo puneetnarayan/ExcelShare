@@ -75,3 +75,7 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - **Final approval** (the old "Approve") is enabled only when the file is Submitted and every row is closed; the server refuses it otherwise (409). **Request changes** (Reopen once approved) is enabled for Submitted/Approved files. Both buttons are always visible in the cards, the matrix (new Review column) and the full-screen view ("Review ▾" panel).
 - Last cell colours: green (closed/noted) → light yellow when it was edited or added since the Admin's last decision on that file (or since allotment if never decided) → light red otherwise. Content the master changed after allotment stays bright yellow; the master's own cell formatting is kept.
 - Full-screen layout: borders on every cell, bold line between vendor blocks, auto-fitted column widths, wrapped text with row heights to match, vendor header shows "rows closed x/y", neutral row/column headers (no lock colours).
+
+### Update (batch 8b)
+- Only "Point closed" is green. "Noted" / "Noted for compliance" typed by the vendor are light red; the Admin then adds "Point closed" in the next cell.
+- The "edited since last decision" yellow for last cells is switched off for now (the data flag stays in the comparison payload).

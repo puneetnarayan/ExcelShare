@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
-import { CHANGED_BG, EDITED_BG, FROZEN_BG, GREEN_BG, RED_BG, VENDOR_TINTS, isClosedText } from './compare-docs';
+import { CHANGED_BG, FROZEN_BG, GREEN_BG, RED_BG, VENDOR_TINTS, isClosedText } from './compare-docs';
 import type { CompareValue, Comparison, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -337,10 +337,10 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
         </label>
         <label className="flex items-center gap-1.5">
           <input type="checkbox" data-testid="show-closed" checked={showClosed} onChange={(e) => onShowClosed(e.target.checked)} />
-          Show rows that end in green (Point closed / Noted)
+          Show rows that end in green (Point closed)
         </label>
         <span className="flex items-center gap-2">
-          <Swatch className="bg-green-100" /> closed/noted <Swatch className="bg-yellow-200" /> edited since last decision <Swatch className="bg-red-50" /> other last cell
+          <Swatch className="bg-green-100" /> Point closed <Swatch className="bg-red-50" /> other last cell
         </span>
       </div>
       <div className="overflow-x-auto">
@@ -382,7 +382,7 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
                     // cells are right-aligned in the block so the vendor's LAST cell is always the last column of its block
                     const c = cells[k - (count - cells.length)];
                     const isLast = !!c && k === count - 1;
-                    const bg = isLast ? (isClosed(c.v) ? GREEN_BG : c.edited || c.changed ? EDITED_BG : RED_BG) : c?.changed ? CHANGED_BG : undefined;
+                    const bg = isLast ? (isClosed(c.v) ? GREEN_BG : RED_BG) : c?.changed ? CHANGED_BG : undefined;
                     return (
                       <td key={`${vi}-${k}`} title={c?.header} style={bg ? { background: bg } : undefined} className="border border-navy-200 px-2 py-1 align-top" data-testid="grid-cell" data-last={isLast ? (isClosed(c!.v) ? 'closed' : 'open') : undefined}>
                         {c ? <span className="whitespace-pre-wrap break-words">{showCell(c.v)}</span> : null}
