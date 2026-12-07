@@ -106,7 +106,8 @@ export function LiveComparisonViewPage() {
     setDownloading(true);
     try {
       await flushRef.current(); // review cells typed a moment ago are saved first
-      await exportComparisonView(comparison, docs);
+      // What is on screen right now (widths you resized, wrapping, colours); the unsaved-layout fallback is the generated view.
+      await exportComparisonView(comparison, ctrl.current?.exportSheets() ?? docs);
     } catch (e) {
       setSave({ phase: 'error', message: errorMessage(e) });
     } finally {

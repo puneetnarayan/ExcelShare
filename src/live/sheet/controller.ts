@@ -1,3 +1,4 @@
+import type { ExportSheet } from '../../lib/export/types.js';
 import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
@@ -383,6 +384,64 @@ export class SheetController {
   }
   private fSheet(univerId: string): any {
     return this.wb.getSheetBySheetId(univerId);
+  }
+  /**
+   * The grid exactly as it is on screen right now, for the Excel export: current column widths and row heights (including
+   * what the user resized or compacted), wrapping, fonts, fill colours, borders, merges and frozen panes.
+   */
+  exportSheets(): ExportSheet[] {
+    const snap = this.snapshotApi();
+    return snap.sheetOrder.map((id) => {
+      const sh = snap.sheets[id] as USheet;
+      const styles: Record<string, Record<string, unknown>> = {};
+      const cells: ExportSheet['cells'] = [];
+      let lastR = -1;
+      let lastC = -1;
+      let inline = 0;
+      for (const [rk, row] of Object.entries(sh.cellData ?? {})) {
+        for (const [ck, cell] of Object.entries(row ?? {})) {
+          if (!cell) continue;
+          const r = Number(rk);
+          const c = Number(ck);
+          let v: CellScalar = null;
+          if (cell.v !== undefined && cell.v !== null) v = cell.v as CellScalar;
+          else if (cell.p?.body?.dataStream) v = cell.p.body.dataStream.replace(/\r?\n?$/, '').replace(/\r/g, '\n');
+          let sid: string | undefined;
+          if (typeof cell.s === 'string') {
+            sid = cell.s;
+            if (snap.styles[sid]) styles[sid] = snap.styles[sid];
+          } else if (cell.s) {
+            sid = `inline${inline++}`;
+            styles[sid] = cell.s;
+          }
+          const f = cell.f ?? null;
+          if ((v === null || v === '') && !f && !sid) continue;
+          cells.push({ r, c, v, ...(f ? { f } : {}), ...(sid ? { s: sid } : {}) });
+          lastR = Math.max(lastR, r);
+          lastC = Math.max(lastC, c);
+        }
+      }
+      for (const [rk, d] of Object.entries(sh.rowData ?? {})) if (d && (d.h || d.ah)) lastR = Math.max(lastR, Number(rk));
+      for (const ck of Object.keys(sh.columnData ?? {})) lastC = Math.max(lastC, Number(ck));
+      const columns = Array.from({ length: lastC + 1 }, (_, c) => ({ id: String(c), header: '', dataType: 'TEXT', owner: 'MASTER', isRequired: false, visibleToVendors: true, choices: [], defaultValue: null, currency: null, validation: null, width: Math.round(sh.columnData?.[c]?.w ?? DEFAULT_COLUMN_WIDTH) })) as unknown as ExportSheet['columns'];
+      const rows = Array.from({ length: lastR + 1 }, (_, r) => {
+        const d = sh.rowData?.[r];
+        const h = d?.h ?? d?.ah;
+        return { id: String(r), vendorEditable: null, isRequired: false, allowVendorDelete: false, isLocked: false, height: typeof h === 'number' && h > 0 ? Math.round(h) : null };
+      }) as unknown as ExportSheet['rows'];
+      return {
+        name: sh.name,
+        columns,
+        rows,
+        cells,
+        styles,
+        config: {
+          merges: (sh.mergeData ?? []).map((m) => ({ r1: m.startRow, r2: m.endRow, c1: m.startColumn, c2: m.endColumn })),
+          freezeRows: Math.max(0, sh.freeze?.ySplit ?? 0),
+          freezeColumns: Math.max(0, sh.freeze?.xSplit ?? 0),
+        },
+      };
+    });
   }
   activeSheetId(): string {
     return this.wb.getActiveSheet().getSheetId();
