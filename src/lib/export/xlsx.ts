@@ -32,11 +32,9 @@ const V = ['', 'top', 'middle', 'bottom'] as const;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Univer style object -> ExcelJS style parts. */
 export function toExcelStyle(s: Record<string, any> | undefined): Partial<ExcelJSType.Style> {
-  if (!s) return {};
+  if (!s) return { font: { name: 'Calibri', size: 9 } };
   const out: Record<string, any> = {};
-  const font: Record<string, any> = {};
-  if (s.ff) font.name = s.ff;
-  if (s.fs) font.size = s.fs;
+  const font: Record<string, any> = { name: 'Calibri', size: 9 }; // every cell: Calibri 9
   if (s.bl) font.bold = true;
   if (s.it) font.italic = true;
   if (s.ul?.s) font.underline = true;

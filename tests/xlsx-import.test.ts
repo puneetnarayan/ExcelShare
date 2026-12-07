@@ -61,7 +61,7 @@ describe('XLSX import', () => {
     expect(t.config).toMatchObject({ freezeRows: 1, freezeColumns: 1 });
     // styles: bold white text on a dark fill, kept as Univer style keys
     const head = at(0, 0)!;
-    expect(t.styles[head.s!]).toMatchObject({ bl: 1, cl: { rgb: '#FFFFFF' }, bg: { rgb: '#1F4E78' }, fs: 12, ff: 'Calibri' });
+    expect(t.styles[head.s!]).toMatchObject({ bl: 1, cl: { rgb: '#FFFFFF' }, bg: { rgb: '#1F4E78' }, fs: 9, ff: 'Calibri' });
     expect(t.styles[at(7, 0)!.s!]).toMatchObject({ ht: 2, vt: 2, tb: 3, bd: { t: { s: 1 }, b: { s: 7 } } });
     expect(t.styles[at(1, 2)!.s!]).toMatchObject({ n: { pattern: '#,##0.00' } });
     // dates become Excel serials with a date format

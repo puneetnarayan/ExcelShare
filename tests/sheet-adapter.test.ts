@@ -197,3 +197,16 @@ describe('live-grid permission and dropdown helpers', () => {
     ]);
   });
 });
+
+describe('every cell is Calibri 9', () => {
+  it('overrides any font and size, including the frozen part', () => {
+    const doc = {
+      sheetId: 's', name: 'S', revision: 0, columns: [], rows: [],
+      cells: [{ r: 0, c: 0, v: 'Title', s: 'a' }, { r: 5, c: 5, v: 'x', s: 'b' }],
+      styles: { a: { ff: 'Arial', fs: 20 }, b: { fs: 14 } },
+      config: { merges: [], freezeRows: 1, freezeColumns: 1 },
+    } as unknown as LoadedDocument;
+    const out = normaliseDocument(doc);
+    for (const st of Object.values(out.styles)) expect(st).toMatchObject({ ff: 'Calibri', fs: 9 });
+  });
+});

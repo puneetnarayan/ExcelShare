@@ -31,6 +31,29 @@ const VENDOR_NAV: NavItem[] = [
   { to: '/vendor/search', label: 'Search', icon: '🔍' },
 ];
 
+/** Line icons for the sidebar (replace the emoji in `NavItem.icon`, which other components still read). */
+const ICON_PATHS: Record<string, string> = {
+  '🏠': 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+  '🔍': 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-4.3-4.3',
+  '🏢': 'M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M3 21h18',
+  '🗂️': 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z',
+  '📊': 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  '⚖️': 'M12 3v18M6 21h12M4 7h16M4 7l-2.5 7a3 3 0 005 0zM20 7l-2.5 7a3 3 0 005 0z',
+  '⏱️': 'M12 6a8 8 0 100 16 8 8 0 000-16zM12 10v4l2 2M9 2h6',
+  '🕒': 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',
+  '🔗': 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
+  '💾': 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
+};
+function NavIcon({ icon }: { icon: string }) {
+  const d = ICON_PATHS[icon];
+  if (!d) return <span aria-hidden="true">{icon}</span>;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+
 interface SidebarPrefs {
   collapsed: boolean;
   pinned: boolean;
@@ -88,7 +111,7 @@ export function AppShell() {
   const overlay = rail && open;
 
   return (
-    <div className="flex min-h-screen bg-navy-50/40">
+    <div className="flex min-h-screen bg-[#f6f8fb]">
       <div className={`hidden shrink-0 md:block ${rail ? 'w-11' : 'w-56'}`} aria-hidden="true" />
       <aside
         id="main-menu"
@@ -97,9 +120,9 @@ export function AppShell() {
         data-pinned={prefs.pinned}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
-        className={`fixed inset-y-0 left-0 z-30 hidden flex-col pb-8 border-r border-navy-100 bg-white transition-[width] duration-150 md:flex ${open ? 'w-56' : 'w-11'} ${overlay ? 'shadow-xl' : ''}`}
+        className={`fixed inset-y-0 left-0 z-30 hidden flex-col pb-8 border-r border-navy-900 bg-navy-900 text-white transition-[width] duration-150 md:flex ${open ? 'w-56' : 'w-11'} ${overlay ? 'shadow-xl' : ''}`}
       >
-        <div className="flex h-11 items-center gap-1 border-b border-navy-100 px-1.5">
+        <div className="flex h-12 items-center gap-1 border-b border-white/10 px-1.5">
           <button
             type="button"
             data-testid="menu-toggle"
@@ -108,15 +131,15 @@ export function AppShell() {
             aria-label={prefs.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={prefs.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onClick={() => update({ collapsed: !prefs.collapsed, pinned: true })}
-            className="btn btn-ghost size-8 text-base"
+            className="btn btn-ghost size-8 text-base !border-white/15 !bg-white/10 !text-white hover:!bg-white/20"
           >
             <span aria-hidden="true">☰</span>
           </button>
           {open && (
             <>
               <div className="min-w-0 flex-1 leading-tight">
-                <p className="truncate text-xs font-semibold text-navy-900">BHQ Vendor Mgmt</p>
-                <p className="text-[10px] text-navy-500">JSW Steel</p>
+                <p className="truncate text-[13px] font-semibold tracking-tight text-white">BHQ Vendor Mgmt</p>
+                <p className="text-[10px] uppercase tracking-wider text-navy-300">JSW Steel</p>
               </div>
               <button
                 type="button"
@@ -125,7 +148,7 @@ export function AppShell() {
                 aria-label={prefs.pinned ? 'Unpin sidebar (collapse to icons, open on hover)' : 'Pin sidebar open'}
                 title={prefs.pinned ? 'Unpin sidebar (collapse to icons, open on hover)' : 'Pin sidebar open'}
                 onClick={() => update({ pinned: !prefs.pinned, collapsed: false })}
-                className={`btn size-8 text-sm ${prefs.pinned ? 'btn-primary' : 'btn-ghost'}`}
+                className={`btn size-8 text-sm !border-white/15 !text-white hover:!bg-white/20 ${prefs.pinned ? '!bg-white/20' : '!bg-white/5'}`}
               >
                 <span aria-hidden="true" className={prefs.pinned ? '' : 'rotate-45'}>📌</span>
               </button>
@@ -142,10 +165,10 @@ export function AppShell() {
                 title={item.to.endsWith('/search') ? `${item.label} (${SEARCH_SHORTCUT_LABEL})` : item.label}
                 data-plain
                 aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium ${active ? 'bg-blue-100 text-blue-800' : 'text-blue-700 hover:bg-orange-100 hover:text-orange-800'}`}
+                className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium ${active ? 'bg-white/10 text-white shadow-[inset_3px_0_0_#f59e0b]' : 'text-navy-200 hover:bg-white/5 hover:text-white'}`}
               >
-                <span aria-hidden="true" className="w-5 shrink-0 text-center text-base">{item.icon}</span>
-                {open && <span className="truncate underline underline-offset-2">{item.label}</span>}
+                <span className="grid w-5 shrink-0 place-items-center"><NavIcon icon={item.icon} /></span>
+                {open && <span className="truncate">{item.label}</span>}
               </AppLink>
             );
           })}
@@ -158,7 +181,7 @@ export function AppShell() {
             Preview deployment · connected to the shared live database · create and change only TEST_ records
           </p>
         )}
-        <header className="flex h-11 items-center justify-between gap-3 border-b border-navy-100 bg-white px-3 md:px-5">
+        <header className="flex h-12 items-center justify-between gap-3 border-b border-navy-100 bg-white px-3 shadow-[0_1px_2px_rgb(15_23_42/0.04)] md:px-5">
           <div className="text-sm font-semibold text-navy-900 md:hidden">BHQ Vendor Management</div>
           <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>
           <div className="flex min-w-0 flex-1 justify-center"><GlobalSearch /></div>

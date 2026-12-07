@@ -29,6 +29,8 @@ export interface SheetEngineProps {
   onLoaded?: (seconds: number) => void;
   /** Placed first in the toolbar row (the page's menu button). */
   toolbarLeading?: ReactNode;
+  /** Buttons shown right after Save in the toolbar (e.g. the vendor's Submit / E-mail actions). */
+  toolbarActions?: ReactNode;
   /** Label of the explicit save button (vendors: "Save draft"). */
   saveLabel?: string;
 }
@@ -75,7 +77,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, reviewCells, cacheKey, onReload, onController, onLoaded, toolbarLeading, saveLabel = 'Save now' }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, reviewCells, cacheKey, onReload, onController, onLoaded, toolbarLeading, toolbarActions, saveLabel = 'Save now' }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -346,6 +348,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
               {saveLabel}
             </Button>
           )}
+          {toolbarActions}
         </div>
       </div>
       {(state.phase === 'error' || state.phase === 'conflict') && (

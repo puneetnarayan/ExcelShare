@@ -55,14 +55,14 @@ export function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center bg-navy-50/60 px-4">
+    <div className="grid min-h-screen place-items-center bg-gradient-to-br from-navy-900 via-navy-800 to-navy-700 px-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <span className="mx-auto mb-3 grid size-10 place-items-center rounded-lg bg-navy-900 text-base font-bold text-white">B</span>
-          <h1 className="text-xl font-semibold text-navy-900">BHQ Vendor Management</h1>
-          <p className="mt-1 text-sm text-navy-600">JSW Steel · Sign in to continue</p>
+          <span className="mx-auto mb-3 grid size-11 place-items-center rounded-xl bg-white text-lg font-bold text-navy-900 shadow-lg">B</span>
+          <h1 className="text-xl font-semibold tracking-tight text-white">BHQ Vendor Management</h1>
+          <p className="mt-1 text-sm text-navy-200">JSW Steel · Sign in to continue</p>
         </div>
-        <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
+        <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-xl border border-white/20 bg-white p-6 shadow-2xl">
           {formError && (
             <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
               {formError}
@@ -75,7 +75,7 @@ export function LoginPage() {
           </Button>
         </form>
         {DEMO_ENABLED && (
-          <div className="mt-4 rounded-lg border border-dashed border-navy-200 bg-white p-4 text-center">
+          <div className="mt-4 rounded-xl border border-dashed border-white/30 bg-white/95 p-4 text-center">
             <Link
               to="/demo"
               className="inline-flex h-9 w-full items-center justify-center rounded-md border border-navy-200 bg-white px-3.5 text-sm font-medium text-navy-900 transition-colors hover:bg-navy-50"
@@ -85,7 +85,7 @@ export function LoginPage() {
             <p className="mt-2 text-xs text-navy-500">Preview environments only. Sample data, no sign-in, nothing is saved.</p>
           </div>
         )}
-        <p className="mt-4 text-center text-xs text-navy-500">Accounts are created by the BHQ administrator. Contact them if you need access.</p>
+        <p className="mt-4 text-center text-xs text-navy-200">Accounts are created by the BHQ administrator. Contact them if you need access.</p>
       </div>
     </div>
   );

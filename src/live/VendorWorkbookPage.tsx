@@ -237,28 +237,34 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                       )}
                     </>
                   )}
-                  {!admin && (
-                    <Button data-testid="email-me" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
-                      {mailing ? 'Sending…' : 'E-mail me this file'}
-                    </Button>
-                  )}
                   {!admin && workbook.canEdit && (
                     <>
                       <label className="flex items-center gap-2 text-xs text-navy-700">
                         <input type="checkbox" data-testid="email-after-submit" checked={emailAfterSubmit} onChange={(e) => setEmailAfterSubmit(e.target.checked)} />
                         E-mail the Excel file to our configured address after submitting
                       </label>
-                      <Button data-testid="submit-workbook" disabled={submitting || !controller} onClick={() => void submit(controller)}>
-                        {submitting ? 'Submitting…' : 'Submit workbook'}
-                      </Button>
                     </>
                   )}
-                  {!admin && !workbook.canEdit && (workbook.status === 'SUBMITTED' || workbook.status === 'ACCEPTED') && (
-                    <Button data-testid="email-copy" variant="secondary" disabled={mailing} onClick={() => void sendCopy()}>
-                      {mailing ? 'Sending…' : 'E-mail Excel copy'}
-                    </Button>
-                  )}
                 </PageMenu>
+              }
+              toolbarActions={
+                admin ? undefined : (
+                  <>
+                    {workbook.canEdit && (
+                      <Button data-testid="submit-workbook" size="sm" disabled={submitting || !controller} onClick={() => void submit(controller)}>
+                        {submitting ? 'Submitting…' : 'Submit workbook'}
+                      </Button>
+                    )}
+                    <Button data-testid="email-me" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
+                      {mailing ? 'Sending…' : 'E-mail me this file'}
+                    </Button>
+                    {!workbook.canEdit && (workbook.status === 'SUBMITTED' || workbook.status === 'ACCEPTED') && (
+                      <Button data-testid="email-copy" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendCopy()}>
+                        {mailing ? 'Sending…' : 'E-mail Excel copy'}
+                      </Button>
+                    )}
+                  </>
+                )
               }
               onReload={reload}
               onController={(c) => {

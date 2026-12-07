@@ -97,9 +97,9 @@ const V_ALIGN: Record<string, number> = { top: 1, middle: 2, bottom: 3, distribu
 function toUniverStyle(style: any, isDate: boolean): Record<string, unknown> | null {
   const out: Record<string, any> = {};
   const f = style?.font;
+  out.ff = 'Calibri'; // every cell is Calibri 9, whatever the uploaded file says
+  out.fs = 9;
   if (f) {
-    if (f.name) out.ff = f.name;
-    if (f.size) out.fs = f.size;
     if (f.bold) out.bl = 1;
     if (f.italic) out.it = 1;
     if (f.underline) out.ul = { s: 1 };
