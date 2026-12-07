@@ -37,20 +37,27 @@ export function LiveAdminDashboard() {
 /** Last 100 audit entries. By default only what vendor users did; the toggle shows everything. Only 1000 entries are kept. */
 function LogCard() {
   const [all, setAll] = useState(false);
-  const { data, error, loading } = useLoad(() => adminApi.logs(all ? 'all' : 'vendor'), [all]);
+  const [loadsOnly, setLoadsOnly] = useState(true);
+  const { data, error, loading } = useLoad(() => adminApi.logs(all ? 'all' : 'vendor', loadsOnly), [all, loadsOnly]);
   return (
     <Card
       title={`Activity log - last 100 ${all ? 'entries (everyone)' : 'vendor entries'}`}
       action={
+        <div className="flex items-center gap-4">
+        <label className="flex items-center gap-2 text-xs text-navy-700">
+          <input type="checkbox" data-testid="log-loads-only" checked={loadsOnly} onChange={(e) => setLoadsOnly(e.target.checked)} />
+          Show only rows with load times
+        </label>
         <label className="flex items-center gap-2 text-xs text-navy-700">
           <input type="checkbox" data-testid="log-show-all" checked={all} onChange={(e) => setAll(e.target.checked)} />
           Show all (Admin and system too)
         </label>
+        </div>
       }
     >
       <ErrorNote message={error} />
       {loading && !data && <Spinner label="Loading log" />}
-      {data && data.entries.length === 0 && <p className="px-3 py-4 text-center text-sm text-navy-500">{all ? 'No activity recorded yet.' : 'No vendor activity recorded yet. Use "Show all" to see everything.'}</p>}
+      {data && data.entries.length === 0 && <p className="px-3 py-4 text-center text-sm text-navy-500">{loadsOnly ? 'No workbook loads recorded yet.' : all ? 'No activity recorded yet.' : 'No vendor activity recorded yet. Use "Show all" to see everything.'}</p>}
       {data && data.entries.length > 0 && (
         <div className="max-h-96 overflow-y-auto">
           <table className="w-full text-left text-xs" data-testid="log-table">

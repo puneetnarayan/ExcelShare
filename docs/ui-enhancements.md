@@ -147,3 +147,5 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - Every workbook load is written to the activity log as `workbook.loaded` (file name, seconds, user): Admin master editor,
   Admin view of a vendor workbook, Compare view (`Compare: <master>`) and the vendors' own workbooks
   (`POST /api/vendor/workbooks/:id/load-time`). The log's "By" column shows the user.
+- Activity log: "Show only rows with load times" (checked by default) lists just `workbook.loaded` entries (filtered on the
+  server, `?loads=1`). Untick it for the full log.

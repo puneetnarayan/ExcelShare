@@ -134,6 +134,13 @@ describe('workbook load time in the activity log', () => {
     expect(entry).toMatchObject({ fileName: `${vw!.code} ${vw!.name}`, loadSeconds: 4.3, actorRole: 'VENDOR_MEMBER' });
     expect(entry.actor).toBeTruthy();
   });
+  it('can list only the rows that carry load times', async () => {
+    const all = await call('/api/admin/logs?scope=all', adminCookie);
+    const only = await call('/api/admin/logs?scope=all&loads=1', adminCookie);
+    expect((all.body.entries as any[]).some((e) => e.action !== 'workbook.loaded')).toBe(true);
+    expect(only.body.entries.length).toBeGreaterThan(0);
+    expect((only.body.entries as any[]).every((e) => e.action === 'workbook.loaded' && e.loadSeconds !== null)).toBe(true);
+  });
   it('refuses vendors and bad input', async () => {
     expect([401, 403]).toContain((await post({ kind: 'master', id: '00000000-0000-4000-8000-000000000000', seconds: 1 }, abbCookie)).status);
     expect((await post({ kind: 'master', id: 'nope', seconds: 1 }, adminCookie)).status).toBe(422);

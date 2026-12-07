@@ -95,7 +95,7 @@ const logsRoute = defineRoute({
     handler: async ({ db, url }) => {
       const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'vendor';
       void pruneActivityLogs(db); // keeps the newest 1000 entries; best effort
-      return { ...(await listLogs(db, scope)) };
+      return { ...(await listLogs(db, scope, url.searchParams.get('loads') === '1')) };
     },
   }),
 });

@@ -1,4 +1,4 @@
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { activityLogs, masterWorkbooks, users, vendors, vendorWorkbooks } from '../db/schema/index.js';
 import type { UserRole } from '../../shared/constants.js';
@@ -25,13 +25,13 @@ export interface LogEntry {
 }
 
 /** Newest 100 entries. Default scope = actions done by vendor users; 'all' adds Admin and system entries. */
-export async function listLogs(db: Database, scope: LogScope): Promise<{ scope: LogScope; limit: number; retained: number; entries: LogEntry[] }> {
+export async function listLogs(db: Database, scope: LogScope, onlyLoads = false): Promise<{ scope: LogScope; limit: number; retained: number; entries: LogEntry[] }> {
   const rows = await db
     .select({ id: activityLogs.id, action: activityLogs.action, entityType: activityLogs.entityType, actor: users.displayName, actorRole: activityLogs.actorRole, vendor: vendors.name, metadata: activityLogs.metadata, createdAt: activityLogs.createdAt })
     .from(activityLogs)
     .leftJoin(users, eq(users.id, activityLogs.actorUserId))
     .leftJoin(vendors, eq(vendors.id, activityLogs.vendorId))
-    .where(scope === 'vendor' ? inArray(activityLogs.actorRole, ['VENDOR_ADMIN', 'VENDOR_MEMBER']) : undefined)
+    .where(and(scope === 'vendor' ? inArray(activityLogs.actorRole, ['VENDOR_ADMIN', 'VENDOR_MEMBER']) : undefined, onlyLoads ? eq(activityLogs.action, 'workbook.loaded') : undefined))
     .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id))
     .limit(LOG_VIEW_LIMIT);
   return { scope, limit: LOG_VIEW_LIMIT, retained: LOG_RETAIN, entries: rows.map(({ metadata, ...r }) => ({ ...r, fileName: typeof metadata?.fileName === 'string' ? metadata.fileName : null, loadSeconds: typeof metadata?.seconds === 'number' ? metadata.seconds : null, createdAt: r.createdAt.toISOString() })) };
