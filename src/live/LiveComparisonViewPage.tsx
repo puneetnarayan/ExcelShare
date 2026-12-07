@@ -16,6 +16,7 @@ import { HoverSidebar } from './HoverSidebar';
 import { LazySheetEngine } from './sheet';
 import { ReviewActions } from './editor/ReviewActions';
 import { ErrorNote } from './ui';
+import { exportComparisonView } from '@/lib/export/run';
 
 /**
  * Full-screen comparison in the same spreadsheet engine as the workbooks (read-only): selection guides, frozen rows/columns,
@@ -99,6 +100,19 @@ export function LiveComparisonViewPage() {
     window.addEventListener('pagehide', onHide);
     return () => window.removeEventListener('pagehide', onHide);
   }, [flush]);
+  const [downloading, setDownloading] = useState(false);
+  async function downloadExcel() {
+    if (!comparison) return;
+    setDownloading(true);
+    try {
+      await flushRef.current(); // review cells typed a moment ago are saved first
+      await exportComparisonView(comparison, docs);
+    } catch (e) {
+      setSave({ phase: 'error', message: errorMessage(e) });
+    } finally {
+      setDownloading(false);
+    }
+  }
   const [adding, setAdding] = useState(false);
   async function addColumn() {
     const name = window.prompt('Name of the new Admin column (added for every vendor)', 'Admin review');
@@ -172,11 +186,14 @@ export function LiveComparisonViewPage() {
                       {adding ? 'Adding…' : '+ Add Admin column'}
                     </Button>
                   )}
-                  {hasReview && (
+                  {(hasReview || save.phase === 'error') && (
                     <span data-testid="review-save-state" className={save.phase === 'error' ? 'text-red-700' : 'text-navy-500'}>
                       {save.phase === 'saving' ? 'Saving…' : save.phase === 'saved' ? 'All changes saved' : save.phase === 'error' ? (save.message ?? 'Save failed') : ''}
                     </span>
                   )}
+                  <Button size="sm" variant="secondary" data-testid="download-excel" disabled={downloading} onClick={() => void downloadExcel()}>
+                    {downloading ? 'Preparing…' : 'Download to Excel'}
+                  </Button>
                   <Button size="sm" variant="secondary" data-testid="review-panel-toggle" onClick={() => setReviewOpen((o) => !o)}>
                     Review ▾
                   </Button>
