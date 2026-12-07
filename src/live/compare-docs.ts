@@ -193,3 +193,27 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
   });
   return { docs, targets };
 }
+
+/**
+ * A vendor workbook with an Admin review column: every cell of that column gets the comparison's look
+ * (green when it says "Point closed", light red otherwise, grid border), empty cells included.
+ */
+export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
+  const idx = doc.columns.map((c, i) => (c.adminReview ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return doc;
+  const styles: Record<string, Style> = { ...(doc.styles as Record<string, Style>) };
+  const line = { s: 1, cl: { rgb: GRID_LINE } };
+  const keyFor = (closed: boolean) => {
+    const key = closed ? '__review_closed' : '__review_open';
+    styles[key] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: closed ? GREEN_BG : RED_BG }, t: line, b: line, r: line, l: line };
+    return key;
+  };
+  const cells = doc.cells.filter((c) => !idx.includes(c.c));
+  for (const c of idx) {
+    for (let r = 0; r < doc.rows.length; r++) {
+      const old = doc.cells.find((x) => x.r === r && x.c === c);
+      cells.push({ ...(old ?? { r, c, v: null }), s: keyFor(isClosedText(old?.v ?? null)) });
+    }
+  }
+  return { ...doc, cells, styles: styles as LoadedDocument['styles'] };
+}

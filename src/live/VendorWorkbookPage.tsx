@@ -15,6 +15,7 @@ import { exportVendorWorkbook } from '@/lib/export/run';
 import { formatDate } from './ui';
 import { ErrorNote } from './ui';
 import { PageMenu } from './PageMenu';
+import { paintReviewColumns } from './compare-docs';
 import { useWorkbookActivity } from './use-workbook-activity';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
 
@@ -46,7 +47,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
         if (c.ver && row && col) map.set(`${row.id}|${col.id}`, c.ver);
       }
       versions[d.masterSheetId] = map;
-      docs.push({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config });
+      docs.push(paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config }));
     }
     return { docs, versions };
   }, [id, reloadKey, vapi]);
@@ -72,7 +73,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           const col = d.columns[c.c];
           if (c.ver && row && col) versions.set(`${row.id}|${col.id}`, c.ver);
         }
-        return { doc: { sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config }, versions };
+        return { doc: paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config }), versions };
       },
     }),
     [id, vapi],

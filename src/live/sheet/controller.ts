@@ -142,6 +142,10 @@ const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|mov
 /** Admin viewing a vendor's workbook: only structural changes stay blocked; formatting and every cell of the table are open. */
 const ADMIN_VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|set-worksheet-(name|hide|order)|remove-sheet|insert-sheet|copy-sheet|data-validation|sort|set-defined|set-col-data|set-row-data/i;
 
+/** Admin review column: header colour and the fill of a review that is not closed yet (same as the comparison). */
+const REVIEW_HEADER = '#fde68a';
+const REVIEW_OPEN_BG = '#fdeeee';
+
 const newId = () => crypto.randomUUID();
 const colLetters = (i: number) => {
   let s = '';
@@ -678,7 +682,10 @@ export class SheetController {
             range.setFontStyle('normal');
             range.setFontLine('none');
           }
-          if (isOkWord(cell.v)) {
+          if ((this.sheetData(sid).columnData?.[Number(ck)]?.custom as { adminReview?: boolean } | undefined)?.adminReview) {
+            // The Admin's review column looks as it does in the comparison: green for "Point closed", light red otherwise.
+            range.setBackground(isOkWord(cell.v) ? OK_BG : REVIEW_OPEN_BG);
+          } else if (isOkWord(cell.v)) {
             range.setBackground(OK_BG);
             range.setHorizontalAlignment('center');
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
@@ -1798,6 +1805,10 @@ export class SheetController {
         const locked = hint?.cols.has(col.id) ? hint.cols.get(col.id)! : col.owner !== 'VENDOR';
         if (!col.id) {
           columnsCfg[c] = { text: `${colLetters(c)} 🔒` }; // an empty spare column: icon only, no colour
+          continue;
+        }
+        if ((sheet.columnData?.[c]?.custom as { adminReview?: boolean } | undefined)?.adminReview) {
+          columnsCfg[c] = { text: `${colLetters(c)} · ${col.header || 'Admin review'}`, backgroundColor: REVIEW_HEADER, fontSize: 11 };
           continue;
         }
         columnsCfg[c] = locked

@@ -121,6 +121,7 @@ const colMeta = (c: DocColumn): UMeta => ({
   defaultValue: c.defaultValue,
   currency: c.currency,
   validation: c.validation,
+  ...(c.adminReview ? { adminReview: true } : {}),
 });
 const rowMeta = (r: DocRow): UMeta => ({
   id: r.id,
