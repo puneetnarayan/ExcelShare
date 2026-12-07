@@ -38,6 +38,8 @@ import {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const COMPACT_ROW_HEIGHT = 18; // compact view: one-line and empty rows
+const MERGED_CHAR_PX = 5.8; // average character width of Calibri 9 on screen (merged-cell row fitting)
+const MERGED_LINE_PX = 15;
 const SINGLE_LINE_MAX = 26; // rows up to this height (the default is 24) count as one line
 export type Mode = 'admin' | 'vendor';
 
@@ -227,7 +229,14 @@ export class SheetController {
     for (const d of docs) this.rememberDates(d);
     this.settleUntil = Date.now() + 1200;
     this.wire();
-    for (const id of this.states.keys()) this.autofitRows(id);
+    // Row heights fit the content. The first pass can run before the renderer has measured the text (rows stay one line high and the
+    // wrapped text is cut off), so it is repeated while the sheet settles and again when the fonts have loaded.
+    const fitAll = () => {
+      if (!this.destroyed) for (const id of this.states.keys()) this.autofitRows(id);
+    };
+    fitAll();
+    for (const delay of [300, 900, 2000, 4500]) setTimeout(fitAll, delay);
+    void (document as any).fonts?.ready?.then(fitAll);
     // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
     for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
     for (const id of this.states.keys()) this.refreshHeaders(id);
@@ -605,7 +614,7 @@ export class SheetController {
     // Row heights always follow the content: a drag on a row border, or a column width change, is answered by fitting again.
     if (/set-worksheet-row-height|set-worksheet-col-width/.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
     // ...and so is any change to what the cells hold or how they look (typing, paste, clear, undo/redo, wrap, font, merge, row/column changes).
-    if (/set-range-values|clear-selection|delete-range|insert-(row|col|range)|remove-(row|col)|move-(rows|cols|range)|set-style|set-text-wrap|merge|set-(bold|italic|underline|strike|font)|numfmt/i.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
+    if (/set-range-values|clear-selection|delete-range|insert-(row|col|range)|remove-(row|col)|move-(rows|cols|range)|set-style|set-text-wrap|set-worksheet-active|merge|set-(bold|italic|underline|strike|font)|numfmt/i.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
     if (/row-auto-height|row-is-auto-height|set-worksheet-row-height/.test(String(e.id))) return; // sizes are display only, never an edit
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
@@ -921,12 +930,33 @@ export class SheetController {
       this.shrinkingRows = false;
     }
   }
+  /**
+   * Univer's auto height ignores merged cells, so a long wrapped text in a merged cell would stay cut off. Rows holding a
+   * one-row merge are given the height the text needs in the merged width (estimated from the character count, Calibri 9).
+   */
+  private fitMergedRows(univerId: string, fSheet: any) {
+    const merges = (this.sheetData(univerId) as any)?.mergeData as { startRow: number; endRow: number; startColumn: number; endColumn: number }[] | undefined;
+    if (!merges?.length) return;
+    const need = new Map<number, number>();
+    for (const m of merges) {
+      if (m.startRow !== m.endRow) continue;
+      const text = String(fSheet.getRange(m.startRow, m.startColumn)?.getValue?.() ?? '');
+      if (text.length < 8) continue;
+      let width = 0;
+      for (let c = m.startColumn; c <= m.endColumn; c++) width += fSheet.getColumnWidth(c) ?? 0;
+      const per = Math.max(4, Math.floor((width - 10) / MERGED_CHAR_PX));
+      const lines = text.split(/\r?\n/).reduce((a, line) => a + Math.max(1, Math.ceil(line.length / per)), 0);
+      need.set(m.startRow, Math.max(need.get(m.startRow) ?? 0, lines * MERGED_LINE_PX + 6));
+    }
+    for (const [row, h] of need) if (h > (fSheet.getRowHeight(row) ?? 0)) fSheet.setRowHeightsForced(row, 1, Math.ceil(h));
+  }
   private autofitRows(univerId: string) {
     try {
       const fSheet = this.fSheet(univerId);
       const n = this.sheetData(univerId)?.rowCount ?? 0;
       if (fSheet && n > 0) {
         fSheet.setRowAutoHeight(0, n);
+        this.fitMergedRows(univerId, fSheet);
         if (this.compactOn) this.tightenRows(fSheet, n);
       }
     } catch (err) {
@@ -1154,7 +1184,7 @@ export class SheetController {
       const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
       const bold = { stroke: '#1f2937', strokeWidth: 3 };
       // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
-      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(255, 238, 140, 0.26)';
+      const shade = 'rgba(0, 0, 0, 0)'; // the frozen part has no colour of its own; only the bold boundary lines are drawn
       if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
       if (frozenCols > 0) {
         // Same shade as the frozen rows: the boundary line spans the full height, the shade only the part below the frozen rows (no double shading in the corner).

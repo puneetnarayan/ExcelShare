@@ -29,7 +29,9 @@ export function LiveComparisonViewPage() {
   const [showClosed, setShowClosed] = useState(true);
   const [reviewOpen, setReviewOpen] = useState(false);
   const { data, error, loading, reload } = useLoad(() => (workbookId ? adminApi.compare(workbookId, vendorIds) : Promise.resolve(null)), [workbookId, vendorIds.join(',')]);
-  const comparison = data?.comparison ?? null;
+  // After "Add Admin column" the fresh comparison is fetched right away and shown at once (no page refresh needed).
+  const [fresh, setFresh] = useState<{ base: unknown; comparison: NonNullable<typeof data>['comparison'] } | null>(null);
+  const comparison = (fresh && fresh.base === data ? fresh.comparison : null) ?? data?.comparison ?? null;
   useTabName(comparison?.master.name);
   const build = useMemo(() => (comparison ? buildCompareDocs(comparison, count, showClosed) : { docs: [], targets: new Map<string, ReviewTarget>() }), [comparison, count, showClosed]);
   const docs = build.docs;
@@ -103,7 +105,14 @@ export function LiveComparisonViewPage() {
     if (name === null) return;
     setAdding(true);
     try {
+      await flushRef.current(); // anything typed in a review cell is saved first
       await adminApi.addReviewColumn(workbookId, name.trim() || undefined);
+      let latest = await adminApi.compare(workbookId, vendorIds);
+      for (let i = 0; i < 3 && latest.comparison.grid.some((g) => !g.review); i++) {
+        await new Promise((r) => setTimeout(r, 400));
+        latest = await adminApi.compare(workbookId, vendorIds);
+      }
+      setFresh({ base: data, comparison: latest.comparison });
       reload();
     } catch (e) {
       setSave({ phase: 'error', message: errorMessage(e) });

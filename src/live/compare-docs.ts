@@ -6,7 +6,7 @@ import type { LoadedDocument } from './sheet/adapter';
 export { isClosedText, isPointClosed };
 /** Pastel header colour per vendor (cycles). */
 export const VENDOR_TINTS = ['#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#ede9fe', '#cffafe', '#ffe4e6', '#e0e7ff'];
-export const FROZEN_BG = '#fffde7';
+export const FROZEN_BG = '#ffffff';
 export const GREEN_BG = '#dcfce7';
 export const RED_BG = '#fdeeee';
 /** Master content changed after allotment (kept from the workbook views). */
@@ -86,6 +86,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
       }
       return id;
     };
+    const hasBg = (st: Style | undefined) => !!(st && (st as { bg?: unknown }).bg);
     const baseOf = (key: string | null | undefined) => (key ? g.styles?.[key] : undefined);
     const closedFor = (r: Comparison['grid'][number]['rows'][number], vi: number) => (g.review ? isPointClosed(r.reviews?.[vi]?.v ?? null) : isClosedText(r.vendors[vi]![r.vendors[vi]!.length - 1]?.v));
     const hasContent = (r: Comparison['grid'][number]['rows'][number], vi: number) => r.vendors[vi]!.length > 0 || (g.review ? (r.reviews?.[vi]?.v ?? null) !== null : false);
@@ -133,7 +134,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
       const tint = VENDOR_TINTS[vi % VENDOR_TINTS.length]!;
       for (let k = 0; k < B; k++) cells.push({ r: 0, c: F + vi * B + k, v: k === 0 ? label : null, s: headStyle(tint, k === 0) });
       if (rv) {
-        for (let k = 0; k < n; k++) cells.push({ r: 1, c: F + vi * B + k, v: k === 0 ? 'Vendor reply' : null, s: headStyle(tint, k === 0) });
+        for (let k = 0; k < n; k++) cells.push({ r: 1, c: F + vi * B + k, v: k === 0 ? 'Vendor reply' : null, s: headStyle('#ffffff', k === 0) }); // only the vendor's name carries the vendor colour
         cells.push({ r: 1, c: F + vi * B + n, v: g.review!.header, s: headStyle('#fde68a') });
       }
     });
@@ -145,8 +146,8 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
         const base = baseOf(r.frozenStyles?.[i]);
         const t = text(v);
         lines = Math.max(lines, linesFor(t, widths[i]!));
-        const bg = r.frozenChanged?.[i] ? CHANGED_BG : FROZEN_BG;
-        cells.push({ r: row, c: i, v: v === null ? null : t, s: sty(base, { bd: border(), cl: { rgb: '#111827' }, ...(bg ? { bg: { rgb: bg } } : {}) }) });
+        const bg = r.frozenChanged?.[i] ? CHANGED_BG : hasBg(base) ? undefined : FROZEN_BG;
+        cells.push({ r: row, c: i, v: v === null ? null : t, s: sty(base, { bd: border(), ...(bg ? { bg: { rgb: bg } } : {}) }) });
       });
       for (let vi = 0; vi < V; vi++) {
         const all: ComparisonGridCell[] = r.vendors[vi] ?? [];

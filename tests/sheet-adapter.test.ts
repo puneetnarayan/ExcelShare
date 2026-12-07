@@ -212,18 +212,14 @@ describe('every cell is Calibri 9', () => {
 });
 
 describe('frozen part', () => {
-  it('drops the master fill and darkens the text of frozen cells only', () => {
+  it('gets no colour of its own: the master styles are kept (only Calibri 9 is applied)', () => {
     const doc = {
       sheetId: 's', name: 'S', revision: 0, columns: [], rows: [],
-      cells: [{ r: 0, c: 3, v: 'H', s: 'a' }, { r: 4, c: 4, v: 'x', s: 'a' }, { r: 0, c: 0, v: 'plain' }],
+      cells: [{ r: 0, c: 3, v: 'H', s: 'a' }, { r: 4, c: 4, v: 'x', s: 'a' }],
       styles: { a: { bg: { rgb: '#808000' }, cl: { rgb: '#999999' } } },
       config: { merges: [], freezeRows: 1, freezeColumns: 0 },
     } as unknown as LoadedDocument;
     const out = normaliseDocument(doc);
-    const frozen = out.styles[out.cells[0]!.s!] as Record<string, unknown>;
-    expect(frozen.bg).toBeUndefined();
-    expect(frozen.cl).toEqual({ rgb: '#111827' });
-    expect(out.styles[out.cells[1]!.s!]).toMatchObject({ bg: { rgb: '#808000' } });
-    expect(out.styles[out.cells[2]!.s!]).toMatchObject({ cl: { rgb: '#111827' } });
+    expect(out.styles[out.cells[0]!.s!]).toMatchObject({ bg: { rgb: '#808000' }, cl: { rgb: '#999999' }, ff: 'Calibri', fs: 9 });
   });
 });
