@@ -369,18 +369,25 @@ export async function updateVendorUser(db: Database, userId: string, input: Upda
     if (target.status === 'ARCHIVED') throw conflict('Cannot move a user to an archived vendor');
   }
 
-  await db.transaction(async (tx) => {
-    const patch: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
-    if (input.displayName !== undefined) patch.displayName = input.displayName;
-    if (input.role !== undefined) patch.role = input.role;
-    if (input.isActive !== undefined) patch.isActive = input.isActive;
-    await tx.update(users).set(patch).where(eq(users.id, userId));
-    if (input.vendorId !== undefined && input.vendorId !== current.vendorId) {
-      await tx.update(vendorMembers).set({ vendorId: input.vendorId }).where(eq(vendorMembers.userId, userId));
-    }
-  });
+  if (input.email !== undefined && input.email.toLowerCase() !== current.email.toLowerCase()) assertTestEmailForCreate(input.email);
+  try {
+    await db.transaction(async (tx) => {
+      const patch: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
+      if (input.displayName !== undefined) patch.displayName = input.displayName;
+      if (input.email !== undefined) patch.email = input.email;
+      if (input.role !== undefined) patch.role = input.role;
+      if (input.isActive !== undefined) patch.isActive = input.isActive;
+      await tx.update(users).set(patch).where(eq(users.id, userId));
+      if (input.vendorId !== undefined && input.vendorId !== current.vendorId) {
+        await tx.update(vendorMembers).set({ vendorId: input.vendorId }).where(eq(vendorMembers.userId, userId));
+      }
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw conflict('A user with this email already exists');
+    throw err;
+  }
   // Deactivation, a role change or a vendor move must take effect immediately.
-  if (input.isActive === false || input.role !== undefined || input.vendorId !== undefined) {
+  if (input.isActive === false || input.role !== undefined || input.vendorId !== undefined || (input.email !== undefined && input.email.toLowerCase() !== current.email.toLowerCase())) {
     await revokeAllUserSessions(db, userId);
   }
   await audit(db, actor, meta, {

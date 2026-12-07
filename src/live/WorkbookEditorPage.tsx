@@ -145,38 +145,42 @@ export function WorkbookEditorPage() {
                   <p className="text-xs text-navy-500">
                     <span className="font-mono">{workbook.code}</span> · {workbook.categoryName} ({workbook.categoryCode}) · {workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`} · created {formatDate(workbook.createdAt)} · last modified {formatDate(workbook.updatedAt)}
                   </p>
-                  {!archivedWorkbook && (
-                    <Button
-                      data-testid="publish-open"
-                      onClick={() => setConfirmPublish(true)}
-                      disabled={busy}
-                    >
-                      {workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
-                    </Button>
-                  )}
-                  <Button data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
-                    Assign vendors
-                  </Button>
-                  <Button data-testid="export-open" variant="secondary" onClick={() => setExporting(true)}>
-                    Export to Excel / PDF
-                  </Button>
-                  <div className="flex gap-2">
-                    {!archivedWorkbook && (
-                      <Button variant="secondary" onClick={() => setEditingDetails(true)} disabled={busy}>
-                        Rename / details
-                      </Button>
-                    )}
-                    {archivedWorkbook ? (
-                      <Button onClick={() => void act(() => adminApi.updateWorkbook(id, { archived: false }), 'Workbook restored')} disabled={busy}>
-                        Restore workbook
-                      </Button>
-                    ) : (
-                      <Button variant="secondary" onClick={() => setConfirmArchive(true)} disabled={busy}>
-                        Archive
-                      </Button>
-                    )}
-                  </div>
                 </PageMenu>
+              }
+              toolbarActions={
+                <>
+              {!archivedWorkbook && (
+                <Button size="sm"
+                  data-testid="publish-open"
+                  onClick={() => setConfirmPublish(true)}
+                  disabled={busy}
+                >
+                  {workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
+                </Button>
+              )}
+              <Button size="sm" data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
+                Assign vendors
+              </Button>
+              <Button size="sm" data-testid="export-open" variant="secondary" onClick={() => setExporting(true)}>
+                Export to Excel / PDF
+              </Button>
+              <>
+                {!archivedWorkbook && (
+                  <Button size="sm" variant="secondary" onClick={() => setEditingDetails(true)} disabled={busy}>
+                    Rename / details
+                  </Button>
+                )}
+                {archivedWorkbook ? (
+                  <Button size="sm" onClick={() => void act(() => adminApi.updateWorkbook(id, { archived: false }), 'Workbook restored')} disabled={busy}>
+                    Restore workbook
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="secondary" onClick={() => setConfirmArchive(true)} disabled={busy}>
+                    Archive
+                  </Button>
+                )}
+              </>
+                </>
               }
               onReload={reloadEngine}
               onController={(c) => {

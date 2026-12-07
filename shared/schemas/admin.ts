@@ -51,6 +51,7 @@ export type CreateVendorUserInput = z.infer<typeof createVendorUserSchema>;
 export const updateUserSchema = z
   .object({
     displayName: z.string().trim().min(2).max(200).optional(),
+    email: emailSchema.optional(),
     role: z.enum(VENDOR_USER_ROLES).optional(),
     isActive: z.boolean().optional(),
     /** Move the user to a different vendor. */

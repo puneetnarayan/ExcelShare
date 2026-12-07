@@ -1154,7 +1154,7 @@ export class SheetController {
       const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
       const bold = { stroke: '#1f2937', strokeWidth: 3 };
       // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
-      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(255, 249, 196, 0.5)';
+      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(255, 238, 140, 0.26)';
       if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
       if (frozenCols > 0) {
         // Same shade as the frozen rows: the boundary line spans the full height, the shade only the part below the frozen rows (no double shading in the corner).

@@ -23,12 +23,12 @@ const ROLE_LABEL = { VENDOR_ADMIN: 'Vendor administrator', VENDOR_MEMBER: 'Vendo
 export function LiveVendorDetailPage() {
   const { id = '' } = useParams();
   const { data, error, loading, reload } = useLoad(() => adminApi.getVendor(id), [id]);
-  const vendorList = useLoad(() => adminApi.listVendors(), []);
   const connections = useConnections();
   useTabName(data?.vendor.name);
   const [actionError, setActionError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [showUserForm, setShowUserForm] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; displayName: string; email: string; role: 'VENDOR_ADMIN' | 'VENDOR_MEMBER' } | null>(null);
   const [deleting, setDeleting] = useState<'vendor' | { id: string; name: string } | null>(null);
 
   async function run(fn: () => Promise<void>) {
@@ -53,12 +53,18 @@ export function LiveVendorDetailPage() {
     );
   }
   const { vendor, users, workbooks } = data;
-  const otherVendors = (vendorList.data?.vendors ?? []).filter((v) => v.id !== vendor.id && v.status !== 'ARCHIVED');
 
   const userActions = (u: AdminUser) => (
     <div className="flex flex-wrap items-center gap-1.5">
       <Button variant="secondary" onClick={() => void run(async () => void (await adminApi.updateUser(u.id, { isActive: !u.isActive })))}>
         {u.isActive ? 'Deactivate' : 'Activate'}
+      </Button>
+      <Button
+        variant="secondary"
+        data-testid={`edit-user-${u.email}`}
+        onClick={() => setEditing({ id: u.id, displayName: u.displayName, email: u.email, role: u.role === 'VENDOR_ADMIN' ? 'VENDOR_ADMIN' : 'VENDOR_MEMBER' })}
+      >
+        Edit
       </Button>
       <Button
         variant="secondary"
@@ -74,21 +80,6 @@ export function LiveVendorDetailPage() {
         Forgot password · give temporary password
       </Button>
       {u.isActive && <TrashButton label={`Delete user ${u.email}`} onClick={() => setDeleting({ id: u.id, name: u.email })} />}
-      {otherVendors.length > 0 && (
-        <select
-          aria-label={`Move ${u.displayName} to another vendor`}
-          className="h-9 rounded-md border border-navy-200 bg-white px-2 text-sm"
-          value=""
-          onChange={(e) => e.target.value && void run(async () => void (await adminApi.updateUser(u.id, { vendorId: e.target.value })))}
-        >
-          <option value="">Move to…</option>
-          {otherVendors.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </select>
-      )}
     </div>
   );
 
@@ -214,6 +205,31 @@ export function LiveVendorDetailPage() {
           ]}
         />
       </Card>
+      {editing && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-navy-900/40 p-4" role="dialog" aria-modal="true" aria-label="Edit user">
+          <form
+            className="w-full max-w-md space-y-3 rounded-xl border border-navy-100 bg-white p-5 shadow-2xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = editing;
+              setEditing(null);
+              void run(async () => void (await adminApi.updateUser(f.id, { displayName: f.displayName, email: f.email, role: f.role })));
+            }}
+          >
+            <h2 className="text-base font-semibold text-navy-900">Edit user</h2>
+            <Field label="Name" value={editing.displayName} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} required />
+            <Field label="E-mail" type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} hint="If the e-mail changes, the user is signed out and signs in again with the new address." required />
+            <SelectField label="Role" value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as 'VENDOR_ADMIN' | 'VENDOR_MEMBER' })}>
+              <option value="VENDOR_ADMIN">Vendor administrator</option>
+              <option value="VENDOR_MEMBER">Vendor member</option>
+            </SelectField>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+              <Button type="submit" data-testid="edit-user-save">Save</Button>
+            </div>
+          </form>
+        </div>
+      )}
       {deleting && (
         <ConfirmDialog
           title={deleting === 'vendor' ? `Delete vendor “${vendor.name}”?` : `Delete user ${deleting.name}?`}

@@ -213,10 +213,6 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                         Vendor: <strong>{workbook.vendorName}</strong> <span className="font-mono text-xs">{workbook.vendorCode}</span>
                       </p>
                       <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. Changes are saved only in this vendor&apos;s workbook, never in the master.</p>
-                      <ReviewActions workbookId={id} status={workbook.status} size="md" onDone={() => reload()} />
-                      <Button data-testid="export-open" variant="secondary" onClick={() => setExporting(true)}>
-                        Export to Excel / PDF
-                      </Button>
                       {workbook.masterWorkbookId && (
                         <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm">
                           Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
@@ -248,7 +244,14 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                 </PageMenu>
               }
               toolbarActions={
-                admin ? undefined : (
+                admin ? (
+                  <>
+                    <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
+                    <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
+                      Export to Excel / PDF
+                    </Button>
+                  </>
+                ) : (
                   <>
                     {workbook.canEdit && (
                       <Button data-testid="submit-workbook" size="sm" disabled={submitting || !controller} onClick={() => void submit(controller)}>
