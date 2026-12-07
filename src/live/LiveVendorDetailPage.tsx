@@ -287,16 +287,16 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
   }
   return (
     <Card title="Vendor details">
-      <form onSubmit={submit} className="space-y-2.5 p-3">
+      <form onSubmit={submit} className="space-y-2 p-2">
         <ErrorNote message={error} />
-        <FormRow>
-          <Field label="Code" hint="Changing it renames this vendor's workbooks (e.g. BHQ_PLC_ABB)" value={form.code} onChange={(e) => set('code')({ target: { value: e.target.value.toUpperCase() } })} required />
+        <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 [&_input]:h-8 [&_label]:mb-0.5 [&_label]:text-xs">
+          <Field label="Code" title="Changing it renames this vendor's workbooks (e.g. BHQ_PLC_ABB)" value={form.code} onChange={(e) => set('code')({ target: { value: e.target.value.toUpperCase() } })} required />
           <Field label="Name" value={form.name} onChange={set('name')} required />
           <Field label="Legal name" value={form.legalName} onChange={set('legalName')} />
           <Field label="Contact email" type="email" value={form.contactEmail} onChange={set('contactEmail')} />
           <Field label="Phone" value={form.phone} onChange={set('phone')} />
-        </FormRow>
-        <Field label="Notes" value={form.notes} onChange={set('notes')} />
+          <Field label="Notes" value={form.notes} onChange={set('notes')} />
+        </div>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save changes'}
