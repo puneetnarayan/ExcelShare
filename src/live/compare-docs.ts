@@ -147,7 +147,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
         const t = text(v);
         lines = Math.max(lines, linesFor(t, widths[i]!));
         const bg = r.frozenChanged?.[i] ? CHANGED_BG : hasBg(base) ? undefined : FROZEN_BG;
-        cells.push({ r: row, c: i, v: v === null ? null : t, s: sty(base, { bd: border(), ...(bg ? { bg: { rgb: bg } } : {}) }) });
+        cells.push({ r: row, c: i, v: v === null ? null : t, s: sty(base, { bd: border(), ...(bg ? { bg: { rgb: bg }, cl: { rgb: '#000000' } } : {}) }) });
       });
       for (let vi = 0; vi < V; vi++) {
         const all: ComparisonGridCell[] = r.vendors[vi] ?? [];
@@ -168,14 +168,14 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           if (last && !rv) bg = isClosedText(cell.v) ? GREEN_BG : cell.edited || cell.changed ? EDITED_BG : RED_BG;
           else if (cell.changed) bg = CHANGED_BG;
           else if (rv && cell.edited) bg = EDITED_BG; // stays coloured after the Admin has added a review
-          cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg } } : {}), ...(last && !rv ? { bl: 1 } : {}) }) });
+          cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg }, cl: { rgb: '#000000' } } : {}), ...(last && !rv ? { bl: 1 } : {}) }) });
         }
         if (rv && r.rowId) {
           const ci = F + vi * B + n;
           const rev = r.reviews?.[vi] ?? null;
           const t = text(rev?.v ?? null);
           lines = Math.max(lines, linesFor(t, widths[ci]!));
-          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: reviewFill(rev?.v ?? null) }, bl: 1 }) });
+          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: reviewFill(rev?.v ?? null) }, cl: { rgb: '#000000' }, bl: 1 }) });
           targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: g.review!.columnId, ver: rev?.ver ?? 0 });
         }
       }
@@ -205,7 +205,7 @@ export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
   const line = { s: 1, cl: { rgb: GRID_LINE } };
   const keyFor = (closed: boolean) => {
     const key = closed ? '__review_closed' : '__review_open';
-    styles[key] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: closed ? GREEN_BG : RED_BG }, t: line, b: line, r: line, l: line };
+    styles[key] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: closed ? GREEN_BG : RED_BG }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
     return key;
   };
   const cells = doc.cells.filter((c) => !idx.includes(c.c));

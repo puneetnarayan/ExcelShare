@@ -107,7 +107,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
         <div className="flex items-center justify-between border-b border-navy-100 px-3 py-1.5">
           <div>
             <h2 className="text-base font-semibold text-navy-900">Assign vendors</h2>
-            {data && <p className="text-xs text-navy-500">Pick the people (e-mails) who get this workbook. Each vendor has one workbook, named {data.categoryCode}_&lt;vendor code&gt;, and only the people you allot can open it.</p>}
+            {data && <p className="text-xs text-navy-500">Pick the people (e-mails) who get this workbook; use Remove next to an e-mail to take their access away. Each vendor has one workbook, named {data.categoryCode}_&lt;vendor code&gt;, and only the people you allot can open it.</p>}
           </div>
           <button type="button" aria-label="Close" className="rounded px-2 py-0.5 text-xl leading-none text-navy-600 hover:bg-orange-100" onClick={onClose}>
             ×
@@ -356,8 +356,8 @@ function PeopleCell({ row, vendorUsers, disabled, onChange }: { row: AssignmentO
             <li key={u.id} className="flex items-center justify-between gap-2">
               <span title={u.displayName}>{u.email}</span>
               {!disabled && (
-                <button type="button" aria-label={`Remove access for ${u.email}`} className="rounded px-1 text-red-700 hover:bg-red-50" onClick={() => onChange(ids.filter((x) => x !== u.id))}>
-                  ×
+                <button type="button" aria-label={`Remove access for ${u.email}`} data-testid={`remove-${u.email}`} className="rounded border border-red-200 px-1.5 text-red-700 hover:bg-red-50" onClick={() => onChange(ids.filter((x) => x !== u.id))}>
+                  Remove
                 </button>
               )}
             </li>

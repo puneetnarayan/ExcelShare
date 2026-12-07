@@ -157,12 +157,22 @@ function push(arr: number[], v: number) {
   if (arr.length > 500) arr.shift();
 }
 const keyOf = (rowId: string, colId: string) => `${rowId}|${colId}`;
-/** '#rrggbb' -> 'rgba(r, g, b, a)' for canvas overlays. */
-function rgba(hex: string, alpha: number): string {
+/** The text colour of every cell that gets a fill from the app. */
+const TEXT_ON_FILL = '#000000';
+/**
+ * Change tints are drawn OVER the cell (the grid cannot draw them underneath the text), so a strong overlay would wash the
+ * text out. Instead a thin overlay of a more saturated colour is used: over a white cell it looks exactly like the pastel
+ * `hex` (as shown before), but only TINT_ALPHA of the text is covered, so black text stays dark and readable.
+ */
+const TINT_ALPHA = 0.25;
+function readableTint(hex: string, whiteLevel = 1): string {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  return m ? `rgba(${parseInt(m[1]!, 16)}, ${parseInt(m[2]!, 16)}, ${parseInt(m[3]!, 16)}, ${alpha})` : `rgba(245, 194, 238, ${alpha})`;
+  const base = m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : [245, 194, 238];
+  // The look to reproduce on a white cell: the colour mixed with white as much as the old, stronger overlay did.
+  const target = base.map((v) => v * whiteLevel + 255 * (1 - whiteLevel));
+  const x = target.map((t) => Math.max(0, Math.min(255, Math.round((t - 255 * (1 - TINT_ALPHA)) / TINT_ALPHA))));
+  return `rgba(${x[0]}, ${x[1]}, ${x[2]}, ${TINT_ALPHA})`;
 }
-
 export class SheetController {
   private univer: any;
   private api: any; // FUniver
@@ -652,7 +662,9 @@ export class SheetController {
   /** Colours one cell (the comparison view recolours a review cell after it was saved). */
   setCellFill(sheetId: string, r: number, c: number, hex: string) {
     try {
-      this.fSheet(sheetId)?.getRange(r, c)?.setBackground(hex);
+      const cell = this.fSheet(sheetId)?.getRange(r, c);
+      cell?.setBackground(hex);
+      cell?.setFontColor(TEXT_ON_FILL);
     } catch {
       /* the sheet is not rendered yet; the next load paints it */
     }
@@ -685,8 +697,10 @@ export class SheetController {
           if ((this.sheetData(sid).columnData?.[Number(ck)]?.custom as { adminReview?: boolean } | undefined)?.adminReview) {
             // The Admin's review column looks as it does in the comparison: green for "Point closed", light red otherwise.
             range.setBackground(isOkWord(cell.v) ? OK_BG : REVIEW_OPEN_BG);
+            range.setFontColor(TEXT_ON_FILL);
           } else if (isOkWord(cell.v)) {
             range.setBackground(OK_BG);
+            range.setFontColor(TEXT_ON_FILL);
             range.setHorizontalAlignment('center');
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
         }
@@ -1047,6 +1061,7 @@ export class SheetController {
         if (r2 < r1 || c2 < c1) continue;
         const target = fSheet.getRange(r1, c1, r2 - r1 + 1, c2 - c1 + 1);
         target.setBackground(color ?? '');
+        if (color) target.setFontColor(TEXT_ON_FILL); // a coloured cell always shows dark text, whatever colour the text had
       }
       if (color === null && this.o.mode === 'admin') {
         const id = fSheet.getSheetId();
@@ -1217,10 +1232,10 @@ export class SheetController {
         if (r === undefined || c === undefined) continue;
         if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue; // light-green words keep their own colour
         if (n++ >= SheetController.MAX_TINTED) break;
-        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(255, 238, 0, 0.7)' }));
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: readableTint('#ffee00', 0.7) }));
       }
       const set = this.marksOf(id);
-      const own = rgba(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
+      const own = readableTint(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
       for (const key of set) {
         const [rid, cid] = key.split('|') as [string, string];
         const r = rowIdx.get(rid);
