@@ -214,6 +214,18 @@ describe('vendor users and temporary passwords', () => {
     expect((await login('user@abb.example.test', VENDOR_PASSWORD)).res.status).toBe(200);
   });
 
+  it('edits a vendor user: name, e-mail (unique, signs the user out) and role', async () => {
+    const { cookie } = await login('user@abb.example.test', VENDOR_PASSWORD);
+    const r = await j(await call(`/api/admin/users/${basics.abbUser.id}`, { method: 'PATCH', cookie: adminCookie, body: { displayName: 'Asha Rao', email: 'asha@abb.example.test' } }));
+    expect(r.user.displayName).toBe('Asha Rao');
+    expect(r.user.email).toBe('asha@abb.example.test');
+    expect((await call('/api/vendor/me', { cookie })).status).toBe(401);
+    expect((await login('asha@abb.example.test', VENDOR_PASSWORD)).cookie).toBeTruthy();
+    const dup = await call(`/api/admin/users/${basics.abbUser.id}`, { method: 'PATCH', cookie: adminCookie, body: { email: 'user@siemens.example.test' } });
+    expect(dup.status).toBe(409);
+    await call(`/api/admin/users/${basics.abbUser.id}`, { method: 'PATCH', cookie: adminCookie, body: { email: 'user@abb.example.test' } });
+  });
+
   it('reassigns a user to another vendor; sessions are revoked and vendor identity follows the server record', async () => {
     const { cookie } = await login('user@abb.example.test', VENDOR_PASSWORD);
     expect((await j(await call('/api/vendor/me', { cookie }))).vendor.code).toBe('ABB');

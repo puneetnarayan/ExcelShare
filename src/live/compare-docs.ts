@@ -87,7 +87,6 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
       return id;
     };
     const baseOf = (key: string | null | undefined) => (key ? g.styles?.[key] : undefined);
-    const hasBg = (st: Style | undefined) => !!(st && (st as { bg?: unknown }).bg);
     const closedFor = (r: Comparison['grid'][number]['rows'][number], vi: number) => (g.review ? isPointClosed(r.reviews?.[vi]?.v ?? null) : isClosedText(r.vendors[vi]![r.vendors[vi]!.length - 1]?.v));
     const hasContent = (r: Comparison['grid'][number]['rows'][number], vi: number) => r.vendors[vi]!.length > 0 || (g.review ? (r.reviews?.[vi]?.v ?? null) !== null : false);
 
@@ -146,8 +145,8 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
         const base = baseOf(r.frozenStyles?.[i]);
         const t = text(v);
         lines = Math.max(lines, linesFor(t, widths[i]!));
-        const bg = r.frozenChanged?.[i] ? CHANGED_BG : hasBg(base) ? undefined : FROZEN_BG;
-        cells.push({ r: row, c: i, v: v === null ? null : t, s: sty(base, { bd: border(), ...(bg ? { bg: { rgb: bg } } : {}) }) });
+        const bg = r.frozenChanged?.[i] ? CHANGED_BG : FROZEN_BG;
+        cells.push({ r: row, c: i, v: v === null ? null : t, s: sty(base, { bd: border(), cl: { rgb: '#111827' }, ...(bg ? { bg: { rgb: bg } } : {}) }) });
       });
       for (let vi = 0; vi < V; vi++) {
         const all: ComparisonGridCell[] = r.vendors[vi] ?? [];

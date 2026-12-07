@@ -63,6 +63,9 @@ export interface USheet {
 
 export const SHEET_FONT = 'Calibri';
 export const SHEET_FONT_SIZE = 9;
+/** Text colour in the frozen rows/columns (darker than the master's, for readability on the yellow). */
+export const FROZEN_TEXT = '#111827';
+const FROZEN_PLAIN = '__frozen_plain';
 
 /**
  * Display rules applied to every worksheet when it is opened (before the baseline is taken, so they are not edits):
@@ -70,10 +73,24 @@ export const SHEET_FONT_SIZE = 9;
  * and centred. Existing workbooks follow the same rule because it is applied on load, not stored.
  */
 export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
+  const { freezeRows, freezeColumns } = doc.config;
   const styles: Record<string, Style> = {};
-  for (const [k, st] of Object.entries(doc.styles)) styles[k] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
+  const frozenKey = (k: string) => `${k}__fz`;
+  for (const [k, st] of Object.entries(doc.styles)) {
+    styles[k] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
+    // Frozen rows/columns: the master's own fill is dropped (one uniform very light yellow is drawn over the whole frozen part)
+    // and the text is darker, so it stays readable on that colour.
+    const { bg: _bg, ...rest } = st as Style & { bg?: unknown };
+    void _bg;
+    styles[frozenKey(k)] = { ...rest, ff: SHEET_FONT, fs: SHEET_FONT_SIZE, cl: { rgb: FROZEN_TEXT } };
+  }
   const cells = doc.cells.map((c) => {
-    let s = c.s;
+    const frozen = c.r < freezeRows || c.c < freezeColumns;
+    let s = c.s && frozen ? frozenKey(c.s) : c.s;
+    if (frozen && !c.s) {
+      styles[FROZEN_PLAIN] ??= { ff: SHEET_FONT, fs: SHEET_FONT_SIZE, cl: { rgb: FROZEN_TEXT } };
+      s = FROZEN_PLAIN;
+    }
     if (isOkWord(c.v)) {
       const key = `${s ?? ''}__ok`;
       styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, bg: { rgb: OK_BG }, ht: 2 };
