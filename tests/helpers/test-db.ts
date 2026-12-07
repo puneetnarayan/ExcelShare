@@ -1,3 +1,4 @@
+import { eq, sql } from 'drizzle-orm';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -44,7 +45,8 @@ export async function seedBasics(db: Database) {
 /** Builds department -> category -> master workbook -> sheet/row/column -> vendor workbooks. */
 export async function seedWorkbookGraph(db: Database, vendorIds: string[]) {
   const s = schema;
-  const [dept] = await db.insert(s.departments).values({ code: 'BHQ', name: 'BHQ' }).returning();
+  await db.insert(s.departments).values({ code: 'BHQ', name: 'BHQ' }).onConflictDoNothing();
+  const [dept] = await db.select().from(s.departments).where(eq(sql`lower(${s.departments.code})`, 'bhq'));
   const [cat] = await db.insert(s.procurementCategories).values({ departmentId: dept!.id, code: 'PLC', name: 'PLC' }).returning();
   const [master] = await db.insert(s.masterWorkbooks).values({ categoryId: cat!.id, code: 'BHQ_PLC_Master', name: 'BHQ PLC Master' }).returning();
   const [sheet] = await db.insert(s.masterSheets).values({ masterWorkbookId: master!.id, name: 'Technical', position: 1, introducedVersion: 1 }).returning();

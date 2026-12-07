@@ -1,10 +1,11 @@
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { CreateVendorInput, VendorSummary } from '../../shared/schemas/vendor.js';
 import type { Database } from '../db/client.js';
 import { vendors } from '../db/schema/index.js';
 import { conflict } from '../http/errors.js';
 import { recordActivity } from './audit.js';
+import { resolveDepartmentForCreate } from './departments.js';
 
 const toSummary = (v: typeof vendors.$inferSelect): VendorSummary => ({
   id: v.id,
@@ -15,8 +16,8 @@ const toSummary = (v: typeof vendors.$inferSelect): VendorSummary => ({
   createdAt: v.createdAt.toISOString(),
 });
 
-export async function listVendors(db: Database): Promise<VendorSummary[]> {
-  const rows = await db.select().from(vendors).orderBy(desc(vendors.createdAt)).limit(500);
+export async function listVendors(db: Database, departmentId: string | null = null): Promise<VendorSummary[]> {
+  const rows = await db.select().from(vendors).where(departmentId ? eq(vendors.departmentId, departmentId) : undefined).orderBy(desc(vendors.createdAt)).limit(500);
   return rows.map(toSummary);
 }
 
@@ -25,13 +26,16 @@ export async function createVendor(
   input: CreateVendorInput,
   actor: SessionUser,
   meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
+  departmentId: string | null = null,
 ): Promise<VendorSummary> {
   try {
+    const dept = await resolveDepartmentForCreate(db, departmentId);
     const [row] = await db
       .insert(vendors)
       .values({
         code: input.code,
         name: input.name,
+        departmentId: dept,
         legalName: input.legalName ?? null,
         contactEmail: input.contactEmail ?? null,
         phone: input.phone ?? null,

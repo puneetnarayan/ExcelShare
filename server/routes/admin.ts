@@ -1,4 +1,16 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { assertResourceInScope, requireSuperAdmin } from '../authz/department-scope.js';
+import { createDepartmentAdminSchema, createDepartmentSchema, updateDepartmentAdminSchema, updateDepartmentSchema } from '../../shared/schemas/department.js';
+import {
+  assertDepartmentAccess,
+  createDepartment,
+  createDepartmentAdmin,
+  listDepartmentAdmins,
+  listDepartments,
+  resetDepartmentAdminPassword,
+  updateDepartment,
+  updateDepartmentAdmin,
+} from '../services/departments.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
@@ -92,10 +104,10 @@ const secretResponse = (status: number, body: unknown) => json(status, body, { '
 const logsRoute = defineRoute({
   GET: endpoint({
     policy: { permission: 'dashboard:read' },
-    handler: async ({ db, url }) => {
+    handler: async ({ db, url, departmentId }) => {
       const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'vendor';
       void pruneActivityLogs(db); // keeps the newest 1000 entries; best effort
-      return { ...(await listLogs(db, scope, url.searchParams.get('loads') === '1')) };
+      return { ...(await listLogs(db, scope, url.searchParams.get('loads') === '1', departmentId)) };
     },
   }),
 });
@@ -107,33 +119,33 @@ const workbookLoadRoute = defineRoute({
   }),
 });
 const dashboard = defineRoute({
-  GET: endpoint({ policy: { permission: 'dashboard:read' }, handler: async ({ db }) => ({ ...(await getDashboard(db)) }) }),
+  GET: endpoint({ policy: { permission: 'dashboard:read' }, handler: async ({ db, departmentId }) => ({ ...(await getDashboard(db, departmentId)) }) }),
 });
 
 const searchRoute = defineRoute({
   GET: endpoint({
     policy: { permission: 'dashboard:read' },
-    handler: async ({ db, url }) => ({ ...(await adminSearch(db, url.searchParams.get('q') ?? '', url.searchParams.get('full') === '1' ? PAGE_PER_KIND : undefined)) }),
+    handler: async ({ db, url, departmentId }) => ({ ...(await adminSearch(db, url.searchParams.get('q') ?? '', url.searchParams.get('full') === '1' ? PAGE_PER_KIND : undefined, departmentId)) }),
   }),
 });
 
 const vendorsCollection = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendors:read' },
-    handler: async ({ db, url }) => {
+    handler: async ({ db, url, departmentId }) => {
       const parsed = vendorListQuerySchema.safeParse({
         q: url.searchParams.get('q') || undefined,
         status: url.searchParams.get('status') || undefined,
       });
       if (!parsed.success) throw validationFailed(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-      return { vendors: await listAdminVendors(db, parsed.data) };
+      return { vendors: await listAdminVendors(db, parsed.data, departmentId) };
     },
   }),
   POST: endpoint({
     policy: { permission: 'vendors:write' },
     body: createVendorWithLoginSchema,
     handler: async (c) => {
-      const created = await createAdminVendor(c.db, c.body, c.auth.user, meta(c));
+      const created = await createAdminVendor(c.db, c.body, c.auth.user, meta(c), c.departmentId);
       return json(201, { vendor: created.vendor, ...(created.login ? { login: created.login } : {}) });
     },
   }),
@@ -149,7 +161,7 @@ const vendorItem = defineRoute({
     body: updateVendorSchema,
     handler: async (c) => ({ vendor: await updateAdminVendor(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
-});
+}, { resources: { id: 'vendor' } });
 
 const vendorUsers = defineRoute({
   POST: endpoint({
@@ -157,7 +169,7 @@ const vendorUsers = defineRoute({
     body: createVendorUserSchema,
     handler: async (c) => secretResponse(201, await createVendorUser(c.db, idParam(c.params), c.body, c.auth.user, meta(c))),
   }),
-});
+}, { resources: { id: 'vendor' } });
 
 const userItem = defineRoute({
   PATCH: endpoint({
@@ -165,24 +177,24 @@ const userItem = defineRoute({
     body: updateUserSchema,
     handler: async (c) => ({ user: await updateVendorUser(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
-});
+}, { resources: { id: 'user' } });
 
 const userPasswordReset = defineRoute({
   POST: endpoint({
     policy: { permission: 'users:manage' },
     handler: async (c) => secretResponse(200, await resetVendorUserPassword(c.db, idParam(c.params), c.auth.user, meta(c))),
   }),
-});
+}, { resources: { id: 'user' } });
 
 const categoriesCollection = defineRoute({
   GET: endpoint({
     policy: { permission: 'categories:read' },
-    handler: async ({ db }) => ({ categories: await listCategories(db) }),
+    handler: async ({ db, departmentId }) => ({ categories: await listCategories(db, departmentId) }),
   }),
   POST: endpoint({
     policy: { permission: 'categories:write' },
     body: createCategorySchema,
-    handler: async (c) => json(201, { category: await createCategory(c.db, c.body, c.auth.user, meta(c)) }),
+    handler: async (c) => json(201, { category: await createCategory(c.db, c.body, c.auth.user, meta(c), c.departmentId) }),
   }),
 });
 
@@ -192,25 +204,28 @@ const categoryItem = defineRoute({
     body: updateCategorySchema,
     handler: async (c) => ({ category: await updateCategory(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
-});
+}, { resources: { id: 'category' } });
 
 const masterWorkbooksCollection = defineRoute({
   GET: endpoint({
     policy: { permission: 'masterWorkbooks:read' },
-    handler: async ({ db, url }) => {
+    handler: async ({ db, url, departmentId }) => {
       const parsed = workbookListQuerySchema.safeParse({
         q: url.searchParams.get('q') || undefined,
         status: url.searchParams.get('status') || undefined,
         categoryId: url.searchParams.get('categoryId') || undefined,
       });
       if (!parsed.success) throw validationFailed(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-      return { workbooks: await listMasterWorkbooks(db, parsed.data) };
+      return { workbooks: await listMasterWorkbooks(db, parsed.data, departmentId) };
     },
   }),
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
     body: createWorkbookSchema,
-    handler: async (c) => json(201, { ...(await createWorkbook(c.db, c.body, c.auth.user, meta(c))) }),
+    handler: async (c) => {
+      await assertResourceInScope(c.db, c.auth.user, 'category', c.body.categoryId);
+      return json(201, { ...(await createWorkbook(c.db, c.body, c.auth.user, meta(c))) });
+    },
   }),
 });
 
@@ -224,7 +239,7 @@ const masterWorkbookItem = defineRoute({
     body: updateWorkbookSchema,
     handler: async (c) => ({ ...(await updateWorkbook(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'workbook' } });
 
 const exportLogRoute = defineRoute({
   POST: endpoint({
@@ -240,10 +255,10 @@ const exportLogRoute = defineRoute({
 const activityList = defineRoute({
   GET: endpoint({
     policy: { permission: 'activity:read' },
-    handler: async ({ db, url }) => {
+    handler: async ({ db, url, departmentId }) => {
       const q = activityQuerySchema.safeParse(Object.fromEntries(url.searchParams));
       if (!q.success) throw validationFailed(q.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-      return { items: await listActivity(db, q.data) };
+      return { items: await listActivity(db, { ...q.data, departmentId }) };
     },
   }),
 });
@@ -252,7 +267,7 @@ const activityHistory = defineRoute({
     policy: { permission: 'activity:read' },
     handler: async ({ db, params }) => ({ ...(await workbookHistory(db, idParam(params))) }),
   }),
-});
+}, { resources: { id: 'vendorWorkbook' } });
 const reminderRoute = defineRoute({
   GET: endpoint({
     policy: { permission: 'activity:read' },
@@ -263,7 +278,7 @@ const reminderRoute = defineRoute({
     body: reminderSchema,
     handler: async (c) => ({ reminder: await setReminder(c.db, c.auth.user, idParam(c.params), c.body) }),
   }),
-});
+}, { resources: { id: 'vendorWorkbook' } });
 const testEmailRoute = defineRoute({
   POST: endpoint({
     policy: { permission: 'activity:write' },
@@ -296,13 +311,13 @@ const cronRoute = defineRoute({
 const comparisonOverviewRoute = defineRoute({
   GET: endpoint({
     policy: { permission: 'comparison:read' },
-    handler: async ({ db, url }) => {
+    handler: async ({ db, url, departmentId }) => {
       const parsed = comparisonOverviewQuerySchema.safeParse({
         categoryId: url.searchParams.get('categoryId') || undefined,
         vendorId: url.searchParams.get('vendorId') || undefined,
       });
       if (!parsed.success) throw validationFailed(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-      return { workbooks: await comparisonOverview(db, parsed.data) };
+      return { workbooks: await comparisonOverview(db, { ...parsed.data, departmentId }) };
     },
   }),
 });
@@ -319,7 +334,7 @@ const comparisonRoute = defineRoute({
       return { comparison: await compareWorkbook(db, idParam(params), parsed.data) };
     },
   }),
-});
+}, { resources: { id: 'workbook' } });
 
 const workbookAssignments = defineRoute({
   GET: endpoint({
@@ -331,7 +346,7 @@ const workbookAssignments = defineRoute({
     body: assignVendorsSchema,
     handler: async (c) => ({ ...(await assignVendors(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'workbook' } });
 
 const reviewColumnRoute = defineRoute({
   POST: endpoint({
@@ -339,16 +354,20 @@ const reviewColumnRoute = defineRoute({
     body: z.object({ header: z.string().trim().max(200).optional() }),
     handler: async (c) => ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c))) }),
   }),
-});
+}, { resources: { id: 'workbook' } });
 
 const connectionsRoute = defineRoute({
-  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await connectionsReport(db)) }) }),
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, departmentId }) => ({ ...(await connectionsReport(db, departmentId)) }) }),
 });
 const storageRoute = defineRoute({
-  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await storageReport(db)) }) }),
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, auth }) => {
+      requireSuperAdmin(auth.user); // database size and Neon capacity are shared by every department
+      return { ...(await storageReport(db)) };
+    },
+  }),
 });
 const idleRoute = defineRoute({
-  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db }) => ({ ...(await idleReport(db)) }) }),
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, departmentId }) => ({ ...(await idleReport(db, new Date(), departmentId)) }) }),
 });
 
 const assignmentCc = defineRoute({
@@ -357,20 +376,20 @@ const assignmentCc = defineRoute({
     body: assignmentCcSchema,
     handler: async (c) => ({ ...(await setAssignmentCc(c.db, idParam(c.params), c.body.ccEmails, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'assignment' } });
 
 const adminVendorWorkbook = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
     handler: async ({ db, params }) => ({ workbook: await getAdminVendorWorkbook(db, idParam(params)) }),
   }),
-});
+}, { resources: { id: 'vendorWorkbook' } });
 const adminVendorSheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
     handler: async ({ db, params }) => ({ document: await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId')) }),
   }),
-});
+}, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
 const adminVendorResponses = defineRoute({
   PUT: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
@@ -378,14 +397,14 @@ const adminVendorResponses = defineRoute({
     maxBodyBytes: 3_800_000,
     handler: async (c) => ({ result: await saveAdminVendorResponses(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body, meta(c)) }),
   }),
-});
+}, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
 const adminVendorReview = defineRoute({
   POST: endpoint({
     policy: { permission: 'submissions:review' },
     body: reviewSchema,
     handler: async (c) => ({ ...(await reviewVendorWorkbook(c.db, c.auth.user, idParam(c.params), c.body, meta(c))) }),
   }),
-});
+}, { resources: { id: 'vendorWorkbook' } });
 
 const workbookSheets = defineRoute({
   POST: endpoint({
@@ -393,14 +412,14 @@ const workbookSheets = defineRoute({
     body: createSheetSchema,
     handler: async (c) => json(201, { ...(await createSheet(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'workbook' } });
 const workbookSheetsReorder = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
     body: reorderSchema,
     handler: async (c) => ({ ...(await reorderSheets(c.db, idParam(c.params), c.body.ids, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'workbook' } });
 
 const sheetItem = defineRoute({
   GET: endpoint({
@@ -412,7 +431,7 @@ const sheetItem = defineRoute({
     body: updateSheetSchema,
     handler: async (c) => ({ ...(await updateSheet(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'sheet' } });
 
 const sheetDocument = defineRoute({
   GET: endpoint({
@@ -429,7 +448,7 @@ const sheetDocument = defineRoute({
       }),
     }),
   }),
-});
+}, { resources: { id: 'sheet' } });
 
 const sheetColumns = defineRoute({
   POST: endpoint({
@@ -437,21 +456,21 @@ const sheetColumns = defineRoute({
     body: createColumnSchema,
     handler: async (c) => json(201, { column: await createColumn(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
-});
+}, { resources: { id: 'sheet' } });
 const sheetColumnsReorder = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
     body: reorderSchema,
     handler: async (c) => ({ ...(await reorderColumns(c.db, idParam(c.params), c.body.ids, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'sheet' } });
 const columnItem = defineRoute({
   PATCH: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
     body: updateColumnSchema,
     handler: async (c) => ({ column: await updateColumn(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
-});
+}, { resources: { id: 'column' } });
 
 const sheetRows = defineRoute({
   POST: endpoint({
@@ -459,21 +478,21 @@ const sheetRows = defineRoute({
     body: createRowsSchema,
     handler: async (c) => json(201, { ...(await createRows(c.db, idParam(c.params), c.body.count, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'sheet' } });
 const sheetRowsReorder = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
     body: reorderSchema,
     handler: async (c) => ({ ...(await reorderRows(c.db, idParam(c.params), c.body.ids, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'sheet' } });
 const rowItem = defineRoute({
   PATCH: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
     body: updateRowSchema,
     handler: async (c) => ({ ...(await updateRow(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
-});
+}, { resources: { id: 'row' } });
 
 const cellItem = defineRoute({
   PUT: endpoint({
@@ -481,11 +500,66 @@ const cellItem = defineRoute({
     body: setCellSchema,
     handler: async (c) => ({ cell: await setCell(c.db, idParam(c.params, 'rowId'), idParam(c.params, 'columnId'), c.body, c.auth.user) }),
   }),
+}, { resources: { rowId: 'row', columnId: 'column' } });
+
+const departmentsCollection = defineRoute({
+  GET: endpoint({ policy: { permission: 'departments:manage' }, handler: async ({ db, auth }) => ({ departments: await listDepartments(db, auth.user) }) }),
+  POST: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: createDepartmentSchema,
+    handler: async (c) => {
+      requireSuperAdmin(c.auth.user);
+      const created = await createDepartment(c.db, c.body, c.auth.user, meta(c));
+      return secretResponse(201, created); // may carry the first administrator's temporary password (shown once)
+    },
+  }),
+});
+const departmentItem = defineRoute({
+  PATCH: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: updateDepartmentSchema,
+    handler: async (c) => {
+      requireSuperAdmin(c.auth.user);
+      return { department: await updateDepartment(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) };
+    },
+  }),
+});
+const departmentAdmins = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'departments:manage' },
+    handler: async (c) => {
+      assertDepartmentAccess(c.auth.user, idParam(c.params));
+      return { admins: await listDepartmentAdmins(c.db, idParam(c.params)) };
+    },
+  }),
+  POST: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: createDepartmentAdminSchema,
+    handler: async (c) => secretResponse(201, await createDepartmentAdmin(c.db, idParam(c.params), c.body, c.auth.user, meta(c))),
+  }),
+});
+const departmentAdminItem = defineRoute({
+  PATCH: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: updateDepartmentAdminSchema,
+    handler: async (c) => ({ admin: await updateDepartmentAdmin(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
+  }),
+});
+const departmentAdminReset = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'departments:manage' },
+    handler: async (c) => secretResponse(200, await resetDepartmentAdminPassword(c.db, idParam(c.params), c.auth.user, meta(c))),
+  }),
 });
 
 /** Everything under /api/admin/*, served by the single function api/admin/[...path].ts. */
 export const adminRouter = createRouter([
   { pattern: '/api/admin/dashboard', route: dashboard },
+  { pattern: '/api/admin/departments', route: departmentsCollection },
+  { pattern: '/api/admin/departments/:id', route: departmentItem },
+  { pattern: '/api/admin/departments/:id/admins', route: departmentAdmins },
+  { pattern: '/api/admin/department-admins/:id', route: departmentAdminItem },
+  { pattern: '/api/admin/department-admins/:id/reset-password', route: departmentAdminReset },
   { pattern: '/api/admin/search', route: searchRoute },
   { pattern: '/api/admin/logs', route: logsRoute },
   { pattern: '/api/admin/workbook-loads', route: workbookLoadRoute },

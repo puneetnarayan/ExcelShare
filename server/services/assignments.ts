@@ -151,6 +151,8 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
 
       const chosen = await tx.select().from(vendors).where(inArray(vendors.id, vendorIds));
       if (chosen.length !== vendorIds.length) throw validationFailed([{ path: 'vendorIds', message: 'One or more vendors do not exist' }]);
+      const otherDept = chosen.filter((v) => v.departmentId && v.departmentId !== cat.departmentId);
+      if (otherDept.length) throw validationFailed([{ path: 'vendorIds', message: `These vendors belong to another department: ${otherDept.map((v) => v.code).join(', ')}` }]);
       const inactive = chosen.filter((v) => v.status !== 'ACTIVE');
       if (inactive.length) throw validationFailed([{ path: 'vendorIds', message: `Only active vendors can be assigned (not active: ${inactive.map((v) => v.code).join(', ')})` }]);
       for (const v of chosen) assertTestCodeForChange(v.code, 'vendor');

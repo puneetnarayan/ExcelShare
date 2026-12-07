@@ -64,6 +64,13 @@
       "when": 1796573253567,
       "tag": "0008_assignment_change_colour",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796638050726,
+      "tag": "0009_department_scope",
+      "breakpoints": true
     }
   ]
 }

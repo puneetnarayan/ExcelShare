@@ -424,11 +424,12 @@ export interface ActivityRow {
   reminder: { enabled: boolean; days: number } | null;
 }
 
-export async function listActivity(db: Database, filter: { vendorId?: string; masterWorkbookId?: string } = {}, now: Date = new Date()): Promise<ActivityRow[]> {
+export async function listActivity(db: Database, filter: { vendorId?: string; masterWorkbookId?: string; departmentId?: string | null } = {}, now: Date = new Date()): Promise<ActivityRow[]> {
   await sweepFinishedVisits(db, now).catch(() => undefined);
   const conds = [];
   if (filter.vendorId) conds.push(eq(vendorWorkbooks.vendorId, filter.vendorId));
   if (filter.masterWorkbookId) conds.push(eq(vendorWorkbooks.masterWorkbookId, filter.masterWorkbookId));
+  if (filter.departmentId) conds.push(eq(vendors.departmentId, filter.departmentId));
   const base = await db
     .select({
       id: vendorWorkbooks.id,

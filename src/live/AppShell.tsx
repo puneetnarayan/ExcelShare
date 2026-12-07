@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AppLink } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
+import { useDepartment } from '@/live/department';
 import { GlobalSearch } from './GlobalSearch';
 import { SEARCH_SHORTCUT_LABEL, useSearchShortcut } from './search-shortcut';
 import type { UserRole } from '@shared/constants';
@@ -17,6 +18,7 @@ export interface NavItem {
 export const ADMIN_NAV: NavItem[] = [
   { to: '/admin', label: 'Dashboard', end: true, icon: '🏠' },
   { to: '/admin/search', label: 'Search', icon: '🔍' },
+  { to: '/admin/departments', label: 'Departments', icon: '🏛️' },
   { to: '/admin/vendors', label: 'Vendors', icon: '🏢' },
   { to: '/admin/categories', label: 'Packages', icon: '🗂️' },
   { to: '/admin/workbooks', label: 'Master workbooks', icon: '📊' },
@@ -35,6 +37,7 @@ const VENDOR_NAV: NavItem[] = [
 const ICON_PATHS: Record<string, string> = {
   '🏠': 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
   '🔍': 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-4.3-4.3',
+  '🏛️': 'M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18M3 18h18',
   '🏢': 'M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M3 21h18',
   '🗂️': 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z',
   '📊': 'M4 20V10M10 20V4M16 20v-7M22 20H2',
@@ -81,17 +84,20 @@ export function AppShell() {
   const [prefs, setPrefs] = useState<SidebarPrefs>(loadPrefs);
   const [hover, setHover] = useState(false);
   const { pathname } = useLocation();
+  const dept = useDepartment();
   useSearchShortcut();
   const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname) || pathname === '/admin/compare/view';
   if (state.status !== 'authenticated') return null;
   const { user } = state;
-  const nav = user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV;
+  const nav = (user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV).filter((i) => dept.isSuper || user.role !== 'ADMIN' || i.to !== '/admin/storage') // the shared storage report is for the super admin
+    .map((i) => (i.to === '/admin/departments' && !dept.isSuper ? { ...i, label: 'Administrators' } : i));
+  const deptName = user.role === 'ADMIN' ? (dept.current?.name ?? 'BHQ') : (user.department?.name ?? 'BHQ');
   if (editorPage) {
     // Workbook pages: no sidebar, banner or header; the page offers a single Menu button instead.
     return (
       <div className="min-h-screen bg-navy-50/40">
         <main className="min-w-0 p-1">
-          <Outlet />
+          <Outlet key={dept.epoch} />
         </main>
       </div>
     );
@@ -138,8 +144,8 @@ export function AppShell() {
           {open && (
             <>
               <div className="min-w-0 flex-1 leading-tight">
-                <p className="truncate text-[13px] font-semibold tracking-tight text-white">BHQ Vendor Mgmt</p>
-                <p className="text-[10px] uppercase tracking-wider text-navy-300">JSW Steel</p>
+                <p className="truncate text-[13px] font-semibold tracking-tight text-white">{deptName}</p>
+                <p className="truncate text-[10px] uppercase tracking-wider text-navy-300">Vendors · JSW Steel</p>
               </div>
               <button
                 type="button"
@@ -155,6 +161,25 @@ export function AppShell() {
             </>
           )}
         </div>
+        {open && user.role === 'ADMIN' && dept.departments.length > 0 && (
+          <div className="border-b border-white/10 px-2 py-2" data-testid="department-switcher">
+            <label htmlFor="dept-select" className="mb-1 block text-[10px] uppercase tracking-wider text-navy-300">Department</label>
+            {dept.isSuper ? (
+              <select
+                id="dept-select"
+                value={dept.current?.id ?? ''}
+                onChange={(e) => dept.select(e.target.value)}
+                className="h-8 w-full rounded-md border border-white/20 bg-white/10 px-2 text-[13px] text-white"
+              >
+                {dept.departments.filter((d) => d.status === 'ACTIVE').map((d) => (
+                  <option key={d.id} value={d.id} className="text-navy-900">{d.name}</option>
+                ))}
+              </select>
+            ) : (
+              <p className="truncate text-[13px] font-medium text-white">{dept.current?.name}</p>
+            )}
+          </div>
+        )}
         <nav aria-label="Main" className="flex-1 space-y-0.5 overflow-y-auto p-1.5">
           {nav.map((item) => {
             const active = item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
@@ -182,8 +207,8 @@ export function AppShell() {
           </p>
         )}
         <header className="flex h-12 items-center justify-between gap-3 border-b border-navy-100 bg-white px-3 shadow-[0_1px_2px_rgb(15_23_42/0.04)] md:px-5">
-          <div className="text-sm font-semibold text-navy-900 md:hidden">BHQ Vendor Management</div>
-          <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>
+          <div className="text-sm font-semibold text-navy-900 md:hidden">{deptName} Vendor Management</div>
+          <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : `${deptName} Department`}</div>
           <div className="flex min-w-0 flex-1 justify-center"><GlobalSearch /></div>
           <div className="flex items-center gap-2">
             <div className="text-right leading-tight">
@@ -203,7 +228,7 @@ export function AppShell() {
           ))}
         </nav>
         <main className="min-w-0 flex-1 px-3 py-3 pb-10 md:px-5">
-          <Outlet />
+          <Outlet key={dept.epoch} />
         </main>
       </div>
     </div>

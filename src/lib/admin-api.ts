@@ -11,6 +11,7 @@ import type {
 import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@shared/schemas/master-workbook';
 import type { SaveSheetDocumentInput, SheetDocument } from '@shared/sheet-document';
 import type { SearchResponse } from '@shared/search-query';
+import type { CreateDepartmentAdminInput, CreateDepartmentInput, DepartmentAdminRow, DepartmentRow, UpdateDepartmentAdminInput, UpdateDepartmentInput } from '@shared/schemas/department';
 import { api } from '@/lib/api';
 
 export interface ActivityItem {
@@ -46,6 +47,14 @@ export interface WorkbookDetail {
 
 /** Typed client for the Admin-only endpoints. The server enforces every permission. */
 export const adminApi = {
+  listDepartments: () => api.get<{ departments: DepartmentRow[] }>('/api/admin/departments'),
+  createDepartment: (body: CreateDepartmentInput) => api.post<{ department: DepartmentRow; admin?: { user: DepartmentAdminRow; temporaryPassword: string } }>('/api/admin/departments', body),
+  updateDepartment: (id: string, body: UpdateDepartmentInput) => api.patch<{ department: DepartmentRow }>(`/api/admin/departments/${id}`, body),
+  listDepartmentAdmins: (id: string) => api.get<{ admins: DepartmentAdminRow[] }>(`/api/admin/departments/${id}/admins`),
+  createDepartmentAdmin: (id: string, body: CreateDepartmentAdminInput) => api.post<{ user: DepartmentAdminRow; temporaryPassword: string }>(`/api/admin/departments/${id}/admins`, body),
+  updateDepartmentAdmin: (id: string, body: UpdateDepartmentAdminInput) => api.patch<{ admin: DepartmentAdminRow }>(`/api/admin/department-admins/${id}`, body),
+  resetDepartmentAdminPassword: (id: string) => api.post<{ user: DepartmentAdminRow; temporaryPassword: string }>(`/api/admin/department-admins/${id}/reset-password`),
+
   search: (q: string, full = false) => api.get<SearchResponse>(`/api/admin/search?q=${encodeURIComponent(q)}${full ? '&full=1' : ''}`),
   activity: (vendorId?: string) => api.get<{ items: ActivityItem[] }>(`/api/admin/activity${vendorId ? `?vendorId=${vendorId}` : ''}`),
   activityHistory: (id: string) => api.get<ActivityHistory>(`/api/admin/vendor-workbooks/${id}/activity`),

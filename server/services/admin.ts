@@ -13,13 +13,13 @@ import type {
 } from '../../shared/schemas/admin.js';
 import type { VendorWorkbookRow } from '../../shared/schemas/assignment.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
+import { resolveDepartmentForCreate } from './departments.js';
 import { hashPassword } from '../auth/password.js';
 import { revokeAllUserSessions } from '../auth/session.js';
 import { generateTemporaryPassword } from '../auth/temp-password.js';
 import type { Database } from '../db/client.js';
 import {
   activityLogs,
-  departments,
   masterWorkbooks,
   procurementCategories,
   users,
@@ -44,7 +44,6 @@ export interface AuditMeta {
   requestId: string;
 }
 
-const BHQ_DEPARTMENT_CODE = 'BHQ';
 
 const audit = (db: Database, actor: SessionUser, meta: AuditMeta, entry: Parameters<typeof recordActivity>[1]) =>
   recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, ...meta, ...entry });
@@ -53,23 +52,33 @@ const audit = (db: Database, actor: SessionUser, meta: AuditMeta, entry: Paramet
 const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 // ---------------------------------------------------------------- dashboard
-export async function getDashboard(db: Database): Promise<AdminDashboard> {
+export async function getDashboard(db: Database, departmentId: string | null = null): Promise<AdminDashboard> {
   const count = sql<number>`count(*)::int`;
+  const inDept = departmentId ? { v: eq(vendors.departmentId, departmentId), c: eq(procurementCategories.departmentId, departmentId) } : null;
   const [[v], [u], [c], [w], recent] = await Promise.all([
     db
       .select({ total: count, active: sql<number>`count(*) filter (where ${vendors.status} = 'ACTIVE')::int` })
-      .from(vendors),
+      .from(vendors)
+      .where(inDept?.v),
     db
       .select({
         total: count,
         active: sql<number>`count(*) filter (where ${users.isActive})::int`,
         vendorUsers: sql<number>`count(*) filter (where ${users.role} <> 'ADMIN')::int`,
       })
-      .from(users),
+      .from(users)
+      .leftJoin(vendorMembers, eq(vendorMembers.userId, users.id))
+      .leftJoin(vendors, eq(vendors.id, vendorMembers.vendorId))
+      .where(departmentId ? or(eq(vendors.departmentId, departmentId), eq(users.departmentId, departmentId)) : undefined),
     db
       .select({ total: count, active: sql<number>`count(*) filter (where ${procurementCategories.status} = 'ACTIVE')::int` })
-      .from(procurementCategories),
-    db.select({ total: count }).from(masterWorkbooks),
+      .from(procurementCategories)
+      .where(inDept?.c),
+    db
+      .select({ total: count })
+      .from(masterWorkbooks)
+      .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+      .where(inDept?.c),
     db
       .select({
         id: activityLogs.id,
@@ -80,6 +89,10 @@ export async function getDashboard(db: Database): Promise<AdminDashboard> {
       })
       .from(activityLogs)
       .leftJoin(users, eq(users.id, activityLogs.actorUserId))
+      .leftJoin(vendors, eq(vendors.id, activityLogs.vendorId))
+      .leftJoin(masterWorkbooks, eq(masterWorkbooks.id, activityLogs.masterWorkbookId))
+      .leftJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+      .where(departmentId ? or(eq(vendors.departmentId, departmentId), eq(procurementCategories.departmentId, departmentId), eq(users.departmentId, departmentId)) : undefined)
       .orderBy(desc(activityLogs.createdAt))
       .limit(10),
   ]);
@@ -131,8 +144,10 @@ const vendorsWithCounts = (db: Database) =>
 export async function listAdminVendors(
   db: Database,
   filter: { q?: string | undefined; status?: AdminVendor['status'] | undefined },
+  departmentId: string | null = null,
 ): Promise<AdminVendor[]> {
   const conditions = [];
+  if (departmentId) conditions.push(eq(vendors.departmentId, departmentId));
   if (filter.status) conditions.push(eq(vendors.status, filter.status));
   if (filter.q) {
     const pattern = `%${escapeLike(filter.q)}%`;
@@ -165,8 +180,10 @@ export async function createAdminVendor(
   input: CreateVendorWithLoginInput,
   actor: SessionUser,
   meta: AuditMeta,
+  departmentId: string | null = null,
 ): Promise<{ vendor: AdminVendor; login?: { email: string; password: string } }> {
   assertTestCodeForCreate(input.code, 'vendor');
+  const dept = await resolveDepartmentForCreate(db, departmentId);
   if (input.login) assertTestEmailForCreate(input.login.email);
   // Check everything first so a problem with the login never leaves a half-created vendor behind.
   const [dupCode] = await db.select({ id: vendors.id }).from(vendors).where(sql`lower(${vendors.code}) = lower(${input.code})`).limit(1);
@@ -184,6 +201,7 @@ export async function createAdminVendor(
         .values({
           code: input.code,
           name: input.name,
+          departmentId: dept,
           legalName: input.legalName ?? null,
           contactEmail: input.contactEmail ?? null,
           phone: input.phone ?? null,
@@ -427,12 +445,6 @@ export async function resetVendorUserPassword(db: Database, userId: string, acto
 }
 
 // ---------------------------------------------------------------- categories
-async function bhqDepartmentId(db: Database): Promise<string> {
-  await db.insert(departments).values({ code: BHQ_DEPARTMENT_CODE, name: 'BHQ' }).onConflictDoNothing();
-  const [d] = await db.select({ id: departments.id }).from(departments).where(eq(sql`lower(${departments.code})`, 'bhq')).limit(1);
-  return d!.id;
-}
-
 const categoryColumns = {
   id: procurementCategories.id,
   code: procurementCategories.code,
@@ -455,8 +467,8 @@ const toAdminCategory = (r: { createdAt: Date } & Omit<AdminCategory, 'createdAt
   createdAt: r.createdAt.toISOString(),
 });
 
-export async function listCategories(db: Database): Promise<AdminCategory[]> {
-  const rows = await categoriesWithCounts(db).orderBy(asc(procurementCategories.name));
+export async function listCategories(db: Database, departmentId: string | null = null): Promise<AdminCategory[]> {
+  const rows = await categoriesWithCounts(db).where(departmentId ? eq(procurementCategories.departmentId, departmentId) : undefined).orderBy(asc(procurementCategories.name));
   return rows.map(toAdminCategory);
 }
 
@@ -466,9 +478,9 @@ async function getCategory(db: Database, id: string): Promise<AdminCategory> {
   return toAdminCategory(row);
 }
 
-export async function createCategory(db: Database, input: CreateCategoryInput, actor: SessionUser, meta: AuditMeta) {
+export async function createCategory(db: Database, input: CreateCategoryInput, actor: SessionUser, meta: AuditMeta, scopeDepartmentId: string | null = null) {
   assertTestCodeForCreate(input.code, 'category');
-  const departmentId = await bhqDepartmentId(db);
+  const departmentId = await resolveDepartmentForCreate(db, scopeDepartmentId);
   try {
     const [row] = await db
       .insert(procurementCategories)

@@ -3,7 +3,7 @@ import type { SessionUser } from '../../shared/schemas/auth.js';
 import { burnPasswordCheck, hashPassword, needsRehash, verifyPassword } from '../auth/password.js';
 import { createSession, type SessionMeta } from '../auth/session.js';
 import type { Database } from '../db/client.js';
-import { sessions, users, vendorMembers, vendors } from '../db/schema/index.js';
+import { departments, sessions, users, vendorMembers, vendors } from '../db/schema/index.js';
 import { HttpError, tooManyRequests } from '../http/errors.js';
 import { recordActivity } from './audit.js';
 
@@ -64,7 +64,7 @@ export async function login(db: Database, email: string, password: string, meta:
 
   // Resolve vendor affiliation; a vendor role without an ACTIVE vendor cannot sign in.
   const [membership] = await db
-    .select({ id: vendors.id, code: vendors.code, name: vendors.name, status: vendors.status })
+    .select({ id: vendors.id, code: vendors.code, name: vendors.name, status: vendors.status, departmentId: vendors.departmentId })
     .from(vendorMembers)
     .innerJoin(vendors, eq(vendors.id, vendorMembers.vendorId))
     .where(eq(vendorMembers.userId, user.id))
@@ -72,6 +72,20 @@ export async function login(db: Database, email: string, password: string, meta:
   if (user.role !== 'ADMIN' && membership?.status !== 'ACTIVE') {
     await audit('auth.login_failed', { reason: 'vendor_unavailable' });
     throw invalidCredentials();
+  }
+
+  let department: SessionUser['department'] = null;
+  if (user.departmentId) {
+    const [d] = await db.select({ id: departments.id, code: departments.code, name: departments.name, status: departments.status }).from(departments).where(eq(departments.id, user.departmentId)).limit(1);
+    if (!d || d.status !== 'ACTIVE') {
+      await audit('auth.login_failed', { reason: 'department_unavailable' });
+      throw invalidCredentials();
+    }
+    department = { id: d.id, code: d.code, name: d.name };
+  } else if (user.role !== 'ADMIN' && membership?.departmentId) {
+    // Vendor users: their vendor's department, shown in the header.
+    const [d] = await db.select({ id: departments.id, code: departments.code, name: departments.name }).from(departments).where(eq(departments.id, membership.departmentId)).limit(1);
+    if (d) department = d;
   }
 
   const updates: Partial<typeof users.$inferInsert> = { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now };
@@ -87,6 +101,7 @@ export async function login(db: Database, email: string, password: string, meta:
     displayName: user.displayName,
     role: user.role,
     vendor: membership ? { id: membership.id, code: membership.code, name: membership.name } : null,
+    department,
     mustChangePassword: user.mustChangePassword,
   };
   return { user: sessionUser, token: session.token, expiresAt: session.expiresAt };
