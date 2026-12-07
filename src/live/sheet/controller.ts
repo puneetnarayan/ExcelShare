@@ -189,7 +189,7 @@ export class SheetController {
     this.store = o.store ?? indexedDbStore;
   }
   private get cfg() {
-    return { localMs: this.o.sync?.localMs ?? 250, idleMs: this.o.sync?.idleMs ?? 15_000, maxMs: this.o.sync?.maxMs ?? 600_000 };
+    return { localMs: this.o.sync?.localMs ?? 250, idleMs: this.o.sync?.idleMs ?? 4_000, maxMs: this.o.sync?.maxMs ?? 60_000 };
   }
   private draftKey(dbSheetId: string) {
     return `${this.o.cachePrefix ?? this.o.mode}:${dbSheetId}`;
@@ -598,6 +598,9 @@ export class SheetController {
     }
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
     if (e?.type !== 2) return;
+    // The cell editor (opened just by moving onto a cell) reports its own text-editor mutations: not a change to the sheet. A typed edit
+    // counts when it is committed (sheet.mutation.set-range-values).
+    if (String(e.id).startsWith('doc.')) return;
     if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
     // Row heights always follow the content: a drag on a row border, or a column width change, is answered by fitting again.
     if (/set-worksheet-row-height|set-worksheet-col-width/.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
