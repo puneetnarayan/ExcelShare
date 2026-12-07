@@ -94,8 +94,15 @@ export async function listVendorWorkbooks(db: Database, user: SessionUser): Prom
     .from(vendorWorkbooks)
     .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
     .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
-    // A vendor user only ever lists their OWN vendor's workbooks; the id comes from the session.
-    .where(user.role === 'ADMIN' ? undefined : eq(vendorWorkbooks.vendorId, user.vendor?.id ?? '00000000-0000-0000-0000-000000000000'))
+    // A vendor user only ever lists the workbooks of THEIR vendor that were allotted to THEIR e-mail; ids come from the session.
+    .where(
+      user.role === 'ADMIN'
+        ? undefined
+        : and(
+            eq(vendorWorkbooks.vendorId, user.vendor?.id ?? '00000000-0000-0000-0000-000000000000'),
+            sql`exists (select 1 from vendor_workbook_users vwu where vwu.vendor_workbook_id = ${vendorWorkbooks.id} and vwu.user_id = ${user.id})`,
+          ),
+    )
     .orderBy(asc(vendorWorkbooks.code));
   const out: VendorWorkbookListItem[] = [];
   for (const r of rows)

@@ -1,6 +1,6 @@
 import type { ConnectionsReport, IdleReport, StorageReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
-import type { AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
+import type { AssignableUser, AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
 import type {
   AdminCategory,
   AdminDashboard,
@@ -119,7 +119,8 @@ export const adminApi = {
   idleReport: () => api.get<IdleReport>('/api/admin/reports/idle'),
   connectionsReport: () => api.get<ConnectionsReport>('/api/admin/reports/connections'),
   storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
-  assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(changeColour ? { changeColour } : {}) }),
+  assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string, userIds?: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(userIds ? { userIds } : {}), ...(changeColour ? { changeColour } : {}) }),
+  setAssignmentUsers: (assignmentId: string, userIds: string[]) => api.put<{ users: AssignableUser[] }>(`/api/admin/assignments/${assignmentId}/users`, { userIds }),
   createSheet: (workbookId: string, name: string) => api.post<WorkbookDetail & { sheetId: string }>(`/api/admin/master-workbooks/${workbookId}/sheets`, { name }),
   updateSheet: (sheetId: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/sheets/${sheetId}`, body),
   reorderSheets: (workbookId: string, ids: string[]) => api.post<WorkbookDetail>(`/api/admin/master-workbooks/${workbookId}/sheets/reorder`, { ids }),

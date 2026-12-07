@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database, OpenDatabase } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { resolveRoute } from '../server/routes/index.js';
-import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics } from './helpers/test-db.js';
+import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics, userIdsOf } from './helpers/test-db.js';
 
 const ORIGIN = 'https://bhq.example.test';
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -88,7 +88,7 @@ beforeAll(async () => {
       config: { merges: [], freezeRows: 0, freezeColumns: 0 },
     }),
   );
-  await ok(admin(`/api/admin/master-workbooks/${m.id}/assignments`, 'POST', { vendorIds: [abbId, sieId] }));
+  await ok(admin(`/api/admin/master-workbooks/${m.id}/assignments`, 'POST', { vendorIds: [abbId, sieId], userIds: await userIdsOf(db, [abbId, sieId]) }));
 });
 afterAll(() => t.close());
 
@@ -150,7 +150,7 @@ describe('Phase 7: vendor comparison', () => {
     expect(other).toBeTruthy();
     const cat2 = (await ok(admin('/api/admin/categories', 'POST', { code: 'BHQ_CMP2', name: 'Other' }), 201)).category.id;
     const b2 = await ok(admin('/api/admin/master-workbooks', 'POST', { name: 'Other master', categoryId: cat2 }), 201);
-    await ok(admin(`/api/admin/master-workbooks/${b2.workbook.id}/assignments`, 'POST', { vendorIds: [abbId] }));
+    await ok(admin(`/api/admin/master-workbooks/${b2.workbook.id}/assignments`, 'POST', { vendorIds: [abbId], userIds: await userIdsOf(db, [abbId]) }));
     const c2 = (await ok(admin(`/api/admin/comparison/${b2.workbook.id}`))).comparison;
     expect(c2.vendors.map((v: any) => v.vendorCode)).toEqual(['ABB']);
     expect(c2.vendors[0].workbookCode).toContain('BHQ_CMP2'); // the right workbook, not ABB's other one

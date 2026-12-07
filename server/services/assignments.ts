@@ -4,6 +4,7 @@ import type { SessionUser } from '../../shared/schemas/auth.js';
 import { resolveChangeColour, type AssignableVendor, type AssignmentOverview, type AssignmentRow, type AssignVendorsInput, type AssignVendorsResult, type VendorWorkbookRow } from '../../shared/schemas/assignment.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
+import type { AssignableUser } from '../../shared/schemas/assignment.js';
 import { orUntilMigrated } from '../db/tolerant.js';
 import {
   masterSheets,
@@ -12,6 +13,9 @@ import {
   submissions,
   vendorAssignments,
   vendorSheets,
+  users,
+  vendorMembers,
+  vendorWorkbookUsers,
   vendorWorkbooks,
   vendors,
 } from '../db/schema/index.js';
@@ -39,6 +43,7 @@ async function loadMaster(db: Database, masterId: string) {
       status: masterWorkbooks.status,
       categoryCode: procurementCategories.code,
       categoryName: procurementCategories.name,
+      departmentId: procurementCategories.departmentId,
     })
     .from(masterWorkbooks)
     .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
@@ -46,6 +51,36 @@ async function loadMaster(db: Database, masterId: string) {
     .limit(1);
   if (!row) throw notFound('Workbook not found');
   return row;
+}
+
+const userCols = { id: users.id, email: users.email, displayName: users.displayName, role: users.role, isActive: users.isActive };
+
+/** Every sign-in account of the given vendors, grouped by vendor id. */
+async function usersOfVendors(db: Database, vendorIds: string[]): Promise<Map<string, AssignableUser[]>> {
+  const out = new Map<string, AssignableUser[]>();
+  if (!vendorIds.length) return out;
+  const rows = await db
+    .select({ vendorId: vendorMembers.vendorId, ...userCols })
+    .from(vendorMembers)
+    .innerJoin(users, eq(users.id, vendorMembers.userId))
+    .where(inArray(vendorMembers.vendorId, vendorIds))
+    .orderBy(asc(users.email));
+  for (const { vendorId, ...u } of rows) out.set(vendorId, [...(out.get(vendorId) ?? []), u]);
+  return out;
+}
+
+/** The users allotted to each of the given vendor workbooks. */
+async function usersOfWorkbooks(db: Database, workbookIds: string[]): Promise<Map<string, AssignableUser[]>> {
+  const out = new Map<string, AssignableUser[]>();
+  if (!workbookIds.length) return out;
+  const rows = await db
+    .select({ wb: vendorWorkbookUsers.vendorWorkbookId, ...userCols })
+    .from(vendorWorkbookUsers)
+    .innerJoin(users, eq(users.id, vendorWorkbookUsers.userId))
+    .where(inArray(vendorWorkbookUsers.vendorWorkbookId, workbookIds))
+    .orderBy(asc(users.email));
+  for (const { wb, ...u } of rows) out.set(wb, [...(out.get(wb) ?? []), u]);
+  return out;
 }
 
 export async function getAssignments(db: Database, masterId: string): Promise<AssignmentOverview> {
@@ -95,6 +130,7 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
       latest.set(s.vendorWorkbookId, { round: s.roundNumber, status: s.status, submittedAt: s.submittedAt.toISOString(), reviewedAt: s.reviewedAt?.toISOString() ?? null });
     }
   }
+  const wbUsers = await usersOfWorkbooks(db, wbIds);
   const assignments: AssignmentRow[] = rows.map((r) => ({
     assignmentId: r.assignmentId,
     vendorId: r.vendorId,
@@ -104,6 +140,7 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
     vendorContactEmail: r.vendorContactEmail,
     ccEmails: r.ccEmails,
     changeColour: resolveChangeColour(r.changeColour),
+    users: wbUsers.get(r.vendorWorkbookId) ?? [],
     assignmentStatus: r.assignmentStatus,
     assignedAt: r.assignedAt.toISOString(),
     vendorWorkbookId: r.vendorWorkbookId,
@@ -116,8 +153,15 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
   }));
 
   const assignedIds = new Set(assignments.map((a) => a.vendorId));
-  const active = await db.select().from(vendors).where(eq(vendors.status, 'ACTIVE')).orderBy(asc(vendors.name)).limit(1000);
-  const list: AssignableVendor[] = active.map((v) => ({ id: v.id, code: v.code, name: v.name, status: v.status, assigned: assignedIds.has(v.id) }));
+  // Only this package's department can be assigned (vendors are separate per department).
+  const active = await db
+    .select()
+    .from(vendors)
+    .where(and(eq(vendors.status, 'ACTIVE'), eq(vendors.departmentId, master.departmentId)))
+    .orderBy(asc(vendors.name))
+    .limit(1000);
+  const vendorUsers = await usersOfVendors(db, active.map((v) => v.id));
+  const list: AssignableVendor[] = active.map((v) => ({ id: v.id, code: v.code, name: v.name, status: v.status, assigned: assignedIds.has(v.id), users: vendorUsers.get(v.id) ?? [] }));
   return { masterWorkbookId: master.id, categoryCode: master.categoryCode, categoryName: master.categoryName, vendors: list, assignments };
 }
 
@@ -157,6 +201,19 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
       if (inactive.length) throw validationFailed([{ path: 'vendorIds', message: `Only active vendors can be assigned (not active: ${inactive.map((v) => v.code).join(', ')})` }]);
       for (const v of chosen) assertTestCodeForChange(v.code, 'vendor');
 
+      // The people who get access: each must be an active account of one of the chosen vendors.
+      const wanted = [...new Set(input.userIds ?? [])];
+      const members = wanted.length
+        ? await tx
+            .select({ userId: vendorMembers.userId, vendorId: vendorMembers.vendorId, isActive: users.isActive, email: users.email })
+            .from(vendorMembers)
+            .innerJoin(users, eq(users.id, vendorMembers.userId))
+            .where(and(inArray(vendorMembers.userId, wanted), inArray(vendorMembers.vendorId, vendorIds)))
+        : [];
+      if (members.length !== wanted.length) throw validationFailed([{ path: 'userIds', message: 'Each user must belong to one of the chosen vendors' }]);
+      const disabled = members.filter((m) => !m.isActive);
+      if (disabled.length) throw validationFailed([{ path: 'userIds', message: `These users are deactivated: ${disabled.map((m) => m.email).join(', ')}` }]);
+
       const sheets = await tx
         .select({ id: masterSheets.id })
         .from(masterSheets)
@@ -188,6 +245,30 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
             .insert(vendorWorkbooks)
             .values({ assignmentId: assignment!.id, masterWorkbookId: masterId, vendorId: vendor.id, code, name: code, syncedVersion: master.currentVersion })
             .returning();
+        }
+        const grants = members.filter((m) => m.vendorId === vendor.id);
+        let granted = 0;
+        if (grants.length) {
+          const added = await tx
+            .insert(vendorWorkbookUsers)
+            .values(grants.map((m) => ({ vendorWorkbookId: wb!.id, userId: m.userId, assignedBy: actor.id })))
+            .onConflictDoNothing()
+            .returning({ id: vendorWorkbookUsers.id });
+          granted = added.length;
+        }
+        if (granted) {
+          await recordActivity(tx, {
+            actorUserId: actor.id,
+            actorRole: actor.role,
+            action: 'assignment.users_granted',
+            entityType: 'vendor_workbook',
+            entityId: wb!.id,
+            vendorId: vendor.id,
+            masterWorkbookId: masterId,
+            vendorWorkbookId: wb!.id,
+            metadata: { workbookCode: wb!.code, emails: grants.map((m) => m.email) },
+            ...meta,
+          });
         }
         const have = new Set((await tx.select({ id: vendorSheets.masterSheetId }).from(vendorSheets).where(eq(vendorSheets.vendorWorkbookId, wb!.id))).map((r) => r.id));
         const missing = sheets.filter((s) => !have.has(s.id));
@@ -307,4 +388,50 @@ export async function setAssignmentCc(db: Database, assignmentId: string, ccEmai
   if (!row) throw notFound();
   await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'assignment.cc_updated', entityType: 'vendor_assignment', entityId: assignmentId, masterWorkbookId: row.masterWorkbookId, metadata: { count: unique.length }, ...meta });
   return { ccEmails: unique };
+}
+
+/** Replaces who may open one vendor workbook (by assignment). Only active accounts of that vendor can be listed; an empty list locks every vendor user out. Audited. */
+export async function setAssignmentUsers(db: Database, assignmentId: string, userIds: string[], actor: SessionUser, meta: AuditMeta): Promise<{ users: AssignableUser[] }> {
+  const wanted = [...new Set(userIds)];
+  const [wb] = await db
+    .select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code, vendorId: vendorWorkbooks.vendorId, masterWorkbookId: vendorWorkbooks.masterWorkbookId })
+    .from(vendorWorkbooks)
+    .where(eq(vendorWorkbooks.assignmentId, assignmentId))
+    .limit(1);
+  if (!wb) throw notFound();
+  const [vendor] = await db.select({ code: vendors.code }).from(vendors).where(eq(vendors.id, wb.vendorId)).limit(1);
+  assertTestCodeForChange(vendor?.code ?? '', 'vendor');
+  const members = wanted.length
+    ? await db
+        .select({ userId: vendorMembers.userId, isActive: users.isActive, email: users.email })
+        .from(vendorMembers)
+        .innerJoin(users, eq(users.id, vendorMembers.userId))
+        .where(and(inArray(vendorMembers.userId, wanted), eq(vendorMembers.vendorId, wb.vendorId)))
+    : [];
+  if (members.length !== wanted.length) throw validationFailed([{ path: 'userIds', message: 'Each user must belong to this vendor' }]);
+  const before = new Set((await db.select({ u: vendorWorkbookUsers.userId }).from(vendorWorkbookUsers).where(eq(vendorWorkbookUsers.vendorWorkbookId, wb.id))).map((r) => r.u));
+  const disabled = members.filter((m) => !m.isActive && !before.has(m.userId));
+  if (disabled.length) throw validationFailed([{ path: 'userIds', message: `These users are deactivated: ${disabled.map((m) => m.email).join(', ')}` }]);
+  await db.transaction(async (tx) => {
+    await tx.delete(vendorWorkbookUsers).where(eq(vendorWorkbookUsers.vendorWorkbookId, wb.id));
+    if (wanted.length) await tx.insert(vendorWorkbookUsers).values(wanted.map((userId) => ({ vendorWorkbookId: wb.id, userId, assignedBy: actor.id })));
+  });
+  const now = new Set(wanted);
+  const added = members.filter((m) => !before.has(m.userId)).map((m) => m.email);
+  const removedIds = [...before].filter((id) => !now.has(id));
+  if (added.length || removedIds.length) {
+    await recordActivity(db, {
+      actorUserId: actor.id,
+      actorRole: actor.role,
+      action: 'assignment.users_updated',
+      entityType: 'vendor_workbook',
+      entityId: wb.id,
+      vendorId: wb.vendorId,
+      masterWorkbookId: wb.masterWorkbookId,
+      vendorWorkbookId: wb.id,
+      metadata: { workbookCode: wb.code, added, removed: removedIds.length },
+      ...meta,
+    });
+  }
+  return { users: (await usersOfWorkbooks(db, [wb.id])).get(wb.id) ?? [] };
 }

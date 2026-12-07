@@ -44,7 +44,7 @@ import {
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
 import { comparisonOverviewQuerySchema, comparisonQuerySchema, exportLogSchema } from '../../shared/schemas/comparison.js';
-import { assignVendorsSchema, assignmentCcSchema } from '../../shared/schemas/assignment.js';
+import { assignVendorsSchema, assignmentCcSchema, assignmentUsersSchema } from '../../shared/schemas/assignment.js';
 import { reviewSchema } from '../../shared/schemas/review.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
@@ -86,7 +86,7 @@ import {
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
 import { connectionsReport, idleReport, storageReport } from '../services/reports.js';
-import { assignVendors, getAssignments, setAssignmentCc } from '../services/assignments.js';
+import { assignVendors, getAssignments, setAssignmentCc, setAssignmentUsers } from '../services/assignments.js';
 import { addReviewColumn } from '../services/review-columns.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
 
@@ -405,6 +405,14 @@ const assignmentCc = defineRoute({
   }),
 }, { resources: { id: 'assignment' } });
 
+const assignmentUsersRoute = defineRoute({
+  PUT: endpoint({
+    policy: { permission: 'assignments:write' },
+    body: assignmentUsersSchema,
+    handler: async (c) => ({ ...(await setAssignmentUsers(c.db, idParam(c.params), c.body.userIds, c.auth.user, meta(c))) }),
+  }),
+}, { resources: { id: 'assignment' } });
+
 const adminVendorWorkbook = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
@@ -613,6 +621,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
   { pattern: '/api/admin/master-workbooks/:id/review-column', route: reviewColumnRoute },
   { pattern: '/api/admin/assignments/:id/cc', route: assignmentCc },
+  { pattern: '/api/admin/assignments/:id/users', route: assignmentUsersRoute },
   { pattern: '/api/admin/reports/connections', route: connectionsRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },
   { pattern: '/api/admin/reports/idle', route: idleRoute },

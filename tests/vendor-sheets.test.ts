@@ -186,6 +186,8 @@ async function fixture() {
         name: `BHQ PLC ${vendorCode}`,
       })
       .returning();
+    const members = await db.select({ userId: s.vendorMembers.userId }).from(s.vendorMembers).where(eq(s.vendorMembers.vendorId, vendorId));
+    if (members.length) await db.insert(s.vendorWorkbookUsers).values(members.map((m) => ({ vendorWorkbookId: vwb!.id, userId: m.userId })));
     await db.insert(s.vendorSheets).values({
       vendorWorkbookId: vwb!.id,
       masterWorkbookId,
