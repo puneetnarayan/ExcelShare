@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '../db/client.js';
-import { sessions, users, vendorMembers, vendors } from '../db/schema/index.js';
+import { departments, sessions, users, vendorMembers, vendors } from '../db/schema/index.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 
 export const SESSION_IDLE_MS = 8 * 60 * 60 * 1000; // sliding idle timeout: 8 hours
@@ -47,6 +48,7 @@ export interface AuthContext {
  */
 export async function validateSession(db: Database, token: string, now = new Date()): Promise<AuthContext | null> {
   if (!token || token.length > 200) return null;
+  const vendorDept = alias(departments, 'vendor_dept');
   const rows = await db
     .select({
       sessionId: sessions.id,
@@ -59,15 +61,24 @@ export async function validateSession(db: Database, token: string, now = new Dat
       role: users.role,
       isActive: users.isActive,
       mustChangePassword: users.mustChangePassword,
+      departmentId: departments.id,
+      departmentCode: departments.code,
+      departmentName: departments.name,
+      departmentStatus: departments.status,
       vendorId: vendors.id,
       vendorCode: vendors.code,
       vendorName: vendors.name,
       vendorStatus: vendors.status,
+      vendorDeptId: vendorDept.id,
+      vendorDeptCode: vendorDept.code,
+      vendorDeptName: vendorDept.name,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
+    .leftJoin(departments, eq(departments.id, users.departmentId))
     .leftJoin(vendorMembers, eq(vendorMembers.userId, users.id))
     .leftJoin(vendors, eq(vendors.id, vendorMembers.vendorId))
+    .leftJoin(vendorDept, eq(vendorDept.id, vendors.departmentId))
     .where(and(eq(sessions.tokenHash, hashSessionToken(token)), isNull(sessions.revokedAt)))
     .limit(1);
 
@@ -75,6 +86,8 @@ export async function validateSession(db: Database, token: string, now = new Dat
   if (!row) return null;
   if (row.expiresAt <= now || row.absoluteExpiresAt <= now) return null;
   if (!row.isActive) return null;
+  // A department administrator of an archived department can no longer work.
+  if (row.departmentId && row.departmentStatus !== 'ACTIVE') return null;
 
   const isVendorRole = row.role !== 'ADMIN';
   // A vendor user must be linked to an ACTIVE vendor; an unlinked vendor role is invalid.
@@ -95,6 +108,12 @@ export async function validateSession(db: Database, token: string, now = new Dat
       vendor: row.vendorId && row.vendorCode && row.vendorName
         ? { id: row.vendorId, code: row.vendorCode, name: row.vendorName }
         : null,
+      // ADMIN: the department they administer (none = super admin). Vendor users: their vendor's department (display only).
+      department: row.departmentId && row.departmentCode && row.departmentName
+        ? { id: row.departmentId, code: row.departmentCode, name: row.departmentName }
+        : isVendorRole && row.vendorDeptId && row.vendorDeptCode && row.vendorDeptName
+          ? { id: row.vendorDeptId, code: row.vendorDeptCode, name: row.vendorDeptName }
+          : null,
       mustChangePassword: row.mustChangePassword,
     },
   };

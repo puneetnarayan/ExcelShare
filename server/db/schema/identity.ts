@@ -1,7 +1,21 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { archivedAt, createdAt, pk, updatedAt } from './columns.js';
-import { userRole, vendorStatus } from './enums.js';
+import { recordStatus, userRole, vendorStatus } from './enums.js';
+
+export const departments = pgTable(
+  'departments',
+  {
+    id: pk(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    status: recordStatus('status').notNull().default('ACTIVE'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: archivedAt(),
+  },
+  (t) => [uniqueIndex('departments_code_lower_uq').on(sql`lower(${t.code})`)],
+);
 
 /**
  * Application accounts. Authentication data lives here; vendor affiliation is in
@@ -16,6 +30,8 @@ export const users = pgTable(
     passwordHash: text('password_hash').notNull(),
     displayName: text('display_name').notNull(),
     role: userRole('role').notNull(),
+    /** ADMIN accounts only: NULL = super admin (all departments); set = administrator of that department only. */
+    departmentId: uuid('department_id').references(() => departments.id, { onDelete: 'restrict' }),
     isActive: boolean('is_active').notNull().default(true),
     /** True while the user holds an Admin-issued temporary password; blocks everything but the change-password flow. */
     mustChangePassword: boolean('must_change_password').notNull().default(false),
@@ -39,6 +55,8 @@ export const vendors = pgTable(
     /** Short code used in generated workbook names, e.g. ABB. */
     code: text('code').notNull(),
     name: text('name').notNull(),
+    /** The department this vendor works with (vendors are separate per department). */
+    departmentId: uuid('department_id').references(() => departments.id, { onDelete: 'restrict' }),
     legalName: text('legal_name'),
     contactEmail: text('contact_email'),
     phone: text('phone'),
@@ -50,8 +68,10 @@ export const vendors = pgTable(
     archivedAt: archivedAt(),
   },
   (t) => [
-    uniqueIndex('vendors_code_lower_uq').on(sql`lower(${t.code})`),
+    // The same code may exist in different departments (the same company working with several departments).
+    uniqueIndex('vendors_dept_code_lower_uq').on(t.departmentId, sql`lower(${t.code})`),
     index('vendors_status_idx').on(t.status),
+    index('vendors_department_idx').on(t.departmentId),
     check('vendors_code_chk', sql`${t.code} ~ '^[A-Za-z0-9_]{2,32}$'`),
   ],
 );

@@ -238,8 +238,10 @@ export async function listMasterWorkbooks(
     status?: string | undefined;
     categoryId?: string | undefined;
   } = {},
+  departmentId: string | null = null,
 ): Promise<AdminMasterWorkbook[]> {
   const conditions = [];
+  if (departmentId) conditions.push(eq(procurementCategories.departmentId, departmentId));
   if (filter.status === 'ALL') {
     /* everything */
   } else if (filter.status) conditions.push(eq(masterWorkbooks.status, filter.status as WorkbookRow['status']));

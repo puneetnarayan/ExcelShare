@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { can, type Permission } from '../authz/permissions.js';
 import { cookieName, isSecureRequest, readCookie } from '../auth/cookies.js';
 import { validateSession, type AuthContext } from '../auth/session.js';
+import { assertResourceInScope, scopeDepartmentId, type ResourceKind } from '../authz/department-scope.js';
 import { ConfigError } from '../config/env.js';
 import { openDatabase, type Database, type OpenDatabase } from '../db/client.js';
 import {
@@ -32,6 +33,8 @@ export interface BaseContext {
 }
 export interface AuthedContext extends BaseContext {
   auth: AuthContext;
+  /** Department the request is limited to (null = every department, super admin only). */
+  departmentId: string | null;
 }
 
 interface EndpointDef<S extends z.ZodType | undefined, P extends Policy> {
@@ -45,7 +48,7 @@ interface EndpointDef<S extends z.ZodType | undefined, P extends Policy> {
   /** Let a user who still holds a temporary password call this endpoint (me, logout, change-password only). */
   allowPasswordChangeRequired?: boolean;
   handler: (
-    ctx: (P extends 'public' ? BaseContext & { auth: AuthContext | null } : AuthedContext) & {
+    ctx: (P extends 'public' ? BaseContext & { auth: AuthContext | null; departmentId: string | null } : AuthedContext) & {
       body: S extends z.ZodType ? z.output<S> : undefined;
       params: Record<string, string>;
     },
@@ -167,7 +170,15 @@ function formatZodIssues(error: z.ZodError) {
   return error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
 }
 
-export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): Route {
+/**
+ * `resources` names the URL parameters that identify department-owned records (param name -> kind). A department administrator
+ * who asks for a record of another department gets a 404.
+ */
+export interface RouteOptions {
+  resources?: Record<string, ResourceKind>;
+}
+
+export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, options: RouteOptions = {}): Route {
   const methods = Object.keys(endpoints) as HttpMethod[];
 
   async function handle(
@@ -204,6 +215,13 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): R
         }
       }
 
+      if (auth && options.resources) {
+        for (const [name, kind] of Object.entries(options.resources)) {
+          const value = params[name];
+          if (value) await assertResourceInScope(getDb(), auth.user, kind, value);
+        }
+      }
+
       let body: unknown;
       if (def.body) {
         const parsed = def.body.safeParse(await readJsonBody(request, def.maxBodyBytes));
@@ -222,6 +240,8 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>): R
         userAgent: request.headers.get('user-agent'),
         secure,
         auth,
+        /** Department the request is limited to (null = every department, super admin only). */
+        departmentId: auth ? scopeDepartmentId(auth.user, request) : null,
         body,
         params,
       });

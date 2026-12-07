@@ -2,21 +2,7 @@ import { sql } from 'drizzle-orm';
 import { index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { archivedAt, createdAt, pk, updatedAt } from './columns.js';
 import { recordStatus } from './enums.js';
-import { users } from './identity.js';
-
-export const departments = pgTable(
-  'departments',
-  {
-    id: pk(),
-    code: text('code').notNull(),
-    name: text('name').notNull(),
-    status: recordStatus('status').notNull().default('ACTIVE'),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-    archivedAt: archivedAt(),
-  },
-  (t) => [uniqueIndex('departments_code_lower_uq').on(sql`lower(${t.code})`)],
-);
+import { departments, users } from './identity.js';
 
 export const procurementCategories = pgTable(
   'procurement_categories',

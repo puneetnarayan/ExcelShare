@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router-dom';
+import { DepartmentProvider } from '@/live/department';
 import { AppShell } from './AppShell';
 import { StatusBar } from './StatusBar';
 import { UpdateBanner } from './UpdateBanner';
@@ -8,10 +9,10 @@ export function LiveShell() {
   const { pathname } = useLocation();
   const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname);
   return (
-    <>
+    <DepartmentProvider>
       <AppShell />
       <UpdateBanner />
       {!editorPage && <StatusBar />}
-    </>
+    </DepartmentProvider>
   );
 }

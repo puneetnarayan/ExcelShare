@@ -1,3 +1,4 @@
+import { LiveDepartmentsPage } from '@/live/LiveDepartmentsPage';
 import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
@@ -60,6 +61,7 @@ export function App() {
         <Route element={<LiveShell />}>
           <Route path="/admin" element={<LiveAdminDashboard />} />
           <Route path="/admin/search" element={<SearchPage />} />
+          <Route path="/admin/departments" element={<LiveDepartmentsPage />} />
           <Route path="/admin/vendors" element={<LiveVendorsPage />} />
           <Route path="/admin/vendors/:id" element={<LiveVendorDetailPage />} />
           <Route path="/admin/compare" element={<LiveComparisonPage />} />

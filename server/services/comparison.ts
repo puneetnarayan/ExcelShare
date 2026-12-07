@@ -49,9 +49,10 @@ export const MAX_COMPARISON_LINES = 5000;
 export const GRID_MAX_CELLS = 5;
 const isEmpty = (v: CellScalar | undefined) => v === null || v === undefined || v === '';
 
-export async function comparisonOverview(db: Database, filter: { categoryId?: string | undefined; vendorId?: string | undefined }): Promise<ComparisonOverviewRow[]> {
+export async function comparisonOverview(db: Database, filter: { categoryId?: string | undefined; vendorId?: string | undefined; departmentId?: string | null | undefined }): Promise<ComparisonOverviewRow[]> {
   const conds = [sql`${masterWorkbooks.status} <> 'ARCHIVED'`, eq(vendorAssignments.status, 'ACTIVE')];
   if (filter.categoryId) conds.push(eq(masterWorkbooks.categoryId, filter.categoryId));
+  if (filter.departmentId) conds.push(eq(procurementCategories.departmentId, filter.departmentId));
   const rows = await db
     .select({
       id: masterWorkbooks.id,

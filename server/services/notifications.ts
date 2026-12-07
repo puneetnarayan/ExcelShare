@@ -1,7 +1,7 @@
-import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { formatDateTime } from '../../shared/format-datetime.js';
-import { notificationLog, users } from '../db/schema/index.js';
+import { notificationLog, users, vendorWorkbooks, vendors } from '../db/schema/index.js';
 
 /**
  * Admin e-mail notifications through Resend.
@@ -82,11 +82,12 @@ function getTransport(env: NodeJS.ProcessEnv): EmailTransport | null {
 /** Addresses that must never receive real mail (test records and reserved domains). */
 const UNDELIVERABLE = /\.(test|invalid|example|localhost)$|@example\.(com|org|net)$/i;
 
-export async function resolveRecipients(db: Database, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+/** Admin recipients; with a department: its own administrators and the super admin (no department). */
+export async function resolveRecipients(db: Database, env: NodeJS.ProcessEnv = process.env, departmentId: string | null = null): Promise<string[]> {
   const override = env.NOTIFICATION_ADMIN_EMAIL?.trim();
   const list = override
     ? override.split(/[,;]/).map((s) => s.trim()).filter(Boolean)
-    : (await db.select({ email: users.email }).from(users).where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true)))).map((r) => r.email);
+    : (await db.select({ email: users.email }).from(users).where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true), departmentId ? or(isNull(users.departmentId), eq(users.departmentId, departmentId)) : undefined))).map((r) => r.email);
   return [...new Set(list.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e));
 }
 
@@ -162,7 +163,7 @@ const log = (level: 'info' | 'warn' | 'error', msg: string, fields: Record<strin
   console[level](`[notify] ${msg} ${JSON.stringify(fields)}`);
 
 /** Attempts to deliver one already-claimed log row and records the outcome. Never throws. */
-async function deliver(db: Database, row: { id: string; dedupeKey: string; type: string; subject: string; html: string; text: string; attempts: number }, env: NodeJS.ProcessEnv): Promise<NotifyResult> {
+async function deliver(db: Database, row: { id: string; dedupeKey: string; type: string; subject: string; html: string; text: string; attempts: number; vendorWorkbookId?: string | null }, env: NodeJS.ProcessEnv): Promise<NotifyResult> {
   try {
     const transport = getTransport(env);
     if (!transport) {
@@ -170,7 +171,12 @@ async function deliver(db: Database, row: { id: string; dedupeKey: string; type:
       log('warn', 'skipped: RESEND_API_KEY is not configured', { type: row.type, key: row.dedupeKey });
       return 'skipped';
     }
-    const to = await resolveRecipients(db, env);
+    let departmentId: string | null = null;
+    if (row.vendorWorkbookId) {
+      const [d] = await db.select({ d: vendors.departmentId }).from(vendorWorkbooks).innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId)).where(eq(vendorWorkbooks.id, row.vendorWorkbookId)).limit(1);
+      departmentId = d?.d ?? null;
+    }
+    const to = await resolveRecipients(db, env, departmentId);
     if (!to.length) {
       await db.update(notificationLog).set({ status: 'SKIPPED', lastError: 'No deliverable Admin e-mail address', attempts: row.attempts + 1 }).where(eq(notificationLog.id, row.id));
       log('warn', 'skipped: no deliverable Admin recipient', { type: row.type, key: row.dedupeKey });

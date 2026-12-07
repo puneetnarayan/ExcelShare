@@ -22,10 +22,15 @@ export const sessionUserSchema = z.object({
   displayName: z.string(),
   role: z.enum(USER_ROLES),
   vendor: z.object({ id: z.uuid(), code: z.string(), name: z.string() }).nullable(),
+  /** ADMIN accounts of one department only: that department. Absent/null for the super admin (all departments) and for vendors. */
+  department: z.object({ id: z.uuid(), code: z.string(), name: z.string() }).nullable().optional(),
   /** True while the account holds an Admin-issued temporary password. */
   mustChangePassword: z.boolean(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
+
+/** An ADMIN not tied to one department: sees and manages every department. */
+export const isSuperAdmin = (u: Pick<SessionUser, 'role' | 'department'>): boolean => u.role === 'ADMIN' && !u.department;
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required').max(PASSWORD_MAX_LENGTH),

@@ -6,7 +6,7 @@ import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendo
 
 /** Package = master workbook. Everything here is read-only. */
 
-export async function connectionsReport(db: Database): Promise<ConnectionsReport> {
+export async function connectionsReport(db: Database, departmentId: string | null = null): Promise<ConnectionsReport> {
   // Cc lists need migration 0006; until it is applied the report shows them as empty.
   const rowsWith = (cc: SQL<string[]> | typeof vendorAssignments.ccEmails) =>
     db
@@ -36,6 +36,10 @@ export async function connectionsReport(db: Database): Promise<ConnectionsReport
     .from(vendorMembers)
     .innerJoin(users, eq(users.id, vendorMembers.userId))
     .innerJoin(vendors, eq(vendors.id, vendorMembers.vendorId));
+  if (departmentId) {
+    const ids = new Set((await db.select({ id: vendors.id }).from(vendors).where(eq(vendors.departmentId, departmentId))).map((v) => v.id));
+    return { assignments: rows.filter((r) => ids.has(r.vendorId)), users: members.filter((m) => ids.has(m.vendorId)) };
+  }
   return { assignments: rows, users: members };
 }
 
@@ -178,7 +182,7 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
  * entries and vendor cell changes; Admin side = Admin audit entries about the file and Admin cell changes. Audit entries
  * older than the retention window may have been pruned; the file's own activity stamp is kept.
  */
-export async function idleReport(db: Database, now: Date = new Date()): Promise<IdleReport> {
+export async function idleReport(db: Database, now: Date = new Date(), departmentId: string | null = null): Promise<IdleReport> {
   const res = (await db.execute(sql`
     select vw.id as id, vw.code as code, vw.status as status, vw.created_at as assigned_at,
            v.id as vendor_id, v.name as vendor_name, mw.code as package_code, mw.name as package_name,
@@ -206,5 +210,9 @@ export async function idleReport(db: Database, now: Date = new Date()): Promise<
     return { vendorWorkbookId: String(r.id), workbookCode: String(r.code), status: String(r.status), vendorId: String(r.vendor_id), vendorName: String(r.vendor_name), packageCode: String(r.package_code), packageName: String(r.package_name), lastVendorAt, lastAdminAt, lastTouchedAt: last, assignedAt };
   });
   rows.sort((a, b) => a.lastTouchedAt.localeCompare(b.lastTouchedAt)); // longest untouched first
+  if (departmentId) {
+    const ids = new Set((await db.select({ id: vendors.id }).from(vendors).where(eq(vendors.departmentId, departmentId))).map((v) => v.id));
+    return { now: now.toISOString(), rows: rows.filter((r) => ids.has(r.vendorId)) };
+  }
   return { now: now.toISOString(), rows };
 }

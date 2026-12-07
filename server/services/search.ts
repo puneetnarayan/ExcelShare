@@ -21,20 +21,20 @@ const KIND_ORDER = ['vendor', 'package', 'workbook', 'vendor-workbook', 'email']
  * vendor users' log-in e-mails, Cc lists). The data set is small (tens of vendors), so each record is flattened to one
  * searchable string and filtered in memory; that keeps AND / OR across fields exactly right.
  */
-export async function adminSearch(db: Database, rawQuery: string, perKind = DROPDOWN_PER_KIND): Promise<SearchResponse> {
+export async function adminSearch(db: Database, rawQuery: string, perKind = DROPDOWN_PER_KIND, departmentId: string | null = null): Promise<SearchResponse> {
   const parsed = parseSearch(rawQuery);
   if (!parsed.groups.length) return { hits: [], truncated: false };
 
-  const [vendorRows, userRows, categoryRows, masterRows, workbookRows] = await Promise.all([
+  const [vendorRowsAll, userRowsAll, categoryRowsAll, masterRowsAll, workbookRowsAll] = await Promise.all([
     db
-      .select({ id: vendors.id, code: vendors.code, name: vendors.name, legalName: vendors.legalName, contactEmail: vendors.contactEmail, phone: vendors.phone, status: vendors.status })
+      .select({ id: vendors.id, departmentId: vendors.departmentId, code: vendors.code, name: vendors.name, legalName: vendors.legalName, contactEmail: vendors.contactEmail, phone: vendors.phone, status: vendors.status })
       .from(vendors),
     db
       .select({ id: users.id, email: users.email, displayName: users.displayName, vendorId: vendorMembers.vendorId })
       .from(users)
       .innerJoin(vendorMembers, eq(vendorMembers.userId, users.id)),
     db
-      .select({ id: procurementCategories.id, code: procurementCategories.code, name: procurementCategories.name, description: procurementCategories.description })
+      .select({ id: procurementCategories.id, departmentId: procurementCategories.departmentId, code: procurementCategories.code, name: procurementCategories.name, description: procurementCategories.description })
       .from(procurementCategories),
     db
       .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, description: masterWorkbooks.description, status: masterWorkbooks.status, categoryId: masterWorkbooks.categoryId, currentVersion: masterWorkbooks.currentVersion })
@@ -44,6 +44,15 @@ export async function adminSearch(db: Database, rawQuery: string, perKind = DROP
       .from(vendorWorkbooks),
   ]);
 
+  // One department only (department administrators always; the super admin when a department is chosen).
+  const vendorRows = departmentId ? vendorRowsAll.filter((v) => v.departmentId === departmentId) : vendorRowsAll;
+  const vendorIds = new Set(vendorRows.map((v) => v.id));
+  const categoryRows = departmentId ? categoryRowsAll.filter((c) => c.departmentId === departmentId) : categoryRowsAll;
+  const categoryIds = new Set(categoryRows.map((c) => c.id));
+  const userRows = departmentId ? userRowsAll.filter((u) => vendorIds.has(u.vendorId)) : userRowsAll;
+  const masterRows = departmentId ? masterRowsAll.filter((m) => categoryIds.has(m.categoryId)) : masterRowsAll;
+  const workbookRows = departmentId ? workbookRowsAll.filter((w) => vendorIds.has(w.vendorId)) : workbookRowsAll;
+
   // Cc lists live in a column added by a later migration; if it is not there yet the search simply leaves them out.
   let ccRows: { assignmentId: string; ccEmails: string[] }[] = [];
   try {
@@ -52,6 +61,11 @@ export async function adminSearch(db: Database, rawQuery: string, perKind = DROP
       .from(vendorAssignments);
   } catch (err) {
     if (!isSchemaMismatch(err)) throw err;
+  }
+
+  if (departmentId) {
+    const keep = new Set(workbookRows.map((w) => w.assignmentId));
+    ccRows = ccRows.filter((a) => keep.has(a.assignmentId));
   }
 
   const vendorById = new Map(vendorRows.map((v) => [v.id, v]));
