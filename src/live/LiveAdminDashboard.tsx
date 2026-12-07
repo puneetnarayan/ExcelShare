@@ -36,7 +36,7 @@ export function LiveAdminDashboard() {
 
 /** Last 100 audit entries. By default only what vendor users did; the toggle shows everything. Only 1000 entries are kept. */
 function LogCard() {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(true);
   const [loadsOnly, setLoadsOnly] = useState(true);
   const { data, error, loading } = useLoad(() => adminApi.logs(all ? 'all' : 'vendor', loadsOnly), [all, loadsOnly]);
   return (
