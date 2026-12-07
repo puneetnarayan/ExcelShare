@@ -188,3 +188,43 @@ describe('Phase 8: PDF export of a workbook', () => {
     expect(pdfText('₹ 5 – “x” 漢')).toBe('Rs. 5 - "x" ?');
   });
 });
+
+describe('every Excel download: borders, fitted rows, kept widths', () => {
+  it('borders every cell of the used area, keeps the view widths and heights the text needs', async () => {
+    const sheet: ExportSheet = {
+      name: 'View',
+      columns: [col({ width: 120 }), col({ width: 80 }), col({ width: 300 })],
+      rows: [row(), row({ height: 14 }), row()],
+      cells: [
+        { r: 0, c: 0, v: 'Header', s: 'h' },
+        { r: 1, c: 0, v: 'A long answer that needs several lines because the column is narrow and the text is wrapped', s: 'wrap' },
+        { r: 2, c: 2, v: 'x', s: 'boxed' },
+      ],
+      styles: {
+        h: { bg: { rgb: '#DBEAFE' }, cl: { rgb: '#000000' } },
+        wrap: { tb: 3, bg: { rgb: '#FFF466' } },
+        boxed: { bd: { l: { s: 8, cl: { rgb: '#FF0000' } } } },
+      },
+      config: { merges: [], freezeRows: 0, freezeColumns: 0 },
+    };
+    const bytes = await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet] }, { infoSheet: false });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes);
+    const ws = wb.getWorksheet('View')!;
+    // widths of the view are kept (pixels -> Excel units)
+    expect(ws.getColumn(1).width).toBeCloseTo((120 - 5) / 7, 1);
+    expect(ws.getColumn(3).width).toBeCloseTo((300 - 5) / 7, 1);
+    // every cell of the used area has a border; a border already in the view stays as it is
+    for (const a of ['A1', 'B1', 'C1', 'A2', 'B2', 'C2', 'A3', 'B3', 'C3']) {
+      const b = ws.getCell(a).border;
+      expect(b?.top?.style && b.bottom?.style && b.left?.style && b.right?.style, a).toBeTruthy();
+    }
+    expect(ws.getCell('C3').border?.left?.style).toBe('medium');
+    // colours kept
+    expect((ws.getCell('B1').fill as ExcelJS.FillPattern).fgColor?.argb).toBeUndefined();
+    expect((ws.getCell('A1').fill as ExcelJS.FillPattern).fgColor?.argb).toBe('FFDBEAFE');
+    expect((ws.getCell('A2').fill as ExcelJS.FillPattern).fgColor?.argb).toBe('FFFFF466');
+    // the wrapped answer makes its row taller than the 14 px of the view
+    expect(ws.getRow(2).height ?? 0).toBeGreaterThan(30);
+  });
+});

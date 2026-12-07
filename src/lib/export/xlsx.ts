@@ -185,9 +185,84 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   wb.created = new Date();
   const info = options.infoSheet ? ['Export info'] : [];
   const names = excelSheetNames([...data.sheets.map((s) => s.name), ...info]);
-  data.sheets.forEach((sh, i) => writeSheet(wb.addWorksheet(names[i]!), sh));
-  if (options.infoSheet) writeInfoSheet(wb.addWorksheet(names[data.sheets.length]!), data, names);
+  data.sheets.forEach((sh, i) => {
+    const ws = wb.addWorksheet(names[i]!);
+    writeSheet(ws, sh);
+    polishSheet(ws, false); // the widths of the view are kept
+  });
+  if (options.infoSheet) {
+    const ws = wb.addWorksheet(names[data.sheets.length]!);
+    writeInfoSheet(ws, data, names);
+    polishSheet(ws, true);
+  }
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}
+
+
+// ============================================================ finishing touches for every download
+const THIN_SIDE = { style: 'thin', color: { argb: 'FFBFBFBF' } } as const;
+
+const textOf = (v: ExcelJSType.CellValue): string => {
+  if (v === null || v === undefined) return '';
+  if (v instanceof Date) return '2026-01-01';
+  if (typeof v === 'object') {
+    const o = v as unknown as Record<string, unknown>;
+    if ('richText' in o && Array.isArray(o.richText)) return (o.richText as { text: string }[]).map((t) => t.text).join('');
+    if ('result' in o) return o.result === null || o.result === undefined ? '' : String(o.result);
+    if ('text' in o) return String(o.text);
+    return '';
+  }
+  return String(v);
+};
+
+/**
+ * Applied to every worksheet of every Excel download:
+ *  - every cell of the used area gets a thin border where it has none (borders already in the view are kept as they are);
+ *  - row heights grow to fit wrapped text (never smaller than the height in the view);
+ *  - column widths: `fitColumns` widens columns whose text does not fit (reports); the workbook exports keep the widths of the view.
+ * Colours, fonts and merges are untouched.
+ */
+function polishSheet(ws: ExcelJSType.Worksheet, fitColumns: boolean): void {
+  let lastRow = 0;
+  ws.eachRow({ includeEmpty: false }, (row, rn) =>
+    row.eachCell({ includeEmpty: false }, (cell) => {
+      const filled = (cell.fill as { type?: string } | undefined)?.type === 'pattern';
+      if (textOf(cell.value) !== '' || filled) lastRow = Math.max(lastRow, rn);
+    }),
+  );
+  if (!lastRow) return;
+  const nCols = ws.columnCount;
+  const widthOf = (c: number) => ws.getColumn(c).width ?? 8.43;
+  if (fitColumns) {
+    for (let c = 1; c <= nCols; c++) {
+      let longest = 0;
+      for (let r = 1; r <= lastRow; r++) {
+        const cell = ws.getCell(r, c);
+        if (cell.isMerged || cell.alignment?.wrapText) continue;
+        for (const line of textOf(cell.value).split('\n')) longest = Math.max(longest, line.length * (cell.font?.bold ? 1.1 : 1));
+      }
+      ws.getColumn(c).width = Math.min(60, Math.max(widthOf(c), Math.ceil(longest * 1.05) + 2));
+    }
+  }
+  for (let r = 1; r <= lastRow; r++) {
+    let needed = 0;
+    for (let c = 1; c <= nCols; c++) {
+      const cell = ws.getCell(r, c);
+      const border = { ...(cell.border ?? {}) } as Record<string, unknown>;
+      for (const side of ['top', 'left', 'bottom', 'right']) if (!border[side]) border[side] = THIN_SIDE;
+      cell.border = border as unknown as ExcelJSType.Borders;
+      if (cell.isMerged) continue;
+      const size = cell.font?.size ?? 11;
+      const text = textOf(cell.value);
+      if (!text) continue;
+      const perLine = Math.max(1, Math.floor(widthOf(c) * (11 / size) * 1.05));
+      const lines = cell.alignment?.wrapText ? text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0) : 1;
+      needed = Math.max(needed, lines * size * 1.4 + 3);
+    }
+    const row = ws.getRow(r);
+    const current = row.height ?? 0;
+    if (needed > Math.max(current, 15.5)) row.height = Math.min(409, Math.ceil(needed));
+  }
 }
 
 // ============================================================ comparison report
@@ -282,6 +357,7 @@ export async function buildComparisonXlsx(cmp: Comparison, options: ComparisonEx
     [28, 22, 16, 7, 34, 24, 11].forEach((w, i) => (ws.getColumn(i + 1).width = w));
     ws.views = [{ state: 'frozen', ySplit: 1 }];
   }
+  wb.worksheets.forEach((ws) => polishSheet(ws, true));
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
