@@ -186,8 +186,8 @@ export async function createAdminVendor(
   const dept = await resolveDepartmentForCreate(db, departmentId);
   if (input.login) assertTestEmailForCreate(input.login.email);
   // Check everything first so a problem with the login never leaves a half-created vendor behind.
-  const [dupCode] = await db.select({ id: vendors.id }).from(vendors).where(sql`lower(${vendors.code}) = lower(${input.code})`).limit(1);
-  if (dupCode) throw conflict(`A vendor with code ${input.code} already exists`);
+  const [dupCode] = await db.select({ id: vendors.id }).from(vendors).where(and(sql`lower(${vendors.code}) = lower(${input.code})`, eq(vendors.departmentId, dept))).limit(1);
+  if (dupCode) throw conflict(`A vendor with code ${input.code} already exists in this department`);
   if (input.login) {
     const [dupUser] = await db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = lower(${input.login.email})`).limit(1);
     if (dupUser) throw conflict('A user with this email already exists');

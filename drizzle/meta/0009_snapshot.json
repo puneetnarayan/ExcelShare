@@ -1,5 +1,5 @@
 {
-  "id": "b68b8029-7b22-445f-b711-44d88c8e3fe2",
+  "id": "24ac958f-3a0d-4322-ac93-6c9df2630df8",
   "prevId": "e19cd509-d754-4774-94b9-e21a61a62f0a",
   "version": "7",
   "dialect": "postgresql",
@@ -560,9 +560,15 @@
         }
       },
       "indexes": {
-        "vendors_code_lower_uq": {
-          "name": "vendors_code_lower_uq",
+        "vendors_dept_code_lower_uq": {
+          "name": "vendors_dept_code_lower_uq",
           "columns": [
+            {
+              "expression": "department_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "lower(\"code\")",
               "asc": true,

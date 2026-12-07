@@ -68,7 +68,8 @@ export const vendors = pgTable(
     archivedAt: archivedAt(),
   },
   (t) => [
-    uniqueIndex('vendors_code_lower_uq').on(sql`lower(${t.code})`),
+    // The same code may exist in different departments (the same company working with several departments).
+    uniqueIndex('vendors_dept_code_lower_uq').on(t.departmentId, sql`lower(${t.code})`),
     index('vendors_status_idx').on(t.status),
     index('vendors_department_idx').on(t.departmentId),
     check('vendors_code_chk', sql`${t.code} ~ '^[A-Za-z0-9_]{2,32}$'`),

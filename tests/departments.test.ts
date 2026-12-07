@@ -91,12 +91,23 @@ describe('departments', () => {
     expect(bhq.body.vendors.map((v: any) => v.code)).toContain('ABB');
     expect(bhq.body.vendors.map((v: any) => v.code)).not.toContain('STORE_V1');
     const stores = await call('GET', '/api/admin/vendors', superCookie, undefined, { 'x-department-id': storesId });
-    expect(stores.body.vendors.map((v: any) => v.code)).toEqual(['STORE_V1']);
+    expect(stores.body.vendors.map((v: any) => v.code).filter((c: string) => c !== 'ABB')).toEqual(['STORE_V1']);
     const all = await call('GET', '/api/admin/vendors', superCookie);
     expect(all.body.vendors.length).toBeGreaterThanOrEqual(2);
     // a department admin cannot override their scope with the header
     const spoof = await call('GET', '/api/admin/vendors', storesCookie, undefined, { 'x-department-id': graph.dept.id });
     expect(spoof.body.vendors.map((v: any) => v.code)).toEqual(['STORE_V1']);
+  });
+
+  it('the same vendor code can exist in every department, but only once inside one', async () => {
+    const own = await call('POST', '/api/admin/vendors', storesCookie, { code: 'ABB', name: 'ABB for Stores' });
+    expect(own.status).toBe(201); // ABB also exists in BHQ
+    expect((await call('POST', '/api/admin/vendors', storesCookie, { code: 'abb', name: 'ABB again' })).status).toBe(409);
+    const stores = await call('GET', '/api/admin/vendors', storesCookie);
+    expect(stores.body.vendors.map((v: any) => v.code).sort()).toEqual(['ABB', 'STORE_V1']);
+    const bhq = await call('GET', '/api/admin/vendors', superCookie, undefined, { 'x-department-id': graph.dept.id });
+    expect(bhq.body.vendors.filter((v: any) => v.code === 'ABB')).toHaveLength(1);
+    expect(bhq.body.vendors.find((v: any) => v.code === 'ABB').name).not.toBe('ABB for Stores');
   });
 
   it('a vendor of another department cannot be assigned to a workbook', async () => {
