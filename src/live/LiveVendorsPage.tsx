@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
+import { VendorImportExport } from './VendorImportExport';
 import { VendorEmails, useConnections } from './AllottedEmails';
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, TextAreaField } from './ui';
 
@@ -29,7 +30,12 @@ export function LiveVendorsPage() {
       <PageHeader
         title="Vendors"
         description="Companies invited to respond to master workbooks, and the user accounts that belong to each."
-        actions={<Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add vendor'}</Button>}
+        actions={
+          <>
+            <VendorImportExport onChanged={reload} />
+            <Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add vendor'}</Button>
+          </>
+        }
       />
       {showForm && (
         <CreateVendorForm

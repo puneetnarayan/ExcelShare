@@ -12,6 +12,8 @@ import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@s
 import type { SaveSheetDocumentInput, SheetDocument } from '@shared/sheet-document';
 import type { SearchResponse } from '@shared/search-query';
 import type { CreateDepartmentAdminInput, CreateDepartmentInput, DepartmentAdminRow, DepartmentRow, UpdateDepartmentAdminInput, UpdateDepartmentInput } from '@shared/schemas/department';
+import type { VendorDirectoryRow, VendorImportResult, VendorImportRow } from '@shared/schemas/vendor-import';
+import type { PackageImportResult, PackageImportRow } from '@shared/schemas/package-import';
 import { api } from '@/lib/api';
 
 export interface ActivityItem {
@@ -72,6 +74,9 @@ export const adminApi = {
     return api.get<{ vendors: AdminVendor[] }>(`/api/admin/vendors${qs ? `?${qs}` : ''}`);
   },
   getVendor: (id: string) => api.get<{ vendor: AdminVendor; users: AdminUser[]; workbooks: VendorWorkbookRow[] }>(`/api/admin/vendors/${id}`),
+  vendorDirectory: () => api.get<{ rows: VendorDirectoryRow[] }>('/api/admin/vendor-directory'),
+  importVendors: (body: { dryRun: boolean; rows: VendorImportRow[] }) => api.post<VendorImportResult>('/api/admin/vendor-directory/import', body),
+  importPackages: (body: { dryRun: boolean; rows: PackageImportRow[] }) => api.post<PackageImportResult>('/api/admin/package-directory/import', body),
   createVendor: (body: Record<string, unknown>) => api.post<{ vendor: AdminVendor; login?: { email: string; password: string } }>('/api/admin/vendors', body),
   updateVendor: (id: string, body: Record<string, unknown>) => api.patch<{ vendor: AdminVendor }>(`/api/admin/vendors/${id}`, body),
 

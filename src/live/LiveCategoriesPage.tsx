@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
+import { PackageImportExport } from './PackageImportExport';
 import { ErrorNote, FormRow } from './ui';
 
 export function LiveCategoriesPage() {
@@ -35,7 +36,12 @@ export function LiveCategoriesPage() {
       <PageHeader
         title="Packages"
         description="Packages (PLC, CCTV, Transformers, …) that each get their own master workbook."
-        actions={<Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add package'}</Button>}
+        actions={
+          <>
+            <PackageImportExport packages={data?.categories ?? []} onChanged={reload} />
+            <Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add package'}</Button>
+          </>
+        }
       />
       {showForm && (
         <CategoryForm
