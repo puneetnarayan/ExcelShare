@@ -157,7 +157,7 @@ describe('publishing a new master version tells connected vendors what changed',
 
     const vendorDoc = await getVendorSheetDocument(db, abbUser, graph.workbooks[0]!.id, graph.sheet.id);
     expect(vendorDoc.changed).toHaveLength(1);
-    expect(vendorDoc.changeColour).toBe('#f5c2ee');
+    expect(vendorDoc.changeColour).toBe('#fff9c4');
     const masterDoc = await getSheetDocument(db, graph.sheet.id);
     expect(masterDoc.changed).toHaveLength(1);
 

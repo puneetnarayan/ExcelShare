@@ -38,7 +38,7 @@ import { overlayWorkDates } from './work-dates.js';
 import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
 import { netChangesSince } from './master-changes.js';
-import { DEFAULT_VENDOR_CHANGE_COLOUR } from '../../shared/schemas/assignment.js';
+import { resolveChangeColour } from '../../shared/schemas/assignment.js';
 
 /*
  * Vendor side of the spreadsheet engine.
@@ -268,7 +268,7 @@ export async function getVendorSheetDocument(
     styles,
     config: { merges, freezeRows: master.config.freezeRows, freezeColumns },
     changed,
-    changeColour: assignment?.changeColour ?? DEFAULT_VENDOR_CHANGE_COLOUR,
+    changeColour: resolveChangeColour(assignment?.changeColour),
   };
 }
 
