@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { buildVendorWorkbookCode } from '../../shared/naming.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
-import { DEFAULT_VENDOR_CHANGE_COLOUR, type AssignableVendor, type AssignmentOverview, type AssignmentRow, type AssignVendorsInput, type AssignVendorsResult, type VendorWorkbookRow } from '../../shared/schemas/assignment.js';
+import { resolveChangeColour, type AssignableVendor, type AssignmentOverview, type AssignmentRow, type AssignVendorsInput, type AssignVendorsResult, type VendorWorkbookRow } from '../../shared/schemas/assignment.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
@@ -103,7 +103,7 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
     vendorStatus: r.vendorStatus,
     vendorContactEmail: r.vendorContactEmail,
     ccEmails: r.ccEmails,
-    changeColour: r.changeColour ?? DEFAULT_VENDOR_CHANGE_COLOUR,
+    changeColour: resolveChangeColour(r.changeColour),
     assignmentStatus: r.assignmentStatus,
     assignedAt: r.assignedAt.toISOString(),
     vendorWorkbookId: r.vendorWorkbookId,

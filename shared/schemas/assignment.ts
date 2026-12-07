@@ -6,11 +6,14 @@ import { MAX_CC_EMAILS } from '../emails.js';
 export const MAX_VENDORS_PER_ASSIGNMENT = 50;
 
 /** Default colours: cells a vendor changes after allotment, and cells changed by anyone else (e.g. the Admin). */
-export const DEFAULT_VENDOR_CHANGE_COLOUR = '#f5c2ee';
+export const DEFAULT_VENDOR_CHANGE_COLOUR = '#fff9c4';
+/** The earlier default (light magenta). Files allotted with it keep working but now show the new default, very light yellow. */
+export const LEGACY_VENDOR_CHANGE_COLOUR = '#f5c2ee';
+export const resolveChangeColour = (stored: string | null | undefined): string => (!stored || stored.toLowerCase() === LEGACY_VENDOR_CHANGE_COLOUR ? DEFAULT_VENDOR_CHANGE_COLOUR : stored);
 export const OTHER_CHANGE_COLOUR = '#fecaca';
 /** Pastel choices offered to the Admin when a file is first allotted. */
 export const CHANGE_COLOUR_CHOICES = [
-  { name: 'Light magenta (default)', hex: DEFAULT_VENDOR_CHANGE_COLOUR },
+  { name: 'Very light yellow (default)', hex: DEFAULT_VENDOR_CHANGE_COLOUR },
   { name: 'Light blue', hex: '#bfdbfe' },
   { name: 'Light green', hex: '#bbf7d0' },
   { name: 'Light purple', hex: '#ddd6fe' },
@@ -21,7 +24,7 @@ export const CHANGE_COLOUR_CHOICES = [
 export const assignVendorsSchema = z.object({
   vendorIds: z.array(z.uuid()).min(1, 'Select at least one vendor').max(MAX_VENDORS_PER_ASSIGNMENT),
   /** Colour for the cells the vendor changes later. Used only when the file is first allotted. */
-  changeColour: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #f5c2ee').optional(),
+  changeColour: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #fff9c4').optional(),
 });
 export type AssignVendorsInput = z.infer<typeof assignVendorsSchema>;
 
