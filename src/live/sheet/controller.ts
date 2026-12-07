@@ -601,6 +601,8 @@ export class SheetController {
     if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
     // Row heights always follow the content: a drag on a row border, or a column width change, is answered by fitting again.
     if (/set-worksheet-row-height|set-worksheet-col-width/.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
+    // ...and so is any change to what the cells hold or how they look (typing, paste, clear, undo/redo, wrap, font, merge, row/column changes).
+    if (/set-range-values|clear-selection|delete-range|insert-(row|col|range)|remove-(row|col)|move-(rows|cols|range)|set-style|set-text-wrap|merge|set-(bold|italic|underline|strike|font)|numfmt/i.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
     if (/row-auto-height|row-is-auto-height|set-worksheet-row-height/.test(String(e.id))) return; // sizes are display only, never an edit
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
@@ -1149,9 +1151,13 @@ export class SheetController {
       const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
       const bold = { stroke: '#1f2937', strokeWidth: 3 };
       // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
-      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(255, 251, 214, 0.55)';
+      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(255, 249, 196, 0.5)';
       if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
-      if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: shade }));
+      if (frozenCols > 0) {
+        // Same shade as the frozen rows: the boundary line spans the full height, the shade only the part below the frozen rows (no double shading in the corner).
+        this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: 'rgba(0, 0, 0, 0)' }));
+        if (data.rowCount > frozenRows) this.touchedDisposers.push(fSheet.getRange(frozenRows, 0, data.rowCount - frozenRows, frozenCols).highlight({ ...none, fill: shade }));
+      }
       if (!this.showChanges && this.o.mode === 'admin') return;
       const rowIdx = new Map<string, number>();
       const colIdx = new Map<string, number>();

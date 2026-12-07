@@ -66,23 +66,17 @@ export const SHEET_FONT_SIZE = 9;
 
 /**
  * Display rules applied to every worksheet when it is opened (before the baseline is taken, so they are not edits):
- * Calibri throughout; size 9 everywhere except the frozen rows and columns (the header part), which keep the size the
- * master gives them; "Point closed" (any case) light green and centred.
+ * Calibri 9 in EVERY cell (frozen part included, whatever the uploaded file said); "Point closed" (any case) light green
+ * and centred. Existing workbooks follow the same rule because it is applied on load, not stored.
  */
 export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
-  const { freezeRows, freezeColumns } = doc.config;
   const styles: Record<string, Style> = {};
-  const nineKey = (k: string) => `${k}__9`;
-  for (const [k, st] of Object.entries(doc.styles)) {
-    styles[k] = { ...st, ff: SHEET_FONT }; // keeps the master's size: used by the frozen part
-    styles[nineKey(k)] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
-  }
+  for (const [k, st] of Object.entries(doc.styles)) styles[k] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
   const cells = doc.cells.map((c) => {
-    const frozen = c.r < freezeRows || c.c < freezeColumns;
-    let s = c.s && !frozen ? nineKey(c.s) : c.s;
+    let s = c.s;
     if (isOkWord(c.v)) {
       const key = `${s ?? ''}__ok`;
-      styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, ...(frozen ? {} : { fs: SHEET_FONT_SIZE }), bg: { rgb: OK_BG }, ht: 2 };
+      styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, bg: { rgb: OK_BG }, ht: 2 };
       s = key;
     }
     return s === c.s ? c : { ...c, s };

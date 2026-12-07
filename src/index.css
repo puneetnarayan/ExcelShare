@@ -134,6 +134,16 @@
   table thead th { color: var(--color-navy-600); }
 }
 
+/* ---------- Spreadsheet screens (Admin and vendor): light pastel buttons, very light orange on hover, light orange when pressed ---------- */
+[data-testid='sheet-engine'] .btn { box-shadow: none; color: var(--color-navy-900); }
+[data-testid='sheet-engine'] .btn-primary { background: #d6e4ff; border-color: #b9cffb; }
+[data-testid='sheet-engine'] .btn-secondary { background: #e3f4ea; border-color: #c4e6d1; }
+[data-testid='sheet-engine'] .btn-ghost { background: #f1ebfb; border-color: #e0d4f5; }
+[data-testid='sheet-engine'] .btn-danger { background: #fde0e4; border-color: #f8c2ca; color: #9f1239; }
+[data-testid='sheet-engine'] .btn:hover:not(:disabled) { background: #ffedd5; border-color: #fed7aa; color: #7c2d12; }
+[data-testid='sheet-engine'] .btn:active:not(:disabled) { background: #fdba74; border-color: #fb923c; color: #431407; }
+[data-testid='sheet-engine'] .btn:disabled { background: #eef0f4; border-color: #e1e5ec; color: #9aa5b8; }
+
 /* ---------- Search box: the typed words (and their matches in the results) are coloured and blink slowly ---------- */
 @keyframes search-blink {
   0%, 100% { opacity: 1; }

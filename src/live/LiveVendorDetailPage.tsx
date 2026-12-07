@@ -62,14 +62,16 @@ export function LiveVendorDetailPage() {
       </Button>
       <Button
         variant="secondary"
+        title="Forgot password? Creates a new temporary password for this user (shown once). Their old password stops working and they must choose a new one at next sign-in."
         onClick={() =>
           void run(async () => {
+            if (!window.confirm(`Create a new temporary password for ${u.email}? Their current password will stop working and they will be signed out.`)) return;
             const r = await adminApi.resetUserPassword(u.id);
             setSecret({ email: r.user.email, password: r.temporaryPassword });
           })
         }
       >
-        Reset password
+        Forgot password · give temporary password
       </Button>
       {u.isActive && <TrashButton label={`Delete user ${u.email}`} onClick={() => setDeleting({ id: u.id, name: u.email })} />}
       {otherVendors.length > 0 && (

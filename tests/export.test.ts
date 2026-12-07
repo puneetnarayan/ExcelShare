@@ -63,7 +63,7 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getCell('D2').value).toEqual(new Date('2026-12-04T00:00:00.000Z'));
     expect(ws.getCell('D2').numFmt).toBe('yyyy-mm-dd');
     const head = ws.getCell('A1');
-    expect(head.font).toMatchObject({ bold: true, italic: true, size: 14, color: { argb: 'FFFFFFFF' } });
+    expect(head.font).toMatchObject({ bold: true, italic: true, size: 9, name: 'Calibri', color: { argb: 'FFFFFFFF' } });
     expect(head.fill).toMatchObject({ type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } });
     expect(head.alignment).toMatchObject({ horizontal: 'center', vertical: 'middle', wrapText: true });
     expect(head.border.bottom).toMatchObject({ style: 'thin' });
@@ -109,7 +109,7 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(s.fill).toMatchObject({ fgColor: { argb: 'FFAABBCC' } });
     expect(s.border?.top).toMatchObject({ style: 'medium', color: { argb: 'FF00FF00' } });
     expect(s.alignment).toMatchObject({ horizontal: 'right', vertical: 'bottom' });
-    expect(toExcelStyle(undefined)).toEqual({});
+    expect(toExcelStyle(undefined)).toEqual({ font: { name: 'Calibri', size: 9 } });
   });
 });
 

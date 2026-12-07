@@ -76,7 +76,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
       return { t: line, b: line, r: line, l: left ? { s: 8, cl: { rgb: BLOCK_LINE } } : line };
     };
     const sty = (base: Style | undefined, over: Style): string => {
-      const merged: Style = { tb: 3, vt: 1, ...(base ?? {}), ...over };
+      const merged: Style = { tb: 3, vt: 1, ...(base ?? {}), ff: 'Calibri', fs: 9, ...over };
       const key = JSON.stringify(merged);
       let id = cache.get(key);
       if (!id) {
