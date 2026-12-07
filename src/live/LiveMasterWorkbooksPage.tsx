@@ -28,6 +28,7 @@ export function LiveMasterWorkbooksPage() {
   const [categoryId, setCategoryId] = useState('');
   const [connKey, setConnKey] = useState(0);
   const [editing, setEditing] = useState<AdminMasterWorkbook | null>(null);
+  const [renaming, setRenaming] = useState<AdminMasterWorkbook | null>(null);
   const connections = useConnections(connKey);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -110,9 +111,23 @@ export function LiveMasterWorkbooksPage() {
               header: 'Workbook',
               cell: (w) => (
                 <div>
-                  <Link to={`/admin/workbooks/${w.id}`}>
-                    {w.name}
-                  </Link>
+                  <div className="flex items-center gap-1.5">
+                    <Link to={`/admin/workbooks/${w.id}`}>{w.name}</Link>
+                    {w.status !== 'ARCHIVED' && (
+                      <button
+                        type="button"
+                        title="Rename this workbook"
+                        aria-label={`Rename workbook ${w.code}`}
+                        data-testid={`rename-${w.code}`}
+                        onClick={() => setRenaming(w)}
+                        className="rounded p-0.5 text-navy-500 hover:bg-orange-100 hover:text-navy-900"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
                   <p className="font-mono text-xs text-navy-500">{w.code}</p>
                   {w.description && <p className="max-w-md truncate text-xs text-navy-500">{w.description}</p>}
                 </div>
@@ -169,6 +184,21 @@ export function LiveMasterWorkbooksPage() {
           defaultCategoryId={categoryId}
           onCancel={() => setImporting(false)}
           onDone={(id) => navigate(`/admin/workbooks/${id}`)}
+        />
+      )}
+      {renaming && (
+        <WorkbookForm
+          initial={{ name: renaming.name, code: renaming.code, description: renaming.description ?? '', categoryId: renaming.categoryId }}
+          categories={categories.data?.categories ?? []}
+          submitLabel="Rename workbook"
+          onCancel={() => setRenaming(null)}
+          onSubmit={async (v) => {
+            await adminApi.updateWorkbook(renaming.id, { name: v.name, ...(v.code && v.code !== renaming.code ? { code: v.code } : {}), description: v.description });
+            push('success', `Renamed to “${v.name}”. It now shows this name everywhere, including vendor pages and e-mails sent from now on.`);
+            setRenaming(null);
+            reload();
+            setConnKey((k) => k + 1);
+          }}
         />
       )}
       {editing && (
