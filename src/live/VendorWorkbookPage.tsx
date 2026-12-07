@@ -195,6 +195,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
             <LazySheetEngine
               key={`${id}-${reloadKey}`}
               mode="vendor"
+              adminView={admin}
               cacheKey={id}
               onLoaded={(s) => void (admin ? adminApi.recordLoad('vendor', id, s) : vendorApi.recordLoad(id, s)).catch(() => undefined)}
               docs={loaded.data?.docs ?? []}

@@ -89,6 +89,8 @@ export interface EngineApi {
 export interface ControllerOptions {
   container: HTMLElement;
   mode: Mode;
+  /** Vendor mode only: the Admin is looking at a vendor's workbook (no vendor restrictions except adding/removing rows and columns). */
+  adminView?: boolean;
   api: EngineApi;
   onState(state: SaveState): void;
   onSelection(info: SelectionInfo | null): void;
@@ -136,6 +138,9 @@ interface SheetState {
 
 // Univer command groups the vendor guard must stop. Matched on the command id.
 const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|hide|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
+
+/** Admin viewing a vendor's workbook: only structural changes stay blocked; formatting and every cell of the table are open. */
+const ADMIN_VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|set-worksheet-(name|hide|order)|remove-sheet|insert-sheet|copy-sheet|data-validation|sort|set-defined|set-col-data|set-row-data/i;
 
 const newId = () => crypto.randomUUID();
 const colLetters = (i: number) => {
@@ -1536,13 +1541,17 @@ export class SheetController {
       if (/set-range-values|clear-selection|paste|cut|delete|insert|remove|move|merge/.test(id)) return cancel('This workbook is read-only.');
       return;
     }
-    if (VENDOR_BLOCKED.test(id)) return cancel('You can only fill in the cells that are open for you.');
+    const adminView = !!this.o.adminView;
+    if ((adminView ? ADMIN_VENDOR_BLOCKED : VENDOR_BLOCKED).test(id)) return cancel(adminView ? 'Rows and columns cannot be added or removed in a vendor workbook.' : 'You can only fill in the cells that are open for you.');
     if (/set-range-values|clear-selection-content|clear-selection-all|paste|cut/.test(id) && id.startsWith('sheet.command')) {
       const sheetId = e.params?.subUnitId ?? this.activeSheetId();
       const sheet = this.sheetData(sheetId);
       const targets = this.targetCells(e.params, sheetId);
       for (const t of targets) {
-        if (!accessAt(sheet, t.r, t.c).editable) return cancel('That cell is locked. You can only edit the highlighted open cells.');
+        if (adminView) {
+          // The Admin may edit every cell of the table, locked or hidden for the vendor; only the empty area around it is off limits.
+          if (!sheet.rowData?.[t.r]?.custom?.id || !sheet.columnData?.[t.c]?.custom?.id) return cancel('That cell is outside the table. Rows and columns cannot be added in a vendor workbook.');
+        } else if (!accessAt(sheet, t.r, t.c).editable) return cancel('That cell is locked. You can only edit the highlighted open cells.');
         if (t.value !== undefined) {
           const message = this.validate(sheet, t.r, t.c, t.value);
           if (message) return cancel(message);

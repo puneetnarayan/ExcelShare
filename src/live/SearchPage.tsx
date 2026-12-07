@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SEARCH_COLUMNS, SEARCH_LABEL, parseSearch, type SearchKind } from '@shared/search-query';
 import { Link } from '@/components/ui/AppLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/auth/AuthContext';
+import { addRecentSearch, clearRecentSearches, loadRecentSearches } from '@/lib/recent-searches';
 import { Marked, SearchField, useSearchResults, useSlashFocus } from './search-ui';
 
 const ADMIN_KINDS: SearchKind[] = ['vendor', 'package', 'workbook', 'vendor-workbook', 'email'];
@@ -15,6 +16,14 @@ export function SearchPage() {
   const parsed = useMemo(() => parseSearch(value), [value]);
   const { hits, truncated, busy, error } = useSearchResults(value, true);
   useSlashFocus(input);
+  const [recent, setRecent] = useState<string[]>(() => loadRecentSearches());
+  // A search counts as "recent" once the box has rested on it and it found something.
+  useEffect(() => {
+    const q = value.trim();
+    if (q.length < 2 || busy || hits.length === 0) return;
+    const t = window.setTimeout(() => setRecent(addRecentSearch(q)), 1200);
+    return () => window.clearTimeout(t);
+  }, [value, busy, hits.length]);
   const isAdmin = state.status === 'authenticated' && state.user.role === 'ADMIN';
   const kinds: SearchKind[] = isAdmin ? ADMIN_KINDS : ['vendor-workbook'];
   const total = hits.length;
@@ -27,6 +36,21 @@ export function SearchPage() {
         <p className="mt-1 text-xs text-navy-500">A space between words means AND; the word OR between words means either. Shortcuts: <kbd>/</kbd> to this box, <kbd>Shift+Alt+F</kbd> to open this page.</p>
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+      {!value.trim() && recent.length > 0 && (
+        <div className="mt-4" data-testid="recent-searches">
+          <div className="mb-1 flex items-center gap-3 text-xs text-navy-500">
+            <span className="font-semibold text-navy-700">Recent searches</span>
+            <button type="button" className="underline" data-testid="recent-clear" onClick={() => { clearRecentSearches(); setRecent([]); }}>Clear</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {recent.map((r) => (
+              <button key={r} type="button" data-testid="recent-search" className="rounded-full border border-navy-200 bg-white px-3 py-1 text-sm text-navy-800 hover:bg-orange-50" onClick={() => { setValue(r); input.current?.focus(); }}>
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {!value.trim() && <p className="mt-4 text-sm text-navy-500">Start typing to see matches.</p>}
       {value.trim() && !busy && !error && total === 0 && <p className="mt-4 text-sm text-navy-500">No matches.</p>}
       {kinds.map((kind) => {
@@ -45,7 +69,7 @@ export function SearchPage() {
                     <tr key={`${h.kind}-${h.id}`} className="border-t border-navy-100 hover:bg-orange-50">
                       {h.fields.map((f, i) => (
                         <td key={i} className="px-3 py-1.5 align-top">
-                          {i === 0 ? <Link to={h.to}><Marked text={f} parsed={parsed} /></Link> : <Marked text={f} parsed={parsed} />}
+                          {i === 0 ? <Link to={h.to} onClick={() => setRecent(addRecentSearch(value))}><Marked text={f} parsed={parsed} /></Link> : <Marked text={f} parsed={parsed} />}
                         </td>
                       ))}
                     </tr>
