@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -13,6 +14,7 @@ import { ErrorNote, FormRow } from './ui';
 
 export function LiveCategoriesPage() {
   const { data, error, loading, reload } = useLoad(() => adminApi.listCategories(), []);
+  const workbooks = useLoad(() => adminApi.listMasterWorkbooks(), []);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -78,7 +80,28 @@ export function LiveCategoriesPage() {
                   </div>
                 ),
             },
-            { header: 'Master workbooks', cell: (c) => c.workbookCount },
+            {
+              header: 'Master workbooks',
+              cell: (c) => {
+                const list = (workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id);
+                return (
+                  <div>
+                    <span className="text-xs text-navy-500">{c.workbookCount}</span>
+                    {list.length > 0 && (
+                      <ul className="mt-0.5 space-y-0.5">
+                        {list.map((w) => (
+                          <li key={w.id}>
+                            <Link to={`/admin/workbooks/${w.id}`} data-testid={`package-workbook-${w.code}`} className="text-sm">
+                              {w.name}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              },
+            },
             { header: 'Status', cell: (c) => <Badge tone={statusTone(c.status)}>{c.status}</Badge> },
             {
               header: 'Actions',
