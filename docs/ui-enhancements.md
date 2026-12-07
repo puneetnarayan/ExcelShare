@@ -127,3 +127,13 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
   at the ends, as Excel does. Ctrl+Alt+PageDown / PageUp do the same. Browsers reserve Ctrl+PageUp/PageDown for switching
   browser tabs, so in real Chrome/Edge/Firefox the page may never receive them; Ctrl+Alt is the fallback. Keys are ignored
   while a cell or the formula bar is being edited.
+
+## Batch 16: shortcuts, compact rows, load log
+
+- All the Excel-style keys are in (`controller.ts` `onKeyDownCapture`): Ctrl+End, Ctrl+Shift+Home/End, Ctrl+Space, Shift+Space,
+  Ctrl+A, Ctrl+Backspace, Ctrl+G / F5 (asks for a cell address), Alt+PageDown/PageUp, Shift+F10, Ctrl+S. Ctrl+Arrow,
+  Ctrl+Shift+Arrow, Ctrl+F, Ctrl+Z/Y, Ctrl+C/X/V, Ctrl+D/R, Delete and F2 already worked in the engine. Shift+Alt+C toggles Compact.
+- "⌨ Shortcuts" button in the workbook toolbar lists them; the Shift+Alt ones are shown in their own purple.
+- Compact now also shortens rows (one-line and empty rows 18 px, wrapped rows keep their full auto-fit height).
+- Admin loads are written to the activity log as `workbook.loaded` with the file name and seconds (no migration; stored in
+  `metadata`). They show under "Show all" on the dashboard log.

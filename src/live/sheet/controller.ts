@@ -38,6 +38,8 @@ import {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+const COMPACT_ROW_HEIGHT = 18; // compact view: one-line and empty rows
+const SINGLE_LINE_MAX = 26; // rows up to this height (the default is 24) count as one line
 export type Mode = 'admin' | 'vendor';
 
 interface HeaderDate {
@@ -380,19 +382,139 @@ export class SheetController {
   }
 
   // ================================================================ keyboard
-  /** Excel-style keys Univer does not provide: Ctrl+Home (go to A1) and Ctrl+PageUp/PageDown (previous/next worksheet). */
+  /**
+   * Excel-style keys Univer does not provide. Ctrl+Arrow, Ctrl+Shift+Arrow, Ctrl+F, Ctrl+Z/Y, Ctrl+C/X/V, Ctrl+D/R and
+   * Delete already work natively and are left alone. All of these are ignored while a cell or the formula bar is being edited
+   * (Ctrl+S excepted: it saves from anywhere).
+   */
   private onKeyDownCapture = (e: KeyboardEvent) => {
-    if (e.shiftKey || e.metaKey || !e.ctrlKey || isTyping(e.target)) return;
-    if (e.key === 'Home' && !e.altKey) {
+    if (e.metaKey) return;
+    const k = e.key;
+    const handled = (fn: () => void) => {
       e.preventDefault();
       e.stopPropagation();
-      this.goToA1();
-    } else if ((e.key === 'PageUp' || e.key === 'PageDown') ) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.stepSheet(e.key === 'PageDown' ? 1 : -1);
-    }
+      fn();
+    };
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && k.toLowerCase() === 's') return handled(() => void this.flush());
+    if (isTyping(e.target)) return;
+    const ctrl = e.ctrlKey && !e.altKey;
+    if (ctrl && !e.shiftKey && k === 'Home') return handled(() => this.goToA1());
+    if (e.ctrlKey && (k === 'PageUp' || k === 'PageDown') && !e.shiftKey) return handled(() => this.stepSheet(k === 'PageDown' ? 1 : -1));
+    if (ctrl && !e.shiftKey && k === 'End') return handled(() => this.goToLastCell(false));
+    if (ctrl && e.shiftKey && k === 'Home') return handled(() => this.extendTo(0, 0));
+    if (ctrl && e.shiftKey && k === 'End') return handled(() => this.goToLastCell(true));
+    if (ctrl && !e.shiftKey && k === ' ') return handled(() => this.selectLine('col'));
+    if (!e.ctrlKey && !e.altKey && e.shiftKey && k === ' ') return handled(() => this.selectLine('row'));
+    if (ctrl && !e.shiftKey && k.toLowerCase() === 'a') return handled(() => this.selectAll());
+    if (ctrl && !e.shiftKey && k === 'Backspace') return handled(() => this.scrollToActive());
+    if ((ctrl && !e.shiftKey && k.toLowerCase() === 'g') || (!e.ctrlKey && !e.altKey && !e.shiftKey && k === 'F5')) return handled(() => this.goToDialog());
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && (k === 'PageDown' || k === 'PageUp')) return handled(() => this.pageSideways(k === 'PageDown' ? 1 : -1));
+    if (e.shiftKey && !e.ctrlKey && !e.altKey && k === 'F10') return handled(() => this.openContextMenuAtActive());
   };
+
+  private activeCell(): { row: number; col: number } {
+    const r = this.wb.getActiveSheet().getSelection()?.getActiveRange()?.getRange();
+    return { row: r?.startRow ?? 0, col: r?.startColumn ?? 0 };
+  }
+
+  /** The last row and column that hold a value (what Excel calls the last used cell). */
+  private lastUsed(): { row: number; col: number } {
+    const fs = this.wb.getActiveSheet();
+    const data = (this.sheetData(this.activeSheetId())?.cellData ?? {}) as Record<string, Record<string, { v?: unknown; f?: unknown }>>;
+    let row = 0;
+    let col = 0;
+    for (const [r, cols] of Object.entries(data)) {
+      for (const [c, cell] of Object.entries(cols ?? {})) {
+        if (cell && ((cell.v !== undefined && cell.v !== null && cell.v !== '') || cell.f)) {
+          row = Math.max(row, Number(r));
+          col = Math.max(col, Number(c));
+        }
+      }
+    }
+    return { row: Math.min(row, fs.getMaxRows() - 1), col: Math.min(col, fs.getMaxColumns() - 1) };
+  }
+
+  private goToLastCell(extend: boolean) {
+    const fs = this.wb.getActiveSheet();
+    const end = this.lastUsed();
+    if (!extend) {
+      fs.getRange(end.row, end.col).activate();
+      fs.scrollToCell?.(end.row, end.col);
+      return;
+    }
+    const from = this.activeCell();
+    fs.getRange(from.row, from.col, Math.max(1, end.row - from.row + 1), Math.max(1, end.col - from.col + 1)).activate();
+  }
+
+  /** Extends the selection from the active cell to the given cell (Ctrl+Shift+Home). */
+  private extendTo(row: number, col: number) {
+    const fs = this.wb.getActiveSheet();
+    const from = this.activeCell();
+    const top = Math.min(row, from.row);
+    const left = Math.min(col, from.col);
+    fs.getRange(top, left, Math.abs(from.row - row) + 1, Math.abs(from.col - col) + 1).activate();
+  }
+
+  private selectLine(kind: 'row' | 'col') {
+    const fs = this.wb.getActiveSheet();
+    const at = this.activeCell();
+    if (kind === 'col') fs.getRange(0, at.col, fs.getMaxRows(), 1).activate();
+    else fs.getRange(at.row, 0, 1, fs.getMaxColumns()).activate();
+  }
+
+  private selectAll() {
+    const fs = this.wb.getActiveSheet();
+    fs.getRange(0, 0, fs.getMaxRows(), fs.getMaxColumns()).activate();
+  }
+
+  private scrollToActive() {
+    const at = this.activeCell();
+    this.wb.getActiveSheet().scrollToCell?.(at.row, at.col);
+  }
+
+  /** Ctrl+G / F5: asks for a cell such as C12 and goes there. */
+  private goToDialog() {
+    const typed = window.prompt('Go to cell (for example C12):', '');
+    const m = /^\s*\$?([A-Za-z]{1,3})\$?(\d{1,6})\s*$/.exec(typed ?? '');
+    if (!m) {
+      if (typed) this.o.onNotice(`"${typed.trim()}" is not a cell address. Type a column letter and a row number, such as C12.`);
+      return;
+    }
+    let col = 0;
+    for (const ch of m[1]!.toUpperCase()) col = col * 26 + (ch.charCodeAt(0) - 64);
+    col -= 1;
+    const row = Number(m[2]) - 1;
+    const fs = this.wb.getActiveSheet();
+    if (row < 0 || row >= fs.getMaxRows() || col >= fs.getMaxColumns()) {
+      this.o.onNotice(`${m[1]!.toUpperCase()}${m[2]} is outside this worksheet.`);
+      return;
+    }
+    fs.getRange(row, col).activate();
+    fs.scrollToCell?.(row, col);
+  }
+
+  /** Alt+PageDown / Alt+PageUp: one screen to the right / left. */
+  private pageSideways(dir: 1 | -1) {
+    const fs = this.wb.getActiveSheet();
+    const vis = fs.getVisibleRange?.();
+    const step = Math.max(1, vis ? vis.endColumn - vis.startColumn : 5);
+    const at = this.activeCell();
+    const col = Math.min(fs.getMaxColumns() - 1, Math.max(0, at.col + dir * step));
+    fs.getRange(at.row, col).activate();
+    fs.scrollToCell?.(at.row, col);
+  }
+
+  /** Shift+F10: opens the right-click menu on the active cell. */
+  private openContextMenuAtActive() {
+    const fs = this.wb.getActiveSheet();
+    const at = this.activeCell();
+    const rect = fs.getRange(at.row, at.col).getCellRect?.();
+    const canvas = this.o.container.querySelector('canvas');
+    if (!rect || !canvas) return;
+    const x = rect.left + Math.min(rect.width, 40) / 2;
+    const y = rect.top + rect.height / 2;
+    canvas.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+  }
 
   goToA1() {
     const fs = this.wb.getActiveSheet();
@@ -750,14 +872,39 @@ export class SheetController {
    */
   private autofitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private scheduleAutofit(univerId: string) {
+    if (this.shrinkingRows) return;
     clearTimeout(this.autofitTimers.get(univerId));
     this.autofitTimers.set(univerId, setTimeout(() => !this.destroyed && this.autofitRows(univerId), 60));
+  }
+  /** Compact view: rows that fit on one line (and empty rows) get a shorter height; wrapped rows keep their full height. */
+  private shrinkingRows = false;
+  private tightenRows(fSheet: any, n: number) {
+    this.shrinkingRows = true;
+    try {
+      let start = -1;
+      const flush = (end: number) => {
+        if (start >= 0) fSheet.setRowHeightsForced(start, end - start, COMPACT_ROW_HEIGHT);
+        start = -1;
+      };
+      for (let r = 0; r < n; r++) {
+        const h = fSheet.getRowHeight(r);
+        if (h > COMPACT_ROW_HEIGHT && h <= SINGLE_LINE_MAX) {
+          if (start < 0) start = r;
+        } else flush(r);
+      }
+      flush(n);
+    } finally {
+      this.shrinkingRows = false;
+    }
   }
   private autofitRows(univerId: string) {
     try {
       const fSheet = this.fSheet(univerId);
       const n = this.sheetData(univerId)?.rowCount ?? 0;
-      if (fSheet && n > 0) fSheet.setRowAutoHeight(0, n);
+      if (fSheet && n > 0) {
+        fSheet.setRowAutoHeight(0, n);
+        if (this.compactOn) this.tightenRows(fSheet, n);
+      }
     } catch (err) {
       if (import.meta.env.DEV) console.error('autofit failed', err);
     }

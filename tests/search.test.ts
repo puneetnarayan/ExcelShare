@@ -107,6 +107,28 @@ describe('admin search endpoint', () => {
   });
 });
 
+describe('workbook load time in the activity log', () => {
+  async function post(body: unknown, cookie: string) {
+    const h = resolveRoute('/api/admin/workbook-loads')!;
+    const res = await h.route.handle(new Request(`${ORIGIN}/api/admin/workbook-loads`, { method: 'POST', headers: { host: 'bhq.example.test', origin: ORIGIN, 'x-forwarded-proto': 'https', 'content-type': 'application/json', cookie }, body: JSON.stringify(body) }), openDb, h.params);
+    return { status: res.status, body: (await res.json().catch(() => null)) as any };
+  }
+  it('stores the file name and seconds, and shows them in the log', async () => {
+    const [wb] = await db.select({ id: s.masterWorkbooks.id, code: s.masterWorkbooks.code, name: s.masterWorkbooks.name }).from(s.masterWorkbooks).limit(1);
+    const res = await post({ kind: 'master', id: wb!.id, seconds: 2.34 }, adminCookie);
+    expect(res.status).toBe(200);
+    expect(res.body.recorded).toBe(true);
+    const log = await call('/api/admin/logs?scope=all', adminCookie);
+    const entry = (log.body.entries as any[]).find((e) => e.action === 'workbook.loaded');
+    expect(entry.fileName).toBe(`${wb!.code} ${wb!.name}`);
+    expect(entry.loadSeconds).toBe(2.3);
+  });
+  it('refuses vendors and bad input', async () => {
+    expect([401, 403]).toContain((await post({ kind: 'master', id: '00000000-0000-4000-8000-000000000000', seconds: 1 }, abbCookie)).status);
+    expect((await post({ kind: 'master', id: 'nope', seconds: 1 }, adminCookie)).status).toBe(422);
+  });
+});
+
 describe('tab identity', () => {
   it('gives each screen its own icon and name', () => {
     expect(identityFor('/admin/vendors')).toEqual({ title: 'Vendors', icon: '🏢' });

@@ -19,3 +19,11 @@ export const activityQuerySchema = z.object({
   vendorId: z.uuid().optional(),
   masterWorkbookId: z.uuid().optional(),
 });
+
+/** Admin only: how long a workbook took to open (link pressed -> displayed). */
+export const workbookLoadSchema = z.object({
+  kind: z.enum(['master', 'vendor']),
+  id: z.uuid(),
+  seconds: z.number().min(0).max(3600),
+});
+export type WorkbookLoadInput = z.infer<typeof workbookLoadSchema>;

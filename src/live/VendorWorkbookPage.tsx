@@ -6,6 +6,7 @@ import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { ApiError } from '@/lib/api';
+import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-api';
 import { ExportDialog } from './editor/ExportDialog';
@@ -195,6 +196,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               key={`${id}-${reloadKey}`}
               mode="vendor"
               cacheKey={id}
+              onLoaded={admin ? (s) => void adminApi.recordLoad('vendor', id, s).catch(() => undefined) : undefined}
               docs={loaded.data?.docs ?? []}
               vendorVersions={loaded.data?.versions}
               api={engineApi}

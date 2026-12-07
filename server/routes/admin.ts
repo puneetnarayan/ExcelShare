@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { activityQuerySchema, reminderSchema } from '../../shared/schemas/activity.js';
+import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
 import { notificationLog } from '../db/schema/index.js';
 import { getReminder, listActivity, runScheduledJob, setReminder, workbookHistory } from '../services/activity.js';
 import { notifyAdmin } from '../services/notifications.js';
@@ -68,7 +68,7 @@ import {
   updateWorkbook,
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
-import { listLogs, pruneActivityLogs } from '../services/audit-log.js';
+import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
 import { connectionsReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, setAssignmentCc } from '../services/assignments.js';
 import { addReviewColumn } from '../services/review-columns.js';
@@ -97,6 +97,13 @@ const logsRoute = defineRoute({
       void pruneActivityLogs(db); // keeps the newest 1000 entries; best effort
       return { ...(await listLogs(db, scope)) };
     },
+  }),
+});
+const workbookLoadRoute = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'dashboard:read' },
+    body: workbookLoadSchema,
+    handler: async (c) => ({ recorded: await recordWorkbookLoad(c.db, c.auth.user, c.body, meta(c)) }),
   }),
 });
 const dashboard = defineRoute({
@@ -481,6 +488,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/dashboard', route: dashboard },
   { pattern: '/api/admin/search', route: searchRoute },
   { pattern: '/api/admin/logs', route: logsRoute },
+  { pattern: '/api/admin/workbook-loads', route: workbookLoadRoute },
   { pattern: '/api/admin/vendors', route: vendorsCollection },
   { pattern: '/api/admin/vendors/:id', route: vendorItem },
   { pattern: '/api/admin/vendors/:id/users', route: vendorUsers },

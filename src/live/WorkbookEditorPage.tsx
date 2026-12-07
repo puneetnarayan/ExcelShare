@@ -135,6 +135,7 @@ export function WorkbookEditorPage() {
             <LazySheetEngine
               key={`${id}-${reloadKey}`}
               mode="admin"
+              onLoaded={(s) => void adminApi.recordLoad('master', id, s).catch(() => undefined)}
               docs={docs.data ?? []}
               api={engineApi}
               readOnly={archivedWorkbook}

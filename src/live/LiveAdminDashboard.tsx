@@ -55,7 +55,7 @@ function LogCard() {
         <div className="max-h-96 overflow-y-auto">
           <table className="w-full text-left text-xs" data-testid="log-table">
             <thead className="sticky top-0 bg-navy-50 text-navy-600">
-              <tr><th className="px-3 py-1">When</th><th className="px-3 py-1">Action</th><th className="px-3 py-1">By</th><th className="px-3 py-1">Vendor</th></tr>
+              <tr><th className="px-3 py-1">When</th><th className="px-3 py-1">Action</th><th className="px-3 py-1">By</th><th className="px-3 py-1">Vendor</th><th className="px-3 py-1">File / load time</th></tr>
             </thead>
             <tbody className="divide-y divide-navy-100">
               {data.entries.map((a) => (
@@ -64,6 +64,7 @@ function LogCard() {
                   <td className="px-3 py-1 font-mono text-navy-800">{a.action}</td>
                   <td className="px-3 py-1">{a.actor ?? 'system'}</td>
                   <td className="px-3 py-1">{a.vendor ?? ''}</td>
+                  <td className="px-3 py-1">{a.fileName ? `${a.fileName}${a.loadSeconds !== null ? ` - loaded in ${a.loadSeconds.toFixed(1)} s` : ''}` : ''}</td>
                 </tr>
               ))}
             </tbody>

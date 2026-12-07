@@ -6,6 +6,7 @@ import { secondsSincePress } from '@/lib/load-timer';
 import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
 import { ConfigPanel } from './ConfigPanel';
+import { ShortcutsButton } from './shortcuts';
 import { SheetController, type ControllerOptions, type EngineApi, type Mode, type SaveState, type SelectionInfo } from './controller';
 import type { LoadedDocument } from './adapter';
 
@@ -24,6 +25,8 @@ export interface SheetEngineProps {
   /** Called when the user must reload (conflict). */
   onReload: () => void;
   onController?: (c: SheetController | null) => void;
+  /** Admin only: called once the workbook is displayed, with the seconds since the link was pressed. */
+  onLoaded?: (seconds: number) => void;
   /** Placed first in the toolbar row (the page's menu button). */
   toolbarLeading?: ReactNode;
   /** Label of the explicit save button (vendors: "Save draft"). */
@@ -72,7 +75,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, reviewCells, cacheKey, onReload, onController, toolbarLeading, saveLabel = 'Save now' }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, reviewCells, cacheKey, onReload, onController, onLoaded, toolbarLeading, saveLabel = 'Save now' }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -131,7 +134,9 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         if (cancelled) return;
         c.setCompact(true, { silent: true });
         setPanelController(c);
-        setLoadedIn(secondsSincePress());
+        const took = secondsSincePress();
+        setLoadedIn(took);
+        if (auth.status === 'authenticated' && auth.user.role === 'ADMIN') onLoaded?.(took);
         setReady(true);
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
         onController?.(c);
@@ -167,6 +172,24 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       setColourOpen(false);
     },
   );
+
+  // Alt+Shift+C toggles Compact / Uncompact (works wherever the focus is on the page).
+  const compactRef = useRef(compact);
+  useEffect(() => {
+    compactRef.current = compact;
+  }, [compact]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!ready || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== 'KeyC') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const next = !compactRef.current;
+      setCompact(next);
+      controller.current?.setCompact(next);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [ready]);
 
   useEffect(() => {
     if (!notice) return;
@@ -284,7 +307,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
             </Button>
           )}
           {auth.status === 'authenticated' && auth.user.role === 'ADMIN' && loadedIn !== null && (
-            <span data-testid="load-time" className="rounded bg-navy-50 px-2 py-0.5 text-xs text-navy-700" title="Time from pressing the link to the workbook being displayed">
+            <span data-testid="load-time" className="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-navy-900 ring-1 ring-orange-300" title="Time from pressing the link to the workbook being displayed">
               ⏱ Loaded in {loadedIn.toFixed(1)} s
             </span>
           )}
@@ -299,10 +322,11 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
               setCompact(next);
               controller.current?.setCompact(next);
             }}
-            title={compact ? 'Uncompact: back to the original column widths (display only)' : 'Compact: narrower columns to see more on the screen (display only). Row heights always fit the content.'}
+            title={compact ? 'Uncompact (Shift+Alt+C): back to the original column widths (display only)' : 'Compact: narrower columns to see more on the screen (display only). Row heights always fit the content.'}
           >
             <span aria-hidden="true">↕ </span>{compact ? 'Uncompact' : 'Compact'}
           </Button>
+          <ShortcutsButton disabled={!ready} />
           <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
             <span aria-hidden="true">🔍 </span>Search
           </Button>
