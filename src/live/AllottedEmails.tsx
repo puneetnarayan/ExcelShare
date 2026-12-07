@@ -3,8 +3,8 @@ import { useLoad } from '@/lib/use-load';
 import type { ConnectionAssignment, ConnectionsReport } from '@shared/schemas/reports';
 
 /** Loads the assignment/e-mail connections once per page; failures only hide the e-mail columns. */
-export function useConnections(): ConnectionsReport | null {
-  const { data } = useLoad(() => adminApi.connectionsReport(), []);
+export function useConnections(refreshKey = 0): ConnectionsReport | null {
+  const { data } = useLoad(() => adminApi.connectionsReport(), [refreshKey]);
   return data ?? null;
 }
 
