@@ -75,3 +75,13 @@ export async function exportComparison(cmp: Comparison, format: ExportFormat, op
   const bytes = format === 'xlsx' ? await (await import('./xlsx.js')).buildComparisonXlsx(cmp, options, exportedBy) : await (await import('./pdf.js')).buildComparisonPdf(cmp, options, exportedBy);
   return finish(bytes, [safePart(cmp.master.code), 'vendor_comparison'], format, 'comparison', cmp.master.id);
 }
+
+/** Downloads the comparison exactly as shown in the compare view (same worksheets, columns, cells and colours) as an Excel file. */
+export async function exportComparisonView(cmp: Comparison, sheets: ExportSheet[]): Promise<string> {
+  const data: WorkbookExport = {
+    info: { title: `Vendor comparison: ${cmp.master.name}`, facts: [['Package', cmp.master.name], ['Exported', stamp()]] },
+    sheets,
+  };
+  const bytes = await (await import('./xlsx.js')).buildWorkbookXlsx(data, { infoSheet: false });
+  return finish(bytes, [safePart(cmp.master.code), 'compare_view'], 'xlsx', 'comparison', cmp.master.id);
+}
