@@ -66,18 +66,26 @@ export const SHEET_FONT_SIZE = 9;
 
 /**
  * Display rules applied to every worksheet when it is opened (before the baseline is taken, so they are not edits):
- * Calibri 9 throughout (the size and font in the master's own cell styles are overridden),
- * "Point closed" (any case) light green and centred.
+ * Calibri throughout; size 9 everywhere except the frozen rows and columns (the header part), which keep the size the
+ * master gives them; "Point closed" (any case) light green and centred.
  */
 export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
+  const { freezeRows, freezeColumns } = doc.config;
   const styles: Record<string, Style> = {};
-  for (const [k, st] of Object.entries(doc.styles)) styles[k] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
-  const okKey = (base: string | null | undefined) => `${base ?? ''}__ok`;
+  const nineKey = (k: string) => `${k}__9`;
+  for (const [k, st] of Object.entries(doc.styles)) {
+    styles[k] = { ...st, ff: SHEET_FONT }; // keeps the master's size: used by the frozen part
+    styles[nineKey(k)] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
+  }
   const cells = doc.cells.map((c) => {
-    if (!isOkWord(c.v)) return c;
-    const key = okKey(c.s);
-    styles[key] ??= { ...(c.s ? styles[c.s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, bg: { rgb: OK_BG }, ht: 2 };
-    return { ...c, s: key };
+    const frozen = c.r < freezeRows || c.c < freezeColumns;
+    let s = c.s && !frozen ? nineKey(c.s) : c.s;
+    if (isOkWord(c.v)) {
+      const key = `${s ?? ''}__ok`;
+      styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, ...(frozen ? {} : { fs: SHEET_FONT_SIZE }), bg: { rgb: OK_BG }, ht: 2 };
+      s = key;
+    }
+    return s === c.s ? c : { ...c, s };
   });
   // Row heights always follow the content, so a stored height is dropped before the baseline is taken (it is never an edit).
   const rows = doc.rows.map((r) => (r.height === null ? r : { ...r, height: null }));

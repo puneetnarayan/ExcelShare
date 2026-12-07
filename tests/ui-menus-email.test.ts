@@ -322,9 +322,10 @@ describe('worksheet display rules', () => {
     const { normaliseDocument } = await import('../src/live/sheet/adapter.js');
     for (const w of ['Point closed', 'POINT CLOSED', ' point closed ']) expect(isOkWord(w)).toBe(true);
     for (const w of ['Noted', 'Agreed', 'Noted for compliance', 'Not point closed', 'closed', '', null, 5]) expect(isOkWord(w)).toBe(false);
-    const doc = normaliseDocument({ sheetId: 's', name: 'S', revision: 0, columns: [], rows: [], cells: [{ r: 0, c: 0, v: 'POINT closed', s: 'a' }, { r: 0, c: 1, v: 'x', s: 'a' }], styles: { a: { ff: 'Arial', fs: 12 } }, config: { merges: [], freezeRows: 0, freezeColumns: 0 } } as never);
-    expect(doc.styles.a).toMatchObject({ ff: 'Calibri', fs: 9 }); // size is fixed at 9 whatever the master's cell says
+    const doc = normaliseDocument({ sheetId: 's', name: 'S', revision: 0, columns: [], rows: [], cells: [{ r: 3, c: 3, v: 'POINT closed', s: 'a' }, { r: 3, c: 4, v: 'x', s: 'a' }, { r: 0, c: 3, v: 'Title', s: 'a' }, { r: 5, c: 0, v: 'side', s: 'a' }], styles: { a: { ff: 'Arial', fs: 12 } }, config: { merges: [], freezeRows: 1, freezeColumns: 1 } } as never);
     expect(doc.styles[doc.cells[0]!.s!]).toMatchObject({ ff: 'Calibri', ht: 2, bg: { rgb: '#dcfce7' }, fs: 9 });
-    expect(doc.cells[1]!.s).toBe('a');
+    expect(doc.styles[doc.cells[1]!.s!]).toMatchObject({ ff: 'Calibri', fs: 9 }); // outside the frozen part: always 9
+    expect(doc.styles[doc.cells[2]!.s!]).toMatchObject({ ff: 'Calibri', fs: 12 }); // frozen row: the master's size
+    expect(doc.styles[doc.cells[3]!.s!]).toMatchObject({ ff: 'Calibri', fs: 12 }); // frozen column: the master's size
   });
 });

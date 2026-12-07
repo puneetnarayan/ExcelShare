@@ -57,8 +57,9 @@ describe('search query language', () => {
     expect(parseSearch('OR abb OR').groups).toEqual([['abb']]);
     expect(matchesSearch(parseSearch('   '), 'anything')).toBe(false);
   });
-  it('lower-case "or" is an ordinary word', () => {
-    expect(parseSearch('abb or siemens').groups).toEqual([['abb', 'or', 'siemens']]);
+  it('"or" in any case is OR', () => {
+    expect(parseSearch('abb or siemens').groups).toEqual([['abb'], ['siemens']]);
+    expect(parseSearch('abb Or siemens').groups).toEqual([['abb'], ['siemens']]);
   });
   it('marks each typed word with its position', () => {
     const parts = highlightParts(parseSearch('abb plc'), 'ABB PLC Master');

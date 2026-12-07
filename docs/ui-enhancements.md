@@ -99,7 +99,7 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - **E-mails searched**: vendor contact e-mails, vendor users' log-in e-mails and Cc lists. The Cc lists need migration 0006; until it is applied the search just leaves them out.
 - **`/` jumps to the search bar.** Not while typing in a field, a cell or the formula bar; on a spreadsheet page it works when the grid merely has the focus (the keystroke is not passed to the grid, so it never starts a cell edit).
 - **While the cursor is in the box the field turns pastel yellow.** The first four words are coloured cyan, pastel magenta, orange, light green; they blink slowly (off with "reduce motion") and the same colours mark the matches in the results.
-- **Logic**: a space between words is AND; the word `OR` (capitals) is OR, and AND binds tighter (`abb plc OR siemens` = (abb AND plc) OR siemens). Lower-case "or" is an ordinary word. Matching is case-insensitive "contains".
+- **Logic**: a space between words is AND; the word `OR` (any case, so `or` too) is OR, and AND binds tighter (`abb plc OR siemens` = (abb AND plc) OR siemens). Matching is case-insensitive "contains".
 - **Tab title and favicon**: every screen sets the tab title from its link name (for example "Vendors · BHQ") and its own emoji favicon (SVG data URI, allowed by the CSP); workbook, vendor and compare pages put the real name in front ("ABB · Vendor · BHQ"). Emoji favicons render in current Chrome and Firefox; I have not verified Safari.
 
 ## Batch 12: Search page
@@ -140,8 +140,8 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 
 ## Batch 17: fixed font size, plain edits, load times for everyone
 
-- Worksheets are Calibri 9 everywhere, also where the master's own cell styles set another size (this replaces the
-  "a size set in the master is kept" rule of batch 10). It is applied before the baseline, so it is not an edit.
+- Worksheets are Calibri 9 everywhere except the frozen rows/columns (the header part), which keep the size the master gives
+  them (this refines the "a size set in the master is kept" rule of batch 10). Cells outside the frozen part are always 9. It is applied before the baseline, so it is not an edit.
 - Bold, italic, underline and strike-through are switched off (menu, toolbar, Ctrl+B/I/U). Anything typed or pasted is
   plain text: an edit made in a formatted cell is rewritten without the old formatting.
 - Every workbook load is written to the activity log as `workbook.loaded` (file name, seconds, user): Admin master editor,

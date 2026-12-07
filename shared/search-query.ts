@@ -1,7 +1,7 @@
 /**
  * Search-box query language, shared by the server (what to return) and the UI (what to colour).
  *  - Words separated by spaces are ANDed:  "abb plc"      -> must contain both.
- *  - The word OR (capitals) means either side: "abb OR siemens", "abb plc OR siemens".
+ *  - The word OR (any case: OR, or, Or) means either side: "abb OR siemens", "abb plc OR siemens".
  *    AND binds tighter than OR, so "a b OR c" is (a AND b) OR c.
  *  - Matching is case-insensitive "contains".
  */
@@ -19,7 +19,7 @@ export function parseSearch(raw: string): ParsedSearch {
   const groups: string[][] = [[]];
   const terms: string[] = [];
   for (const w of words) {
-    if (w === 'OR') {
+    if (w.toUpperCase() === 'OR') {
       if (groups[groups.length - 1]!.length) groups.push([]);
       continue;
     }
