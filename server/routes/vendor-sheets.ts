@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { activityEndSchema, activityHeartbeatSchema, activityStartSchema } from '../../shared/schemas/activity.js';
+import { activityEndSchema, activityHeartbeatSchema, activityStartSchema, ownLoadSchema } from '../../shared/schemas/activity.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { notFound } from '../http/errors.js';
 import { createRouter } from '../http/router.js';
 import { defineRoute, endpoint } from '../http/route.js';
+import { recordOwnWorkbookLoad } from '../services/audit-log.js';
 import { emailSubmissionCopy } from '../services/submission-copy.js';
 import { endActivity, heartbeat, notifySubmitted, startActivity } from '../services/activity.js';
 import {
@@ -94,6 +95,16 @@ const emailMe = defineRoute({
     handler: async (c) => ({ ...(await emailSubmissionCopy(c.db, c.auth.user, param(c.params, 'id'), process.env, new Date(), { self: true })) }),
   }),
 });
+const loadTime = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorActivity:track' },
+    body: ownLoadSchema,
+    handler: async (c) => {
+      await recordOwnWorkbookLoad(c.db, c.auth.user, param(c.params, 'id'), c.body.seconds, meta(c));
+      return { recorded: true };
+    },
+  }),
+});
 const activityStart = defineRoute({
   POST: endpoint({
     policy: { permission: 'vendorActivity:track' },
@@ -124,6 +135,7 @@ export const vendorSheetsRouter = createRouter([
   { pattern: '/api/vendor/workbooks/:id/submit', route: submit },
   { pattern: '/api/vendor/workbooks/:id/email-copy', route: emailCopy },
   { pattern: '/api/vendor/workbooks/:id/email-me', route: emailMe },
+  { pattern: '/api/vendor/workbooks/:id/load-time', route: loadTime },
   { pattern: '/api/vendor/workbooks/:id/activity/start', route: activityStart },
   { pattern: '/api/vendor/workbooks/:id/activity/heartbeat', route: activityHeartbeat },
   { pattern: '/api/vendor/workbooks/:id/activity/end', route: activityEnd },

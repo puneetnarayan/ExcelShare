@@ -25,7 +25,7 @@ export interface SheetEngineProps {
   /** Called when the user must reload (conflict). */
   onReload: () => void;
   onController?: (c: SheetController | null) => void;
-  /** Admin only: called once the workbook is displayed, with the seconds since the link was pressed. */
+  /** Called once the workbook is displayed, with the seconds since the link was pressed. */
   onLoaded?: (seconds: number) => void;
   /** Placed first in the toolbar row (the page's menu button). */
   toolbarLeading?: ReactNode;
@@ -136,7 +136,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         setPanelController(c);
         const took = secondsSincePress();
         setLoadedIn(took);
-        if (auth.status === 'authenticated' && auth.user.role === 'ADMIN') onLoaded?.(took);
+        onLoaded?.(took);
         setReady(true);
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
         onController?.(c);

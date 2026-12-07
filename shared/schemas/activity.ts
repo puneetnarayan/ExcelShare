@@ -22,8 +22,11 @@ export const activityQuerySchema = z.object({
 
 /** Admin only: how long a workbook took to open (link pressed -> displayed). */
 export const workbookLoadSchema = z.object({
-  kind: z.enum(['master', 'vendor']),
+  kind: z.enum(['master', 'vendor', 'compare']),
   id: z.uuid(),
   seconds: z.number().min(0).max(3600),
 });
 export type WorkbookLoadInput = z.infer<typeof workbookLoadSchema>;
+
+/** A vendor user's own workbook load time (the workbook id is in the URL). */
+export const ownLoadSchema = z.object({ seconds: z.number().min(0).max(3600) });

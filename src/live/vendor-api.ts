@@ -53,6 +53,7 @@ export const vendorApi = {
   emailMe: (id: string) => api.post<{ result: 'sent' | 'duplicate' | 'failed' | 'skipped'; to: string[]; cc: string[]; fileName: string; error?: string }>(`/api/vendor/workbooks/${id}/email-me`),
   emailCopy: (id: string) => api.post<{ result: 'sent' | 'duplicate' | 'failed' | 'skipped'; to: string[]; cc: string[]; fileName: string; error?: string }>(`/api/vendor/workbooks/${id}/email-copy`),
   // Activity tracking (Admin notifications / working time). Best effort: callers must ignore failures.
+  recordLoad: (id: string, seconds: number) => api.post<{ recorded: boolean }>(`/api/vendor/workbooks/${id}/load-time`, { seconds }),
   activityStart: (id: string, clientId: string) => api.post<{ tracked: boolean; heartbeatSeconds: number }>(`/api/vendor/workbooks/${id}/activity/start`, { clientId }),
   activityHeartbeat: (id: string, clientId: string, active: boolean) => api.post<{ tracked: boolean; heartbeatSeconds: number }>(`/api/vendor/workbooks/${id}/activity/heartbeat`, { clientId, active }),
   activityEnd: (id: string, clientId: string) => api.post<{ tracked: boolean }>(`/api/vendor/workbooks/${id}/activity/end`, { clientId }, { keepalive: true }),

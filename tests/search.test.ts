@@ -123,6 +123,16 @@ describe('workbook load time in the activity log', () => {
     expect(entry.fileName).toBe(`${wb!.code} ${wb!.name}`);
     expect(entry.loadSeconds).toBe(2.3);
   });
+  it('logs a vendor user\'s own load with their name', async () => {
+    const [vw] = await db.select({ id: s.vendorWorkbooks.id, code: s.vendorWorkbooks.code, name: s.vendorWorkbooks.name }).from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.vendorId, (await db.select({ id: s.vendors.id }).from(s.vendors).where(eq(s.vendors.code, 'ABB')))[0]!.id)).limit(1);
+    const h = resolveRoute(`/api/vendor/workbooks/${vw!.id}/load-time`)!;
+    const res = await h.route.handle(new Request(`${ORIGIN}/api/vendor/workbooks/${vw!.id}/load-time`, { method: 'POST', headers: { host: 'bhq.example.test', origin: ORIGIN, 'x-forwarded-proto': 'https', 'content-type': 'application/json', cookie: abbCookie }, body: JSON.stringify({ seconds: 4.26 }) }), openDb, h.params);
+    expect(res.status).toBe(200);
+    const log = await call('/api/admin/logs?scope=vendor', adminCookie);
+    const entry = (log.body.entries as any[]).find((e) => e.action === 'workbook.loaded');
+    expect(entry).toMatchObject({ fileName: `${vw!.code} ${vw!.name}`, loadSeconds: 4.3, actorRole: 'VENDOR_MEMBER' });
+    expect(entry.actor).toBeTruthy();
+  });
   it('refuses vendors and bad input', async () => {
     expect([401, 403]).toContain((await post({ kind: 'master', id: '00000000-0000-4000-8000-000000000000', seconds: 1 }, abbCookie)).status);
     expect((await post({ kind: 'master', id: 'nope', seconds: 1 }, adminCookie)).status).toBe(422);

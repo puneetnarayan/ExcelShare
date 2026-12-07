@@ -4,6 +4,8 @@ import { activityLogs, masterWorkbooks, users, vendors, vendorWorkbooks } from '
 import type { UserRole } from '../../shared/constants.js';
 import type { WorkbookLoadInput } from '../../shared/schemas/activity.js';
 import { recordActivity } from './audit.js';
+import { loadAccessibleVendorWorkbook } from '../authz/vendor-access.js';
+import type { SessionUser } from '../../shared/schemas/auth.js';
 
 export const LOG_VIEW_LIMIT = 100;
 export const LOG_RETAIN = 1000;
@@ -56,14 +58,27 @@ export async function recordWorkbookLoad(
   meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
 ): Promise<boolean> {
   const seconds = Math.round(input.seconds * 10) / 10;
-  if (input.kind === 'master') {
+  if (input.kind !== 'vendor') {
     const [row] = await db.select({ code: masterWorkbooks.code, name: masterWorkbooks.name }).from(masterWorkbooks).where(eq(masterWorkbooks.id, input.id)).limit(1);
     if (!row) return false;
-    await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'workbook.loaded', entityType: 'master_workbook', entityId: input.id, masterWorkbookId: input.id, metadata: { fileName: `${row.code} ${row.name}`, seconds }, ...meta });
+    const label = input.kind === 'compare' ? `Compare: ${row.code} ${row.name}` : `${row.code} ${row.name}`;
+    await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'workbook.loaded', entityType: 'master_workbook', entityId: input.id, masterWorkbookId: input.id, metadata: { fileName: label, seconds }, ...meta });
     return true;
   }
   const [row] = await db.select({ code: vendorWorkbooks.code, name: vendorWorkbooks.name, vendorId: vendorWorkbooks.vendorId, masterId: vendorWorkbooks.masterWorkbookId }).from(vendorWorkbooks).where(eq(vendorWorkbooks.id, input.id)).limit(1);
   if (!row) return false;
   await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'workbook.loaded', entityType: 'vendor_workbook', entityId: input.id, vendorId: row.vendorId, masterWorkbookId: row.masterId, vendorWorkbookId: input.id, metadata: { fileName: `${row.code} ${row.name}`, seconds }, ...meta });
   return true;
+}
+
+/** A vendor user's own workbook load (404 for someone else's workbook, like every vendor endpoint). */
+export async function recordOwnWorkbookLoad(
+  db: Database,
+  user: SessionUser,
+  vendorWorkbookId: string,
+  seconds: number,
+  meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
+): Promise<void> {
+  const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
+  await recordActivity(db, { actorUserId: user.id, actorRole: user.role, action: 'workbook.loaded', entityType: 'vendor_workbook', entityId: wb.id, vendorId: wb.vendorId, masterWorkbookId: wb.masterWorkbookId, vendorWorkbookId: wb.id, metadata: { fileName: `${wb.code} ${wb.name}`, seconds: Math.round(seconds * 10) / 10 }, ...meta });
 }

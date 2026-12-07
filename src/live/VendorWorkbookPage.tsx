@@ -196,7 +196,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               key={`${id}-${reloadKey}`}
               mode="vendor"
               cacheKey={id}
-              onLoaded={admin ? (s) => void adminApi.recordLoad('vendor', id, s).catch(() => undefined) : undefined}
+              onLoaded={(s) => void (admin ? adminApi.recordLoad('vendor', id, s) : vendorApi.recordLoad(id, s)).catch(() => undefined)}
               docs={loaded.data?.docs ?? []}
               vendorVersions={loaded.data?.versions}
               api={engineApi}

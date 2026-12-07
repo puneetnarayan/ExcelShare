@@ -137,3 +137,13 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 - Compact now also shortens rows (one-line and empty rows 18 px, wrapped rows keep their full auto-fit height).
 - Admin loads are written to the activity log as `workbook.loaded` with the file name and seconds (no migration; stored in
   `metadata`). They show under "Show all" on the dashboard log.
+
+## Batch 17: fixed font size, plain edits, load times for everyone
+
+- Worksheets are Calibri 9 everywhere, also where the master's own cell styles set another size (this replaces the
+  "a size set in the master is kept" rule of batch 10). It is applied before the baseline, so it is not an edit.
+- Bold, italic, underline and strike-through are switched off (menu, toolbar, Ctrl+B/I/U). Anything typed or pasted is
+  plain text: an edit made in a formatted cell is rewritten without the old formatting.
+- Every workbook load is written to the activity log as `workbook.loaded` (file name, seconds, user): Admin master editor,
+  Admin view of a vendor workbook, Compare view (`Compare: <master>`) and the vendors' own workbooks
+  (`POST /api/vendor/workbooks/:id/load-time`). The log's "By" column shows the user.

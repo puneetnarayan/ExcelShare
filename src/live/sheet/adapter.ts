@@ -66,17 +66,17 @@ export const SHEET_FONT_SIZE = 9;
 
 /**
  * Display rules applied to every worksheet when it is opened (before the baseline is taken, so they are not edits):
- * Calibri throughout, "Point closed" (any case) light green and centred. The size defaults to 9
- * through the sheet's default style; a size set in the master's own cell styles is kept.
+ * Calibri 9 throughout (the size and font in the master's own cell styles are overridden),
+ * "Point closed" (any case) light green and centred.
  */
 export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
   const styles: Record<string, Style> = {};
-  for (const [k, st] of Object.entries(doc.styles)) styles[k] = { ...st, ff: SHEET_FONT };
+  for (const [k, st] of Object.entries(doc.styles)) styles[k] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
   const okKey = (base: string | null | undefined) => `${base ?? ''}__ok`;
   const cells = doc.cells.map((c) => {
     if (!isOkWord(c.v)) return c;
     const key = okKey(c.s);
-    styles[key] ??= { ...(c.s ? styles[c.s] : {}), ff: SHEET_FONT, bg: { rgb: OK_BG }, ht: 2 };
+    styles[key] ??= { ...(c.s ? styles[c.s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, bg: { rgb: OK_BG }, ht: 2 };
     return { ...c, s: key };
   });
   // Row heights always follow the content, so a stored height is dropped before the baseline is taken (it is never an edit).

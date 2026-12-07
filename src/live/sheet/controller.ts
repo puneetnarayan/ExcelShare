@@ -563,6 +563,13 @@ export class SheetController {
     this.disposers.push({ dispose: () => this.o.container.removeEventListener('keydown', this.onKeyDownCapture, true) });
     on(E.CommandExecuted, (e: any) => this.onCommandExecuted(e));
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
+    // Bold, italic, underline and strike-through are switched off everywhere (menu, toolbar and Ctrl+B/I/U).
+    on(E.BeforeCommandExecute, (e: any) => {
+      if (/set-range-(bold|italic|underline|stroke)|set-inline-format-(bold|italic|underline|strikethrough)/.test(String(e?.id))) {
+        e.cancel = true;
+        this.o.onNotice('Bold, italic and underline are not used in these worksheets.');
+      }
+    });
     on(E.SelectionChanged, () => this.reportSelection());
     on(E.ActiveSheetChanged, () => {
       this.refreshHeaders(this.activeSheetId());
@@ -638,8 +645,21 @@ export class SheetController {
     try {
       for (const [rk, rowData] of Object.entries((params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
         for (const [ck, cell] of Object.entries(rowData ?? {})) {
-          if (!cell || !('v' in cell)) continue;
+          if (!cell || !('v' in cell || cell.p)) continue;
           const range = fs.getRange(Number(rk), Number(ck));
+          // Anything typed or pasted is plain text: never bold, italic, underlined or struck through. An edit made in a
+          // formatted cell comes back as rich text that carries the old formatting, so it is rewritten as plain text.
+          const runs: any[] = cell.p?.body?.textRuns ?? [];
+          if (runs.some((tr) => tr?.ts && (tr.ts.bl || tr.ts.it || tr.ts.ul?.s || tr.ts.st?.s))) {
+            const text = String(cell.p.body.dataStream ?? '').replace(/\r\n$/, '').replace(/\r\n|\r/g, '\n');
+            range.setValue(text);
+            cell.v = text;
+          }
+          if (cell.v === undefined || (typeof cell.v === 'string' && cell.v !== '')) {
+            range.setFontWeight('normal');
+            range.setFontStyle('normal');
+            range.setFontLine('none');
+          }
           if (isOkWord(cell.v)) {
             range.setBackground(OK_BG);
             range.setHorizontalAlignment('center');
