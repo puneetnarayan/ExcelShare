@@ -11,6 +11,7 @@ import {
   type SaveSheetDocumentInput,
 } from '../../../shared/sheet-document.js';
 import { indexedDbStore, loadMarks, registerPending, saveMarks, type DraftStore } from '../../lib/draft-store.js';
+import { isTyping } from '../../lib/typing.js';
 import {
   accessAt,
   applyAdminDraft,
@@ -378,6 +379,35 @@ export class SheetController {
     return need.rowsNeedingId.length + need.colsNeedingId.length > 0;
   }
 
+  // ================================================================ keyboard
+  /** Excel-style keys Univer does not provide: Ctrl+Home (go to A1) and Ctrl+PageUp/PageDown (previous/next worksheet). */
+  private onKeyDownCapture = (e: KeyboardEvent) => {
+    if (e.shiftKey || e.metaKey || !e.ctrlKey || isTyping(e.target)) return;
+    if (e.key === 'Home' && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.goToA1();
+    } else if ((e.key === 'PageUp' || e.key === 'PageDown') ) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.stepSheet(e.key === 'PageDown' ? 1 : -1);
+    }
+  };
+
+  goToA1() {
+    const fs = this.wb.getActiveSheet();
+    fs.getRange(0, 0).activate();
+    fs.scrollToCell?.(0, 0);
+  }
+
+  /** Activates the next (+1) or previous (-1) worksheet; like Excel it stops at the first and last. */
+  stepSheet(delta: 1 | -1) {
+    const sheets = this.wb.getSheets() as any[];
+    const at = sheets.findIndex((s) => s.getSheetId() === this.activeSheetId());
+    const target = sheets[at + delta];
+    if (target) this.wb.setActiveSheet(target);
+  }
+
   // ================================================================ events
   private wire() {
     const E = this.api.Event;
@@ -407,6 +437,8 @@ export class SheetController {
         window.removeEventListener('offline', onOffline);
       },
     });
+    this.o.container.addEventListener('keydown', this.onKeyDownCapture, true);
+    this.disposers.push({ dispose: () => this.o.container.removeEventListener('keydown', this.onKeyDownCapture, true) });
     on(E.CommandExecuted, (e: any) => this.onCommandExecuted(e));
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
     on(E.SelectionChanged, () => this.reportSelection());

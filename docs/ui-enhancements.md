@@ -118,3 +118,12 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 
 - Workbook views (master, vendor, Admin's view of a vendor workbook, Compare) **open in Compact view**; the button reads **Uncompact** while compact is on and **Compact** when it is off. Compact is display only (columns at ~72 %, minimum 96 px); nothing is saved and the original widths come back when you press Uncompact.
 - **Row heights always fit the content** (wrapped text included). A stored height or a hand-dragged row border is ignored: rows are fitted after load, after every column-width change (including Compact/Uncompact) and again right after a manual resize. Row heights are therefore no longer saved or treated as an edit. Compact no longer shrinks row heights (that would clip content).
+
+## Batch 15: load time and Excel-style keys
+
+- Admins see "⏱ Loaded in X.X s" in the workbook toolbar: time from pressing the link to the workbook being displayed
+  (`src/lib/load-timer.ts`; a link opened in a new tab is measured from the tab's start, a same-tab link from the click).
+- Ctrl+Home goes to A1 (and scrolls there). Ctrl+PageDown / Ctrl+PageUp activate the next / previous worksheet and stop
+  at the ends, as Excel does. Ctrl+Alt+PageDown / PageUp do the same. Browsers reserve Ctrl+PageUp/PageDown for switching
+  browser tabs, so in real Chrome/Edge/Firefox the page may never receive them; Ctrl+Alt is the fallback. Keys are ignored
+  while a cell or the formula bar is being edited.

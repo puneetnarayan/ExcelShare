@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useClickAway } from '@/lib/use-click-away';
 import { formatDateTime } from '@shared/format-datetime';
 import { Button } from '@/components/ui/Button';
+import { secondsSincePress } from '@/lib/load-timer';
 import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
 import { ConfigPanel } from './ConfigPanel';
@@ -82,6 +83,8 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  // Admin only: how long it took from pressing the link to seeing the workbook.
+  const [loadedIn, setLoadedIn] = useState<number | null>(null);
   // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
   const [toolsOpen, setToolsOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
@@ -128,6 +131,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         if (cancelled) return;
         c.setCompact(true, { silent: true });
         setPanelController(c);
+        setLoadedIn(secondsSincePress());
         setReady(true);
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
         onController?.(c);
@@ -278,6 +282,11 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
             >
               {showChanges ? 'Changes: shown' : 'Changes: hidden'}
             </Button>
+          )}
+          {auth.status === 'authenticated' && auth.user.role === 'ADMIN' && loadedIn !== null && (
+            <span data-testid="load-time" className="rounded bg-navy-50 px-2 py-0.5 text-xs text-navy-700" title="Time from pressing the link to the workbook being displayed">
+              ⏱ Loaded in {loadedIn.toFixed(1)} s
+            </span>
           )}
           <Button
             data-testid="compact-toggle"
