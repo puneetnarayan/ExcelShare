@@ -86,6 +86,10 @@ export const adminApi = {
   resetUserPassword: (id: string) =>
     api.post<{ user: AdminUser; temporaryPassword: string }>(`/api/admin/users/${id}/reset-password`),
 
+  purgeVendor: (id: string, confirm: string) => api.delete<{ deleted: true; code: string; name: string }>(`/api/admin/vendors/${id}`, { confirm }),
+  purgeCategory: (id: string, confirm: string) => api.delete<{ deleted: true; code: string; name: string }>(`/api/admin/categories/${id}`, { confirm }),
+  purgeWorkbook: (id: string, confirm: string) => api.delete<{ deleted: true; code: string; name: string }>(`/api/admin/master-workbooks/${id}`, { confirm }),
+
   listCategories: () => api.get<{ categories: AdminCategory[] }>('/api/admin/categories'),
   createCategory: (body: Record<string, unknown>) => api.post<{ category: AdminCategory }>('/api/admin/categories', body),
   updateCategory: (id: string, body: Record<string, unknown>) => api.patch<{ category: AdminCategory }>(`/api/admin/categories/${id}`, body),
