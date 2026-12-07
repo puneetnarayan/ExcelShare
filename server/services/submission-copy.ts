@@ -1,9 +1,10 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { formatDateTime } from '../../shared/format-datetime.js';
 import { buildWorkbookXlsx } from '../../src/lib/export/xlsx.js';
 import type { ExportSheet } from '../../src/lib/export/types.js';
 import type { Database } from '../db/client.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import { submissions, vendorAssignments, vendorWorkbooks, vendors } from '../db/schema/index.js';
 import { conflict } from '../http/errors.js';
 import { sendDirect } from './notifications.js';
@@ -28,13 +29,18 @@ export async function emailSubmissionCopy(db: Database, user: SessionUser, vendo
   const wb = await getVendorWorkbook(db, user, vendorWorkbookId); // 404 if this user may not see it
   const [last] = await db.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id)).orderBy(desc(submissions.roundNumber)).limit(1);
   if (!last && !opts.self) throw conflict('Submit the workbook first; only a submitted workbook can be e-mailed.');
-  const [target] = await db
-    .select({ to: vendors.contactEmail, cc: vendorAssignments.ccEmails, vendorName: vendors.name })
+  const targetWith = (cc: SQL<string[]> | typeof vendorAssignments.ccEmails) =>
+    db
+    .select({ to: vendors.contactEmail, cc, vendorName: vendors.name })
     .from(vendorWorkbooks)
     .innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId))
     .innerJoin(vendorAssignments, eq(vendorAssignments.id, vendorWorkbooks.assignmentId))
     .where(eq(vendorWorkbooks.id, wb.id))
     .limit(1);
+  const [target] = await orUntilMigrated(
+    () => targetWith(vendorAssignments.ccEmails),
+    () => targetWith(sql<string[]>`'{}'::text[]`),
+  );
   const fileName = `${safeName(wb.code)}_${formatDateTime(now).slice(0, 11)}.xlsx`;
   if (!opts.self && !target?.to) throw conflict('No e-mail address is configured for this vendor. Ask the BHQ Admin to add one.');
 

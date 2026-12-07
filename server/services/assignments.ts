@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { buildVendorWorkbookCode } from '../../shared/naming.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, type AssignableVendor, type AssignmentOverview, type AssignmentRow, type AssignVendorsInput, type AssignVendorsResult, type VendorWorkbookRow } from '../../shared/schemas/assignment.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import {
   masterSheets,
   masterWorkbooks,
@@ -49,7 +50,9 @@ async function loadMaster(db: Database, masterId: string) {
 
 export async function getAssignments(db: Database, masterId: string): Promise<AssignmentOverview> {
   const master = await loadMaster(db, masterId);
-  const rows = await db
+  // Cc lists (migration 0006) and the change colour (0008) are left out until those migrations are applied.
+  const rowsWith = (cc: SQL<string[]> | typeof vendorAssignments.ccEmails, colour: SQL<string | null> | typeof vendorAssignments.changeColour) =>
+    db
     .select({
       assignmentId: vendorAssignments.id,
       assignmentStatus: vendorAssignments.status,
@@ -59,8 +62,8 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
       vendorName: vendors.name,
       vendorStatus: vendors.status,
       vendorContactEmail: vendors.contactEmail,
-      ccEmails: vendorAssignments.ccEmails,
-      changeColour: vendorAssignments.changeColour,
+      ccEmails: cc,
+      changeColour: colour,
       vendorWorkbookId: vendorWorkbooks.id,
       workbookCode: vendorWorkbooks.code,
       workbookStatus: vendorWorkbooks.status,
@@ -71,6 +74,10 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
     .innerJoin(vendorWorkbooks, eq(vendorWorkbooks.assignmentId, vendorAssignments.id))
     .where(eq(vendorAssignments.masterWorkbookId, masterId))
     .orderBy(asc(vendors.code));
+  const rows = await orUntilMigrated(
+    () => rowsWith(vendorAssignments.ccEmails, vendorAssignments.changeColour),
+    () => rowsWith(sql<string[]>`'{}'::text[]`, sql<string | null>`null`),
+  );
 
   const wbIds = rows.map((r) => r.vendorWorkbookId);
   const sheetCounts = new Map<string, number>();

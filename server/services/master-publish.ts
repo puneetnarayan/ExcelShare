@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { effectiveCellAccess } from '../../shared/sheet-document.js';
 import { formatDateTime } from '../../shared/format-datetime.js';
 import type { Database } from '../db/client.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import { masterWorkbooks, schemaVersions, vendorAssignments, vendorWorkbooks, vendors } from '../db/schema/index.js';
 import { netChangesSince, publishedAtOf, type CellChange } from './master-changes.js';
 import { appBaseUrl, sendDirect } from './notifications.js';
@@ -62,12 +63,17 @@ export async function announceVersion(db: Database, masterWorkbookId: string, ve
   if (version <= 1 || changes.length === 0) return result;
   try {
     const [master] = await db.select({ name: masterWorkbooks.name, code: masterWorkbooks.code }).from(masterWorkbooks).where(eq(masterWorkbooks.id, masterWorkbookId)).limit(1);
-    const rows = await db
-      .select({ assignmentId: vendorAssignments.id, cc: vendorAssignments.ccEmails, to: vendors.contactEmail, vendorName: vendors.name, wbId: vendorWorkbooks.id, wbCode: vendorWorkbooks.code })
+    const rowsWith = (cc: SQL<string[]> | typeof vendorAssignments.ccEmails) =>
+      db
+      .select({ assignmentId: vendorAssignments.id, cc, to: vendors.contactEmail, vendorName: vendors.name, wbId: vendorWorkbooks.id, wbCode: vendorWorkbooks.code })
       .from(vendorAssignments)
       .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
       .innerJoin(vendorWorkbooks, eq(vendorWorkbooks.assignmentId, vendorAssignments.id))
       .where(and(eq(vendorAssignments.masterWorkbookId, masterWorkbookId), eq(vendorAssignments.status, 'ACTIVE')));
+    const rows = await orUntilMigrated(
+      () => rowsWith(vendorAssignments.ccEmails),
+      () => rowsWith(sql<string[]>`'{}'::text[]`),
+    );
     const base = appBaseUrl(env);
     const tz = env.NOTIFICATION_TIMEZONE?.trim() || 'Asia/Kolkata';
     const visible = changes.filter((c) => c.vendorVisible);

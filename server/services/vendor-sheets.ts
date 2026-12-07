@@ -16,6 +16,7 @@ import {
   type VendorSheetDocument,
 } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import {
   cellChangeHistory,
   masterCells,
@@ -250,7 +251,11 @@ export async function getVendorSheetDocument(
     if (!effectiveCellAccess(master.columns[oldC]!, master.rows[r]!, cellByPos.get(`${r}|${oldC}`)?.p ?? null).visible) continue;
     changed.push({ r, c: newC });
   }
-  const [assignment] = await db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1);
+  // The change colour needs migration 0008; until then the default colour is used.
+  const [assignment] = await orUntilMigrated(
+    () => db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1),
+    async () => [] as { changeColour: string | null }[],
+  );
 
   return {
     vendorWorkbookId: wb.id,

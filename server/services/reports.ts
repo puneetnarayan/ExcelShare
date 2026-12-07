@@ -1,12 +1,15 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import type { ConnectionsReport, IdleReport, IdleRow, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
 import type { Database } from '../db/client.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendorMembers, vendorWorkbooks, vendors } from '../db/schema/index.js';
 
 /** Package = master workbook. Everything here is read-only. */
 
 export async function connectionsReport(db: Database): Promise<ConnectionsReport> {
-  const rows = await db
+  // Cc lists need migration 0006; until it is applied the report shows them as empty.
+  const rowsWith = (cc: SQL<string[]> | typeof vendorAssignments.ccEmails) =>
+    db
     .select({
       assignmentId: vendorAssignments.id,
       status: vendorAssignments.status,
@@ -14,7 +17,7 @@ export async function connectionsReport(db: Database): Promise<ConnectionsReport
       vendorCode: vendors.code,
       vendorName: vendors.name,
       toEmail: vendors.contactEmail,
-      ccEmails: vendorAssignments.ccEmails,
+      ccEmails: cc,
       packageId: masterWorkbooks.id,
       packageCode: masterWorkbooks.code,
       packageName: masterWorkbooks.name,
@@ -24,6 +27,10 @@ export async function connectionsReport(db: Database): Promise<ConnectionsReport
     .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
     .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorAssignments.masterWorkbookId))
     .leftJoin(vendorWorkbooks, eq(vendorWorkbooks.assignmentId, vendorAssignments.id));
+  const rows = await orUntilMigrated(
+    () => rowsWith(vendorAssignments.ccEmails),
+    () => rowsWith(sql<string[]>`'{}'::text[]`),
+  );
   const members = await db
     .select({ email: users.email, name: users.displayName, active: users.isActive, vendorId: vendors.id, vendorName: vendors.name })
     .from(vendorMembers)
