@@ -1,12 +1,12 @@
-import { isClosedText, isPointClosed } from '@shared/compare-status';
-import type { CompareValue, Comparison, ComparisonGridCell } from '@shared/schemas/comparison';
-import type { DocColumn, DocRow } from '@shared/sheet-document';
+import { isClosedText, isPointClosed } from '../../shared/compare-status.js';
+import type { CompareValue, Comparison, ComparisonGridCell } from '../../shared/schemas/comparison.js';
+import type { DocColumn, DocRow } from '../../shared/sheet-document.js';
 import type { LoadedDocument } from './sheet/adapter';
 
 export { isClosedText, isPointClosed };
 /** Pastel header colour per vendor (cycles). */
 export const VENDOR_TINTS = ['#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#ede9fe', '#cffafe', '#ffe4e6', '#e0e7ff'];
-export const FROZEN_BG = '#fffbe0';
+export const FROZEN_BG = '#fffde7';
 export const GREEN_BG = '#dcfce7';
 export const RED_BG = '#fdeeee';
 /** Master content changed after allotment (kept from the workbook views). */
@@ -167,6 +167,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           let bg: string | undefined;
           if (last && !rv) bg = isClosedText(cell.v) ? GREEN_BG : cell.edited || cell.changed ? EDITED_BG : RED_BG;
           else if (cell.changed) bg = CHANGED_BG;
+          else if (rv && cell.edited) bg = EDITED_BG; // stays coloured after the Admin has added a review
           cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg } } : {}), ...(last && !rv ? { bl: 1 } : {}) }) });
         }
         if (rv && r.rowId) {

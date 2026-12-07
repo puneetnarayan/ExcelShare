@@ -88,7 +88,7 @@ export function AppShell() {
   const overlay = rail && open;
 
   return (
-    <div className="flex min-h-screen bg-navy-50/40">
+    <div className="flex min-h-screen bg-[#f6f8fb]">
       <div className={`hidden shrink-0 md:block ${rail ? 'w-11' : 'w-56'}`} aria-hidden="true" />
       <aside
         id="main-menu"
@@ -97,7 +97,7 @@ export function AppShell() {
         data-pinned={prefs.pinned}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
-        className={`fixed inset-y-0 left-0 z-30 hidden flex-col pb-8 border-r border-navy-100 bg-white transition-[width] duration-150 md:flex ${open ? 'w-56' : 'w-11'} ${overlay ? 'shadow-xl' : ''}`}
+        className={`fixed inset-y-0 left-0 z-30 hidden flex-col pb-8 border-r border-navy-100 bg-white shadow-[1px_0_0_rgb(15_23_42/0.02)] transition-[width] duration-150 md:flex ${open ? 'w-56' : 'w-11'} ${overlay ? 'shadow-xl' : ''}`}
       >
         <div className="flex h-11 items-center gap-1 border-b border-navy-100 px-1.5">
           <button
@@ -115,8 +115,8 @@ export function AppShell() {
           {open && (
             <>
               <div className="min-w-0 flex-1 leading-tight">
-                <p className="truncate text-xs font-semibold text-navy-900">BHQ Vendor Mgmt</p>
-                <p className="text-[10px] text-navy-500">JSW Steel</p>
+                <p className="truncate text-[13px] font-semibold tracking-tight text-navy-900">BHQ Vendor Mgmt</p>
+                <p className="text-[10px] uppercase tracking-wider text-navy-500">JSW Steel</p>
               </div>
               <button
                 type="button"
@@ -142,10 +142,10 @@ export function AppShell() {
                 title={item.to.endsWith('/search') ? `${item.label} (${SEARCH_SHORTCUT_LABEL})` : item.label}
                 data-plain
                 aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium ${active ? 'bg-blue-100 text-blue-800' : 'text-blue-700 hover:bg-orange-100 hover:text-orange-800'}`}
+                className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium ${active ? 'bg-navy-50 text-navy-900 shadow-[inset_3px_0_0_var(--color-navy-700)]' : 'text-navy-600 hover:bg-navy-50 hover:text-navy-900'}`}
               >
                 <span aria-hidden="true" className="w-5 shrink-0 text-center text-base">{item.icon}</span>
-                {open && <span className="truncate underline underline-offset-2">{item.label}</span>}
+                {open && <span className="truncate">{item.label}</span>}
               </AppLink>
             );
           })}
@@ -158,7 +158,7 @@ export function AppShell() {
             Preview deployment · connected to the shared live database · create and change only TEST_ records
           </p>
         )}
-        <header className="flex h-11 items-center justify-between gap-3 border-b border-navy-100 bg-white px-3 md:px-5">
+        <header className="flex h-12 items-center justify-between gap-3 border-b border-navy-100 bg-white px-3 shadow-[0_1px_2px_rgb(15_23_42/0.04)] md:px-5">
           <div className="text-sm font-semibold text-navy-900 md:hidden">BHQ Vendor Management</div>
           <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : 'BHQ Department'}</div>
           <div className="flex min-w-0 flex-1 justify-center"><GlobalSearch /></div>

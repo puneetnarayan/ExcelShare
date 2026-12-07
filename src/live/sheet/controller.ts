@@ -1,5 +1,4 @@
 import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
-import { formatHeaderDate } from '../../../shared/header-date.js';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import { checkCellValue } from '../../../shared/cell-values.js';
@@ -49,7 +48,7 @@ interface HeaderDate {
 /** Locked rows/columns get a warm header colour; unlocked columns keep the green one (unlocked rows are left plain). */
 const LOCKED_HEADER = '#fecdd3';
 const OPEN_HEADER = '#d1fae5';
-const ROW_HEADER_WIDTH = 150;
+const ROW_HEADER_WIDTH = 56;
 /** dirty = being written to this device; local = safe on this device, waiting to sync; saving = syncing; saved = on the server. */
 export type SavePhase = 'idle' | 'dirty' | 'local' | 'saving' | 'saved' | 'error' | 'conflict' | 'readonly';
 export interface SaveState {
@@ -134,7 +133,7 @@ interface SheetState {
 }
 
 // Univer command groups the vendor guard must stop. Matched on the command id.
-const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|hide|active|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
+const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|hide|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
 
 const newId = () => crypto.randomUUID();
 const colLetters = (i: number) => {
@@ -215,7 +214,7 @@ export class SheetController {
       locale: LocaleType.EN_US,
       locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default) },
       presets: [
-        core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' || !!this.o.sheetBar } as any } as any),
+        core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' || this.o.mode === 'vendor' || !!this.o.sheetBar } as any } as any),
         dv.UniverSheetsDataValidationPreset(),
         find.UniverSheetsFindReplacePreset(),
       ],
@@ -321,7 +320,7 @@ export class SheetController {
           /* an unreadable cache is ignored; the server copy is shown */
         }
       }
-      const converted = docToUniver(shown, { padded: this.o.mode === 'admin', stylePrefix: `${i}_` });
+      const converted = docToUniver(shown, { padded: true, stylePrefix: `${i}_` });
       Object.assign(styles, converted.styles);
       sheets[server.sheetId] = converted.sheet;
       this.idMap.set(server.sheetId, server.sheetId);
@@ -1150,7 +1149,7 @@ export class SheetController {
       const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
       const bold = { stroke: '#1f2937', strokeWidth: 3 };
       // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
-      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(254, 240, 138, 0.3)';
+      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(255, 251, 214, 0.55)';
       if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
       if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: shade }));
       if (!this.showChanges && this.o.mode === 'admin') return;
@@ -1731,7 +1730,6 @@ export class SheetController {
     if (!fs?.customizeColumnHeader) return;
     try {
       const sheet = this.sheetData(univerId);
-      const d = this.dates.get(univerId);
       const hint = this.vendorLocks.get(univerId);
       if (this.extras.get(univerId)?.plainHeaders) {
         const cols: Record<number, unknown> = {};
@@ -1745,7 +1743,6 @@ export class SheetController {
         return;
       }
       const admin = this.o.mode === 'admin';
-      const label = (h: HeaderDate | undefined) => (h ? ` ${h.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(h.at)}` : '');
       const columnsCfg: Record<number, unknown> = {};
       for (let c = 0; c < sheet.columnCount; c++) {
         const col = columnAt(sheet, c);
@@ -1756,8 +1753,8 @@ export class SheetController {
           continue;
         }
         columnsCfg[c] = locked
-          ? { text: `${colLetters(c)} 🔒${label(d?.cols.get(col.id))}`, backgroundColor: LOCKED_HEADER, fontSize: 11 }
-          : { text: `${colLetters(c)} 🔓${label(d?.cols.get(col.id))}`, backgroundColor: OPEN_HEADER, fontSize: 11 };
+          ? { text: `${colLetters(c)} 🔒`, backgroundColor: LOCKED_HEADER, fontSize: 11 }
+          : { text: `${colLetters(c)} 🔓`, backgroundColor: OPEN_HEADER, fontSize: 11 };
       }
       fs.customizeColumnHeader({ columnsCfg });
       if (fs.customizeRowHeader) {
@@ -1766,8 +1763,7 @@ export class SheetController {
           const row = rowAt(sheet, r);
           if (!row.id) continue;
           const locked = hint?.rows.has(row.id) ? hint.rows.get(row.id)! : row.isLocked;
-          const stamp = d?.rows.get(row.id);
-          const text = `${r + 1}${locked ? ' 🔒' : ''}${stamp ? ` · ${stamp.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(stamp.at)}` : ''}`;
+          const text = `${r + 1}${locked ? ' 🔒' : ''}`;
           rowsCfg[r] = locked ? { text, backgroundColor: LOCKED_HEADER, fontSize: 11 } : { text, fontSize: 11 };
         }
         fs.customizeRowHeader({ headerStyle: { size: ROW_HEADER_WIDTH }, rowsCfg });
