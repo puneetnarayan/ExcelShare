@@ -13,6 +13,7 @@ import { ConfirmDialog } from './editor/ConfirmDialog';
 import { PackageEmails, useConnections } from './AllottedEmails';
 import { ToastRegion, useToasts } from './editor/toasts';
 import { ImportDialog } from './editor/ImportDialog';
+import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
 import { WorkbookForm } from './editor/WorkbookForm';
 import { ErrorNote, SelectField, formatDate } from './ui';
 import { Field } from '@/components/ui/Field';
@@ -25,7 +26,9 @@ export function LiveMasterWorkbooksPage() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const connections = useConnections();
+  const [connKey, setConnKey] = useState(0);
+  const [editing, setEditing] = useState<AdminMasterWorkbook | null>(null);
+  const connections = useConnections(connKey);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [toArchive, setToArchive] = useState<AdminMasterWorkbook | null>(null);
@@ -129,6 +132,11 @@ export function LiveMasterWorkbooksPage() {
                   <Link to={`/admin/workbooks/${w.id}`} data-plain className="btn btn-secondary h-8 px-3 text-sm">
                     {w.status === 'ARCHIVED' ? 'View' : 'Open'}
                   </Link>
+                  {w.status !== 'ARCHIVED' && (
+                    <Button variant="secondary" data-testid={`edit-access-${w.code}`} title="Edit who can open this workbook: add or remove e-mails" onClick={() => setEditing(w)}>
+                      Edit
+                    </Button>
+                  )}
                   {w.status === 'ARCHIVED' ? (
                     <Button variant="ghost" onClick={() => void setArchived(w, false)}>
                       Restore
@@ -161,6 +169,17 @@ export function LiveMasterWorkbooksPage() {
           defaultCategoryId={categoryId}
           onCancel={() => setImporting(false)}
           onDone={(id) => navigate(`/admin/workbooks/${id}`)}
+        />
+      )}
+      {editing && (
+        <AssignVendorsDialog
+          workbookId={editing.id}
+          readOnly={false}
+          onClose={() => {
+            setEditing(null);
+            setConnKey((k) => k + 1);
+          }}
+          onAssigned={(m) => push('success', m)}
         />
       )}
       {toArchive && (
