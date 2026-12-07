@@ -23,6 +23,8 @@ export const CHANGE_COLOUR_CHOICES = [
 
 export const assignVendorsSchema = z.object({
   vendorIds: z.array(z.uuid()).min(1, 'Select at least one vendor').max(MAX_VENDORS_PER_ASSIGNMENT),
+  /** The vendor users (by account) who may open the workbook. Each must belong to one of the chosen vendors. */
+  userIds: z.array(z.uuid()).max(500).optional(),
   /** Colour for the cells the vendor changes later. Used only when the file is first allotted. */
   changeColour: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #fff9c4').optional(),
 });
@@ -31,12 +33,25 @@ export type AssignVendorsInput = z.infer<typeof assignVendorsSchema>;
 export const assignmentCcSchema = z.object({ ccEmails: z.array(emailSchema).max(MAX_CC_EMAILS, `At most ${MAX_CC_EMAILS} Cc addresses`) });
 export type AssignmentCcInput = z.infer<typeof assignmentCcSchema>;
 
+/** Replaces the set of users who may open one vendor workbook. */
+export const assignmentUsersSchema = z.object({ userIds: z.array(z.uuid()).max(500) });
+export type AssignmentUsersInput = z.infer<typeof assignmentUsersSchema>;
+
+export interface AssignableUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: string;
+  isActive: boolean;
+}
 export interface AssignableVendor {
   id: string;
   code: string;
   name: string;
   status: string;
   assigned: boolean;
+  /** Every sign-in account of this vendor, so workbooks can be allotted to individual e-mails. */
+  users: AssignableUser[];
 }
 export interface AssignmentRow {
   assignmentId: string;
@@ -50,6 +65,8 @@ export interface AssignmentRow {
   ccEmails: string[];
   /** Colour (hex) of the cells this vendor changes. */
   changeColour: string;
+  /** The users who can open this workbook (only they see it on the vendor side). */
+  users: AssignableUser[];
   assignmentStatus: string;
   assignedAt: string;
   vendorWorkbookId: string;

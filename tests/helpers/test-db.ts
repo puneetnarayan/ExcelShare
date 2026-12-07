@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -60,6 +60,16 @@ export async function seedWorkbookGraph(db: Database, vendorIds: string[]) {
       .values({ assignmentId: assignment!.id, masterWorkbookId: master!.id, vendorId, code: `BHQ_PLC_V${i}`, name: `BHQ PLC V${i}` })
       .returning();
     workbooks.push(wb!);
+    // Vendor users only see workbooks allotted to their own e-mail: allot this one to every user of the vendor, as the old behaviour did.
+    const members = await db.select({ userId: schema.vendorMembers.userId }).from(schema.vendorMembers).where(eq(schema.vendorMembers.vendorId, vendorId));
+    if (members.length) await db.insert(schema.vendorWorkbookUsers).values(members.map((m) => ({ vendorWorkbookId: wb!.id, userId: m.userId })));
   }
   return { dept: dept!, cat: cat!, master: master!, sheet: sheet!, row: row!, col: col!, workbooks };
+}
+
+/** Ids of every sign-in account of the given vendors (to allot a workbook to all of them, as vendor-side tests need). */
+export async function userIdsOf(db: Database, vendorIds: string[]): Promise<string[]> {
+  if (!vendorIds.length) return [];
+  const rows = await db.select({ u: schema.vendorMembers.userId }).from(schema.vendorMembers).where(inArray(schema.vendorMembers.vendorId, vendorIds));
+  return rows.map((r) => r.u);
 }

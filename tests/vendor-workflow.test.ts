@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database, OpenDatabase } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { resolveRoute } from '../server/routes/index.js';
-import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics } from './helpers/test-db.js';
+import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics, userIdsOf } from './helpers/test-db.js';
 
 const ORIGIN = 'https://bhq.example.test';
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -105,7 +105,7 @@ async function setup() {
   };
   await ok(admin(`/api/admin/sheets/${sheetId}/document`, 'PUT', doc));
   const masterId = b.workbook.id as string;
-  const r = await ok(admin(`/api/admin/master-workbooks/${masterId}/assignments`, 'POST', { vendorIds: [abbId, siemensId] }));
+  const r = await ok(admin(`/api/admin/master-workbooks/${masterId}/assignments`, 'POST', { vendorIds: [abbId, siemensId], userIds: await userIdsOf(db, [abbId, siemensId]) }));
   const wbOf = (code: string) => (r.assignments as any[]).find((a) => a.vendorCode === code).vendorWorkbookId as string;
   return { masterId, sheetId, cItem, cPrice, cMake, cSecret, cNote, rOpen, abbWb: wbOf('ABB'), sieWb: wbOf('SIEMENS') };
 }

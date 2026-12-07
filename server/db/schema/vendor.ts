@@ -83,6 +83,26 @@ export const vendorWorkbooks = pgTable(
   ],
 );
 
+/**
+ * Who may open a vendor workbook. A vendor user sees ONLY the workbooks listed here for their own user id
+ * (the Admin allots workbooks to individual e-mails, not to the vendor as a whole).
+ */
+export const vendorWorkbookUsers = pgTable(
+  'vendor_workbook_users',
+  {
+    id: pk(),
+    vendorWorkbookId: uuid('vendor_workbook_id')
+      .notNull()
+      .references(() => vendorWorkbooks.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('vendor_workbook_users_uq').on(t.vendorWorkbookId, t.userId), index('vendor_workbook_users_user_idx').on(t.userId)],
+);
+
 export const vendorSheets = pgTable(
   'vendor_sheets',
   {

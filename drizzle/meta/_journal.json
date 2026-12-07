@@ -71,6 +71,13 @@
       "when": 1796639326177,
       "tag": "0009_department_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796641376721,
+      "tag": "0010_vendor_workbook_users",
+      "breakpoints": true
     }
   ]
 }

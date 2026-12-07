@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database, OpenDatabase } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { resolveRoute } from '../server/routes/index.js';
-import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics } from './helpers/test-db.js';
+import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics, userIdsOf } from './helpers/test-db.js';
 
 const ORIGIN = 'https://bhq.example.test';
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -115,7 +115,7 @@ async function master(categoryId: string, name: string) {
   );
   return { id: b.workbook.id as string, code: b.workbook.code as string, sheetId, rOpen, rLocked, cItem, cPrice, cSecret };
 }
-const assign = (masterId: string, vendorIds: string[]) => admin(`/api/admin/master-workbooks/${masterId}/assignments`, 'POST', { vendorIds });
+const assign = async (masterId: string, vendorIds: string[]) => admin(`/api/admin/master-workbooks/${masterId}/assignments`, 'POST', { vendorIds, userIds: await userIdsOf(db, vendorIds) });
 const masterCellCount = async () => (await db.select().from(s.masterCells)).length;
 
 describe('Phase 5: vendor assignment and workbook generation', () => {
@@ -126,6 +126,9 @@ describe('Phase 5: vendor assignment and workbook generation', () => {
   it('lists only ACTIVE vendors as assignable', async () => {
     plcCat = await category('BHQ_PLC');
     cctvCat = await category('BHQ_CCTV');
+    // Vendors are separate per department: only the package's own department's vendors are offered.
+    const [cat] = await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.id, plcCat));
+    await db.update(s.vendors).set({ departmentId: cat!.departmentId });
     m1 = await master(plcCat, 'PLC master');
     const o = await ok(admin(`/api/admin/master-workbooks/${m1.id}/assignments`));
     expect(activeAssignable(o).sort()).toEqual(['ABB', 'SIEMENS']);
