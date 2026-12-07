@@ -1,0 +1,172 @@
+import { compareWorkbook } from './comparison.js';
+import { overlayWorkDates } from './work-dates.js';
+import { and, desc, eq } from 'drizzle-orm';
+import { effectiveCellAccess, type CellSettings, type SaveVendorResponsesInput, type VendorSheetDocument, type VendorCell } from '../../shared/sheet-document.js';
+import type { SessionUser } from '../../shared/schemas/auth.js';
+import type { AdminVendorWorkbookDetail, ReviewInput, SubmissionHistoryItem } from '../../shared/schemas/review.js';
+import { assertTestCodeForChange } from '../config/test-records.js';
+import type { Database } from '../db/client.js';
+import { masterWorkbooks, procurementCategories, submissions, users, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
+import { conflict, notFound } from '../http/errors.js';
+import type { AuditMeta } from './admin.js';
+import { recordActivity } from './audit.js';
+import { getSheetDocument } from './sheet-document.js';
+import { listSheetsFor, requireVendorSheet, writeVendorResponses } from './vendor-sheets.js';
+
+/*
+ * Admin side of the vendor workflow: open any vendor's workbook, edit it (including cells locked for vendors), and
+ * review submissions. Nothing here touches master_* tables; every value goes to THAT vendor workbook's responses.
+ */
+
+async function loadWorkbook(db: Database, id: string) {
+  const [wb] = await db.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, id)).limit(1);
+  if (!wb) throw notFound();
+  return wb;
+}
+
+export async function listSubmissionHistory(db: Database, vendorWorkbookId: string): Promise<SubmissionHistoryItem[]> {
+  const rows = await db
+    .select({ s: submissions, by: users.displayName })
+    .from(submissions)
+    .leftJoin(users, eq(users.id, submissions.submittedBy))
+    .where(eq(submissions.vendorWorkbookId, vendorWorkbookId))
+    .orderBy(desc(submissions.roundNumber));
+  return rows.map(({ s, by }) => ({
+    round: s.roundNumber,
+    status: s.status,
+    submittedAt: s.submittedAt.toISOString(),
+    submittedBy: by,
+    reviewedAt: s.reviewedAt?.toISOString() ?? null,
+    reviewComment: s.reviewComment,
+    reopenedAt: s.reopenedAt?.toISOString() ?? null,
+    reopenReason: s.reopenReason,
+  }));
+}
+
+export async function getAdminVendorWorkbook(db: Database, id: string): Promise<AdminVendorWorkbookDetail> {
+  const wb = await loadWorkbook(db, id);
+  const [info] = await db
+    .select({ vendorCode: vendors.code, vendorName: vendors.name, masterName: masterWorkbooks.name, pkgCode: procurementCategories.code, pkgName: procurementCategories.name })
+    .from(vendorWorkbooks)
+    .innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId))
+    .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+    .where(eq(vendorWorkbooks.id, id))
+    .limit(1);
+  return {
+    id: wb.id,
+    code: wb.code,
+    name: wb.name,
+    fileName: `${wb.code}.xlsx`,
+    status: wb.status,
+    vendorId: wb.vendorId,
+    vendorCode: info?.vendorCode ?? '',
+    vendorName: info?.vendorName ?? '',
+    masterWorkbookId: wb.masterWorkbookId,
+    masterWorkbookName: info?.masterName ?? '',
+    packageCode: info?.pkgCode ?? '',
+    packageName: info?.pkgName ?? '',
+    canEdit: true,
+    sheets: await listSheetsFor(db, wb.id),
+    submissions: await listSubmissionHistory(db, wb.id),
+    review: null,
+  };
+}
+
+/**
+ * The Admin's view of one vendor workbook: every column (hidden ones too) and every cell is editable, master formulas are
+ * visible, and this vendor's saved values are laid over the master's. Served in the vendor document format so the same
+ * spreadsheet engine and save path (cell edits keyed by row and column id) are used.
+ */
+export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<VendorSheetDocument> {
+  const wb = await loadWorkbook(db, vendorWorkbookId);
+  const vs = await requireVendorSheet(db, wb.id, masterSheetId);
+  const master = await getSheetDocument(db, masterSheetId);
+  const responses = await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id));
+  const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
+  const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
+
+  // The Admin edits everything, but the header icons still show what is locked FOR THE VENDOR (vendorLocked).
+  const flatCols = master.columns.map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true, vendorLocked: c.owner !== 'VENDOR' || !c.visibleToVendors }));
+  const flatRows = master.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: true, vendorLocked: r.isLocked }));
+  const { columns, rows } = await overlayWorkDates(db, wb.id, vs.id, flatCols, flatRows);
+  const cells: VendorCell[] = [];
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < columns.length; c++) {
+      const m = byPos.get(`${r}|${c}`);
+      const resp = respByKey.get(`${rows[r]!.id}|${columns[c]!.id}`);
+      // The permission flags are the vendor's concern; the Admin edits everything, so they are not sent.
+      let p: CellSettings | undefined;
+      if (m?.p) {
+        const { visible: _v, vendorEditable: _e, ...rest } = m.p;
+        void _v;
+        void _e;
+        if (Object.keys(rest).length) p = rest;
+        // keep the flags out of the access check but remember the cell can still carry rules
+      }
+      const eff = effectiveCellAccess(master.columns[c]!, master.rows[r]!, m?.p ?? null);
+      const fallback = eff.visible && eff.editable ? (m?.p?.defaultValue ?? master.columns[c]!.defaultValue ?? m?.v ?? null) : (m?.v ?? null);
+      const value = resp ? resp.value : fallback;
+      const formula = resp ? resp.formula : m?.f;
+      if (value === null && !formula && !m?.s && !p && !resp) continue;
+      const out: VendorCell = { r, c, v: value };
+      if (formula) out.f = formula;
+      if (m?.s) out.s = m.s;
+      if (p) out.p = p;
+      if (resp) out.ver = resp.version;
+      cells.push(out);
+    }
+  }
+  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: master.config };
+}
+
+export async function saveAdminVendorResponses(db: Database, admin: SessionUser, vendorWorkbookId: string, masterSheetId: string, input: SaveVendorResponsesInput, meta: AuditMeta) {
+  const wb = await loadWorkbook(db, vendorWorkbookId);
+  assertTestCodeForChange(wb.code, 'workbook');
+  return writeVendorResponses(db, admin, wb, masterSheetId, input, meta, true);
+}
+
+/** Approve a submitted workbook, or send it back (request changes / reopen). Previous answers are always kept. */
+export async function reviewVendorWorkbook(db: Database, admin: SessionUser, vendorWorkbookId: string, input: ReviewInput, meta: AuditMeta) {
+  const pre = await loadWorkbook(db, vendorWorkbookId);
+  assertTestCodeForChange(pre.code, 'workbook');
+  if (input.action === 'approve') {
+    // Final approval needs every row to end in "Point closed", written by the Admin.
+    const cmp = await compareWorkbook(db, pre.masterWorkbookId, { vendorIds: [pre.vendorId] });
+    const mine = cmp.vendors.find((v) => v.vendorWorkbookId === vendorWorkbookId);
+    if (mine && mine.rowsClosed < mine.rowsTotal) throw conflict(`Final approval needs every row to end in "Point closed" (${mine.rowsClosed} of ${mine.rowsTotal} rows are closed).`);
+  }
+  return db.transaction(async (tx) => {
+    const [wb] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, vendorWorkbookId)).for('update').limit(1);
+    if (!wb) throw notFound();
+    const [round] = await tx.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id)).orderBy(desc(submissions.roundNumber)).limit(1);
+    const now = new Date();
+    const comment = input.comment?.trim() || null;
+    if (input.action === 'approve') {
+      if (wb.status !== 'SUBMITTED' || !round) throw conflict('Only a submitted workbook can be approved.');
+      await tx.update(submissions).set({ status: 'ACCEPTED', reviewedBy: admin.id, reviewedAt: now, reviewComment: comment }).where(and(eq(submissions.vendorWorkbookId, wb.id), eq(submissions.roundNumber, round.roundNumber)));
+      await tx.update(vendorWorkbooks).set({ status: 'ACCEPTED', updatedAt: now, lastActivityAt: now }).where(eq(vendorWorkbooks.id, wb.id));
+    } else {
+      if ((wb.status !== 'SUBMITTED' && wb.status !== 'ACCEPTED') || !round) throw conflict('Only a submitted or approved workbook can be reopened.');
+      await tx
+        .update(submissions)
+        .set({ status: 'REOPENED', reviewedBy: round.reviewedBy ?? admin.id, reviewedAt: round.reviewedAt ?? now, reviewComment: comment, reopenedBy: admin.id, reopenedAt: now, reopenReason: comment })
+        .where(and(eq(submissions.vendorWorkbookId, wb.id), eq(submissions.roundNumber, round.roundNumber)));
+      await tx.update(vendorWorkbooks).set({ status: 'REOPENED', updatedAt: now, lastActivityAt: now }).where(eq(vendorWorkbooks.id, wb.id));
+    }
+    await recordActivity(tx as unknown as Database, {
+      actorUserId: admin.id,
+      actorRole: admin.role,
+      ...meta,
+      action: input.action === 'approve' ? 'vendor_workbook.approved' : 'vendor_workbook.reopened',
+      entityType: 'vendor_workbook',
+      entityId: wb.id,
+      vendorId: wb.vendorId,
+      vendorWorkbookId: wb.id,
+      masterWorkbookId: wb.masterWorkbookId,
+      metadata: { round: round?.roundNumber, hasComment: !!comment, from: wb.status },
+    });
+    return { status: input.action === 'approve' ? ('ACCEPTED' as const) : ('REOPENED' as const), round: round?.roundNumber ?? null };
+  });
+}
+

@@ -1,0 +1,190 @@
+import { randomUUID } from 'node:crypto';
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import type { Comparison } from '../shared/schemas/comparison.js';
+import { exportFileName, excelSheetNames } from '../src/lib/export/names.js';
+import { buildComparisonPdf, buildWorkbookPdf, displayValue, pdfText } from '../src/lib/export/pdf.js';
+import type { ExportSheet, WorkbookExport } from '../src/lib/export/types.js';
+import { buildComparisonXlsx, buildWorkbookXlsx, toExcelStyle } from '../src/lib/export/xlsx.js';
+import { parseWorkbook } from '../src/live/sheet/xlsx-import.js';
+
+const col = (over: Record<string, unknown> = {}) => ({ id: randomUUID(), header: 'Col', dataType: 'TEXT', owner: 'MASTER', isRequired: false, visibleToVendors: true, width: 88, choices: [] as string[], defaultValue: null, currency: null, validation: null, ...over }) as ExportSheet['columns'][number];
+const row = (over: Record<string, unknown> = {}) => ({ id: randomUUID(), height: null, vendorEditable: null, isRequired: false, allowVendorDelete: false, isLocked: false, ...over }) as ExportSheet['rows'][number];
+
+function sampleSheet(): ExportSheet {
+  return {
+    name: 'Technical: Specs?',
+    columns: [col({ header: 'Item', width: 215 }), col({ header: 'Qty', dataType: 'NUMBER', owner: 'VENDOR', width: 75, validation: { type: 'number', min: 1, max: 100, integer: true } }), col({ header: 'Make', dataType: 'SELECT', owner: 'VENDOR', choices: ['ABB', 'Siemens'], width: 110 }), col({ header: 'Due', dataType: 'DATE', owner: 'VENDOR' })],
+    rows: [row({ height: 40 }), row(), row(), row()],
+    cells: [
+      { r: 0, c: 0, v: 'Heading', s: 'head' },
+      { r: 1, c: 0, v: 'Cable 4mm' },
+      { r: 1, c: 1, v: 10, s: 'num' },
+      { r: 1, c: 2, v: 'ABB' },
+      { r: 1, c: 3, v: '2026-12-04' },
+      { r: 2, c: 0, v: 'Total' },
+      { r: 2, c: 1, v: 10, f: '=SUM(B2:B2)' },
+      { r: 3, c: 0, v: 'Rs 5 ₹ note' },
+    ],
+    styles: {
+      head: { bl: 1, it: 1, fs: 14, cl: { rgb: '#FFFFFF' }, bg: { rgb: '#1F4E78' }, ht: 2, vt: 2, tb: 3, bd: { b: { s: 1, cl: { rgb: '#000000' } } } },
+      num: { n: { pattern: '#,##0.00' } },
+    },
+    config: { merges: [{ r1: 0, r2: 0, c1: 0, c2: 2 }], freezeRows: 1, freezeColumns: 1 },
+  };
+}
+const data = (): WorkbookExport => ({ info: { title: 'PLC master', facts: [['Workbook', 'PLC master (BHQ_PLC)'], ['Status', 'PUBLISHED']] }, sheets: [sampleSheet(), { ...sampleSheet(), name: 'technical: specs?' }] });
+
+describe('Phase 8: file names', () => {
+  it('builds clear, safe names', () => {
+    expect(exportFileName(['BHQ_PLC_ABB'], 'xlsx', new Date(2026, 11, 5))).toBe('BHQ_PLC_ABB_2026-12-05.xlsx');
+    expect(exportFileName(['BHQ PLC', 'vendor comparison'], 'pdf', new Date(2026, 0, 9))).toBe('BHQ_PLC_vendor_comparison_2026-01-09.pdf');
+    expect(exportFileName(['../../etc/passwd'], 'xlsx', new Date(2026, 0, 1))).not.toContain('/');
+  });
+  it('makes Excel-legal unique sheet names', () => {
+    const n = excelSheetNames(['Technical: Specs?', 'technical: specs?', 'A'.repeat(40), '']);
+    expect(n[0]).toBe('Technical_ Specs_');
+    expect(new Set(n.map((x) => x.toLowerCase())).size).toBe(4);
+    expect(n.every((x) => x.length <= 31 && !/[[\]:*?/\\]/.test(x))).toBe(true);
+  });
+});
+
+describe('Phase 8: Excel export of a workbook', () => {
+  it('keeps names, values, formulas, formats, merges, widths, heights, freeze and validation', async () => {
+    const buf = await buildWorkbookXlsx(data(), { infoSheet: true });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Technical_ Specs_', 'technical_ specs_ (2)', 'Export info']);
+    const ws = wb.worksheets[0]!;
+    expect(ws.getCell('A2').value).toBe('Cable 4mm');
+    expect(ws.getCell('B2').value).toBe(10);
+    expect(ws.getCell('B2').numFmt).toBe('#,##0.00');
+    expect(ws.getCell('B3').value).toMatchObject({ formula: 'SUM(B2:B2)', result: 10 });
+    expect(ws.getCell('D2').value).toEqual(new Date('2026-12-04T00:00:00.000Z'));
+    expect(ws.getCell('D2').numFmt).toBe('yyyy-mm-dd');
+    const head = ws.getCell('A1');
+    expect(head.font).toMatchObject({ bold: true, italic: true, size: 14, color: { argb: 'FFFFFFFF' } });
+    expect(head.fill).toMatchObject({ type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } });
+    expect(head.alignment).toMatchObject({ horizontal: 'center', vertical: 'middle', wrapText: true });
+    expect(head.border.bottom).toMatchObject({ style: 'thin' });
+    expect(ws.model.merges).toEqual(['A1:C1']);
+    expect(ws.getColumn(1).width).toBeCloseTo((215 - 5) / 7, 1);
+    expect(ws.getRow(1).height).toBeCloseTo(30, 1); // 40 px
+    expect(ws.views[0]).toMatchObject({ state: 'frozen', xSplit: 1, ySplit: 1 });
+    expect(ws.getCell('C2').dataValidation).toMatchObject({ type: 'list', formulae: ['"ABB,Siemens"'] });
+    expect(ws.getCell('B2').dataValidation).toMatchObject({ type: 'whole', operator: 'between', formulae: [1, 100] });
+  });
+
+  it('adds an info sheet that lists every column with its owner and options', async () => {
+    const buf = await buildWorkbookXlsx(data(), { infoSheet: true });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const info = wb.getWorksheet('Export info')!;
+    const text = JSON.stringify(info.getSheetValues());
+    expect(text).toContain('PLC master (BHQ_PLC)');
+    expect(text).toContain('Make');
+    expect(text).toContain('Vendor');
+    expect(text).toContain('ABB, Siemens');
+    const without = new ExcelJS.Workbook();
+    await without.xlsx.load(await buildWorkbookXlsx(data(), { infoSheet: false }));
+    expect(without.worksheets).toHaveLength(2);
+  });
+
+  it('round-trips through the importer (values, formula, merge, freeze)', async () => {
+    const buf = await buildWorkbookXlsx({ ...data(), sheets: [sampleSheet()] }, { infoSheet: false });
+    const res = await parseWorkbook(buf, 'x.xlsx');
+    expect(res.errors).toEqual([]);
+    const doc = res.sheets[0]!.doc;
+    const at = (r: number, c: number) => doc.cells.find((x) => x.r === r && x.c === c);
+    expect(at(1, 0)?.v).toBe('Cable 4mm');
+    expect(at(2, 1)?.f).toBe('=SUM(B2:B2)');
+    expect(doc.config.merges).toEqual([{ r1: 0, r2: 0, c1: 0, c2: 2 }]);
+    expect(doc.config.freezeRows).toBe(1);
+    expect(doc.config.freezeColumns).toBe(1);
+  });
+
+  it('maps Univer styles to Excel styles (colours as rgb(), borders, wrap)', () => {
+    const s = toExcelStyle({ cl: { rgb: 'rgb(255, 0, 0)' }, bg: { rgb: '#abc' }, bd: { t: { s: 8, cl: { rgb: '#00ff00' } } }, ul: { s: 1 }, st: { s: 1 }, ht: 3, vt: 3 });
+    expect(s.font).toMatchObject({ color: { argb: 'FFFF0000' }, underline: true, strike: true });
+    expect(s.fill).toMatchObject({ fgColor: { argb: 'FFAABBCC' } });
+    expect(s.border?.top).toMatchObject({ style: 'medium', color: { argb: 'FF00FF00' } });
+    expect(s.alignment).toMatchObject({ horizontal: 'right', vertical: 'bottom' });
+    expect(toExcelStyle(undefined)).toEqual({});
+  });
+});
+
+const comparison = (): Comparison => ({
+  master: { id: randomUUID(), name: 'PLC master', code: 'BHQ_PLC_MASTER', status: 'PUBLISHED', categoryCode: 'BHQ_PLC', categoryName: 'PLC' },
+  sheets: [{ id: 's1', name: 'Technical' }],
+  assigned: [],
+  vendors: [
+    { vendorWorkbookId: 'w1', vendorId: 'v1', vendorCode: 'ABB', vendorName: 'ABB', workbookCode: 'BHQ_PLC_ABB', fileName: 'BHQ_PLC_ABB.xlsx', status: 'SUBMITTED', submission: { round: 1, status: 'SUBMITTED', submittedAt: '2026-12-05T10:00:00Z' }, lastActivityAt: null, inputCells: 4, filledCells: 4, completionPct: 100, requiredCells: 2, requiredFilled: 2, pendingRequired: 0, rowsTotal: 0, rowsClosed: 0 },
+    { vendorWorkbookId: 'w2', vendorId: 'v2', vendorCode: 'SIE', vendorName: 'Siemens', workbookCode: 'BHQ_PLC_SIE', fileName: 'BHQ_PLC_SIE.xlsx', status: 'IN_PROGRESS', submission: null, lastActivityAt: null, inputCells: 4, filledCells: 2, completionPct: 50, requiredCells: 2, requiredFilled: 1, pendingRequired: 1, rowsTotal: 0, rowsClosed: 0 },
+  ],
+  lines: [
+    { sheetId: 's1', sheetName: 'Technical', rowId: 'r1', columnId: 'c1', row: 1, field: 'Price', dataType: 'NUMBER', required: true, context: [{ header: 'Item', value: 'Cable' }], values: [100, 90], diff: 'different', lowest: [1], highest: [0] },
+    { sheetId: 's1', sheetName: 'Technical', rowId: 'r1', columnId: 'c2', row: 1, field: 'Make', dataType: 'TEXT', required: false, context: [{ header: 'Item', value: 'Cable' }], values: ['ABB', null], diff: 'partial', lowest: [], highest: [] },
+    { sheetId: 's1', sheetName: 'Technical', rowId: 'r2', columnId: 'c1', row: 2, field: 'Price', dataType: 'NUMBER', required: true, context: [{ header: 'Item', value: 'Lamp ₹' }], values: [50, null], diff: 'partial', lowest: [], highest: [] },
+    { sheetId: 's1', sheetName: 'Technical', rowId: 'r2', columnId: 'c2', row: 2, field: 'Make', dataType: 'TEXT', required: false, context: [{ header: 'Item', value: 'Lamp ₹' }], values: ['X', 'X'], diff: 'same', lowest: [], highest: [] },
+  ],
+  grid: [],
+  totals: { lines: 4, different: 1, partial: 2, same: 1, empty: 0 },
+  truncated: false,
+});
+
+describe('Phase 8: comparison report', () => {
+  it('Excel: summary, comparison with differences / lowest / pending, and a pending list', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildComparisonXlsx(comparison(), { summary: true, lines: 'all', pending: true }, 'Admin'));
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Summary', 'Comparison', 'Pending fields']);
+    const sum = JSON.stringify(wb.getWorksheet('Summary')!.getSheetValues());
+    expect(sum).toContain('Siemens');
+    expect(sum).toContain('In progress');
+    expect(sum).toContain('Round 1: submitted');
+    const cmp = wb.getWorksheet('Comparison')!;
+    expect(cmp.getRow(1).values).toEqual([undefined, 'Item', 'Worksheet', 'Row', 'Field', 'Mandatory', 'ABB (ABB)', 'Siemens (SIE)', 'Result']);
+    expect(cmp.getCell('F2').value).toBe(100);
+    expect(cmp.getCell('G2').value).toBe(90);
+    expect(cmp.getCell('H2').value).toBe('Different');
+    expect(cmp.getCell('G2').fill).toMatchObject({ fgColor: { argb: 'FFD1FAE5' } }); // lowest
+    expect(cmp.getCell('F2').fill).toMatchObject({ fgColor: { argb: 'FFFFE4E6' } }); // highest
+    expect(cmp.getCell('A2').fill).toMatchObject({ fgColor: { argb: 'FFFEF3C7' } }); // differing line
+    expect(cmp.getCell('G3').value).toBe('pending');
+    const pending = wb.getWorksheet('Pending fields')!;
+    expect(pending.rowCount).toBe(3); // header + 2 pending Siemens fields
+    expect(pending.getCell('F2').value).toBe('Price'); // mandatory first
+    expect(pending.getCell('G2').value).toBe('Yes');
+  });
+
+  it('Excel: differences only, and optional sheets can be left out', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildComparisonXlsx(comparison(), { summary: false, lines: 'differences', pending: false }));
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Comparison']);
+    expect(wb.getWorksheet('Comparison')!.rowCount).toBe(2); // header + the one differing line
+  });
+
+  it('PDF: valid file with the vendors, differences and pending fields; unsupported characters are replaced', async () => {
+    const pdf = Buffer.from(await buildComparisonPdf(comparison(), { summary: true, lines: 'all', pending: true }, 'Admin'));
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    const text = pdf.toString('latin1');
+    for (const needle of ['Vendor comparison: PLC master', 'Siemens', 'BHQ_PLC_SIE', 'Different', 'pending', 'Pending fields \\(2\\)', 'Lamp Rs.']) expect(text, needle).toContain(needle);
+    expect(text).not.toContain('₹');
+  });
+});
+
+describe('Phase 8: PDF export of a workbook', () => {
+  it('draws every worksheet with its values and a footer', async () => {
+    const pdf = Buffer.from(await buildWorkbookPdf(data()));
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    const text = pdf.toString('latin1');
+    for (const needle of ['PLC master', 'Worksheet: Technical: Specs?', 'Cable 4mm', 'Heading', '10.00', 'Rs 5 Rs. note', 'Page 1 of']) expect(text, needle).toContain(needle);
+    expect((text.match(/\/Type \/Page\b/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+  it('formats numbers like the sheet and cleans text', () => {
+    expect(displayValue(1234.5, '#,##0.00')).toBe('1,234.50');
+    expect(displayValue(0.256, '0.0%')).toBe('25.6%');
+    expect(displayValue(true)).toBe('TRUE');
+    expect(displayValue(null)).toBe('');
+    expect(pdfText('₹ 5 – “x” 漢')).toBe('Rs. 5 - "x" ?');
+  });
+});

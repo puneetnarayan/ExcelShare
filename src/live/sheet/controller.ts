@@ -1,0 +1,1851 @@
+import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
+import { formatHeaderDate } from '../../../shared/header-date.js';
+import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
+import type { CellScalar } from '../../../shared/cell-values.js';
+import { checkCellValue } from '../../../shared/cell-values.js';
+import {
+  checkValidationRule,
+  type CellSettings,
+  type DocColumn,
+  type DocRow,
+  type SaveSheetDocumentInput,
+} from '../../../shared/sheet-document.js';
+import { indexedDbStore, loadMarks, registerPending, saveMarks, type DraftStore } from '../../lib/draft-store.js';
+import { isTyping } from '../../lib/typing.js';
+import {
+  accessAt,
+  applyAdminDraft,
+  applyVendorDraft,
+  baselineFromDocument,
+  normaliseDocument,
+  snapshotsEqual,
+  type VendorDraftEdit,
+  columnAt,
+  docToUniver,
+  layoutNeeds,
+  listRuleSegments,
+  planSave,
+  readSheet,
+  rowAt,
+  ruleAt,
+  DEFAULT_COLUMN_WIDTH,
+  contentOf,
+  type LoadedDocument,
+  type SizeFix,
+  type Snapshot,
+  type USheet,
+} from './adapter.js';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const COMPACT_ROW_HEIGHT = 18; // compact view: one-line and empty rows
+const SINGLE_LINE_MAX = 26; // rows up to this height (the default is 24) count as one line
+export type Mode = 'admin' | 'vendor';
+
+interface HeaderDate {
+  at: string;
+  kind: 'changed' | 'submitted';
+}
+/** Locked rows/columns get a warm header colour; unlocked columns keep the green one (unlocked rows are left plain). */
+const LOCKED_HEADER = '#fecdd3';
+const OPEN_HEADER = '#d1fae5';
+const ROW_HEADER_WIDTH = 150;
+/** dirty = being written to this device; local = safe on this device, waiting to sync; saving = syncing; saved = on the server. */
+export type SavePhase = 'idle' | 'dirty' | 'local' | 'saving' | 'saved' | 'error' | 'conflict' | 'readonly';
+export interface SaveState {
+  phase: SavePhase;
+  message?: string;
+  savedAt?: Date;
+}
+export interface SelectionRange {
+  kind: 'cell' | 'row' | 'column' | 'all';
+  r1: number;
+  r2: number;
+  c1: number;
+  c2: number;
+}
+export interface SelectionInfo {
+  sheetId: string;
+  ranges: SelectionRange[];
+}
+export interface VendorEdit {
+  rowId: string;
+  columnId: string;
+  value: CellScalar;
+  formula: string | null;
+  expectedVersion: number;
+}
+export interface EngineApi {
+  saveSheet?(sheetId: string, input: SaveSheetDocumentInput, opts?: SyncOptions): Promise<{ revision: number }>;
+  /** Fresh copy from the server; used to recognise a save whose reply was lost (so a retry is not reported as a conflict). */
+  loadSheet?(sheetId: string): Promise<{ doc: LoadedDocument; versions?: Map<string, number> }>;
+  createSheet?(name: string): Promise<{ id: string }>;
+  renameSheet?(sheetId: string, name: string): Promise<void>;
+  archiveSheet?(sheetId: string): Promise<void>;
+  reorderSheets?(ids: string[]): Promise<void>;
+  saveResponses?(sheetId: string, edits: VendorEdit[], opts?: SyncOptions): Promise<{ versions: { rowId: string; columnId: string; version: number }[] }>;
+}
+export interface ControllerOptions {
+  container: HTMLElement;
+  mode: Mode;
+  api: EngineApi;
+  onState(state: SaveState): void;
+  onSelection(info: SelectionInfo | null): void;
+  onNotice(message: string): void;
+  /** Signed-in user and the cache namespace (mode + user [+ vendor workbook]); drafts are only ever read back under the same one. */
+  userId?: string;
+  cachePrefix?: string;
+  store?: DraftStore;
+  /** localMs: debounce before the change is written to this device. idleMs: quiet time before syncing. maxMs: longest an unsynced change may wait. */
+  sync?: { localMs?: number; idleMs?: number; maxMs?: number };
+  /** Called once after opening if unsynced local changes from an older version of a sheet were found and NOT applied. */
+  onStale?(count: number): void;
+  /** Show the worksheet tabs even in vendor (read-only) mode, e.g. in the comparison view. */
+  sheetBar?: boolean;
+  /**
+   * Comparison view only: individual cells stay editable in an otherwise read-only workbook (the Admin's review column).
+   * `onCommit` receives each typed value; saving is the caller's job.
+   */
+  reviewCells?: {
+    isEditable(sheetId: string, r: number, c: number): boolean;
+    onCommit(sheetId: string, r: number, c: number, value: string | null): void;
+  };
+}
+export interface SyncOptions {
+  keepalive?: boolean;
+}
+export interface SyncMetrics {
+  /** Milliseconds from the first change of a burst until it was durable in IndexedDB. */
+  localPersistMs: number[];
+  /** Milliseconds each successful sync request took. */
+  syncMs: number[];
+  requests: number;
+  failures: number;
+}
+
+interface SheetState {
+  dbId: string;
+  revision: number;
+  baseline: Snapshot;
+  name: string;
+  /** Vendor mode: version of each answered cell, keyed `${rowId}|${columnId}`. */
+  versions: Map<string, number>;
+  dirty: boolean;
+}
+
+// Univer command groups the vendor guard must stop. Matched on the command id.
+const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|hide|active|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
+
+const newId = () => crypto.randomUUID();
+const colLetters = (i: number) => {
+  let s = '';
+  for (let x = i + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
+};
+function push(arr: number[], v: number) {
+  arr.push(Math.round(v * 10) / 10);
+  if (arr.length > 500) arr.shift();
+}
+const keyOf = (rowId: string, colId: string) => `${rowId}|${colId}`;
+/** '#rrggbb' -> 'rgba(r, g, b, a)' for canvas overlays. */
+function rgba(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  return m ? `rgba(${parseInt(m[1]!, 16)}, ${parseInt(m[2]!, 16)}, ${parseInt(m[3]!, 16)}, ${alpha})` : `rgba(245, 194, 238, ${alpha})`;
+}
+
+export class SheetController {
+  private univer: any;
+  private api: any; // FUniver
+  private wb: any; // FWorkbook
+  private disposers: { dispose(): void }[] = [];
+  private states = new Map<string, SheetState>();
+  /** Univer sheet id -> database sheet id (only differs for sheets created in this session). */
+  private idMap = new Map<string, string>();
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private maxTimer: ReturnType<typeof setTimeout> | undefined;
+  private localTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryCount = 0;
+  private burstStartedAt = 0;
+  private localFirstAt = 0;
+  private pendingLocal = new Set<string>();
+  private store: DraftStore;
+  private localOk = true;
+  private staleKeys: string[] = [];
+  private skippedAnswers = 0;
+  private unregister: (() => void) | undefined;
+  metrics: SyncMetrics = { localPersistMs: [], syncMs: [], requests: 0, failures: 0 };
+  private flushing = false;
+  private rerun = false;
+  private halted = false;
+  private applyingValidation = false;
+  /** True while the engine itself restyles a cell (light green words); such changes are not user edits. */
+  private applyingStyle = false;
+  private destroyed = false;
+  private lastSheetOrder: string[] = [];
+  private lastNames = new Map<string, string>();
+  phase: SavePhase = 'idle';
+
+  constructor(private o: ControllerOptions) {
+    this.store = o.store ?? indexedDbStore;
+  }
+  private get cfg() {
+    return { localMs: this.o.sync?.localMs ?? 250, idleMs: this.o.sync?.idleMs ?? 15_000, maxMs: this.o.sync?.maxMs ?? 600_000 };
+  }
+  private draftKey(dbSheetId: string) {
+    return `${this.o.cachePrefix ?? this.o.mode}:${dbSheetId}`;
+  }
+
+  // ================================================================ lifecycle
+  async init(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>) {
+    const [{ createUniver, LocaleType, mergeLocales }, core, coreEn, dv, dvEn, find, findEn] = await Promise.all([
+      import('@univerjs/presets'),
+      import('@univerjs/preset-sheets-core'),
+      import('@univerjs/preset-sheets-core/locales/en-US'),
+      import('@univerjs/preset-sheets-data-validation'),
+      import('@univerjs/preset-sheets-data-validation/locales/en-US'),
+      import('@univerjs/preset-sheets-find-replace'),
+      import('@univerjs/preset-sheets-find-replace/locales/en-US'),
+      import('@univerjs/preset-sheets-core/lib/index.css'),
+      import('@univerjs/preset-sheets-data-validation/lib/index.css'),
+      import('@univerjs/preset-sheets-find-replace/lib/index.css'),
+    ]);
+    if (this.destroyed) return;
+    const { univer, univerAPI } = createUniver({
+      locale: LocaleType.EN_US,
+      locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default) },
+      presets: [
+        core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' || !!this.o.sheetBar } as any } as any),
+        dv.UniverSheetsDataValidationPreset(),
+        find.UniverSheetsFindReplacePreset(),
+      ],
+    });
+    this.univer = univer;
+    this.api = univerAPI;
+    docs = docs.map(normaliseDocument);
+    const restored = await this.openDocuments(docs, vendorVersions);
+    if (this.destroyed) return;
+    for (const d of docs) this.rememberDates(d);
+    this.settleUntil = Date.now() + 1200;
+    this.wire();
+    for (const id of this.states.keys()) this.autofitRows(id);
+    // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
+    for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
+    for (const id of this.states.keys()) this.refreshHeaders(id);
+    this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
+    this.unregister = registerPending({ flush: () => this.flush(), hasUnsynced: () => this.hasUnsavedChanges() });
+    if (this.staleKeys.length) this.o.onStale?.(this.staleKeys.length);
+    if (this.skippedAnswers) this.o.onNotice(`${this.skippedAnswers} of your earlier answers were not restored because they changed on the server in the meantime.`);
+    if (restored > 0 && this.phase !== 'readonly') {
+      this.o.onNotice(`Restored ${restored} unsynced change${restored === 1 ? '' : 's'} from this device. Syncing now.`);
+      this.markDirty(undefined, false, true);
+    }
+  }
+
+  /** Throws away local changes that were made against an older version of a sheet (they were never applied). */
+  async discardStaleDrafts() {
+    const keys = this.staleKeys;
+    this.staleKeys = [];
+    await Promise.all(keys.map((k) => this.store.delete(k).catch(() => undefined)));
+  }
+
+  /** Sends what is pending (best effort, e.g. when the page is being left) and then disposes the editor. */
+  async destroyAfterSync() {
+    try {
+      if (this.hasUnsavedChanges() && !this.halted) await Promise.race([this.flush(), new Promise((r) => setTimeout(r, 10_000))]);
+    } finally {
+      this.destroy();
+    }
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.unregister?.();
+    for (const t of [this.idleTimer, this.maxTimer, this.localTimer, this.retryTimer]) if (t) clearTimeout(t);
+    for (const t of this.headerTimers.values()) clearTimeout(t);
+    for (const d of this.disposers) d.dispose();
+    this.disposers = [];
+    for (const d of [...this.guideDisposers, ...this.touchedDisposers]) d.dispose();
+    clearTimeout(this.guideTimer);
+    clearTimeout(this.touchedTimer);
+    try {
+      this.univer?.dispose();
+    } catch {
+      /* already disposed */
+    }
+  }
+
+  /** Opens the sheets, laying any unsynced local changes over the server copy. Returns how many local changes were restored. */
+  private async openDocuments(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>): Promise<number> {
+    const styles: Record<string, any> = {};
+    const sheets: Record<string, any> = {};
+    let restored = 0;
+    const readOnly = this.o.mode === 'vendor' && docs.length > 0 && (docs[0] as any).readOnly;
+    for (let i = 0; i < docs.length; i++) {
+      const server = docs[i]!;
+      let shown = server;
+      let draftApplied = false;
+      if (!readOnly && this.o.userId) {
+        try {
+          const rec = await this.store.get(this.draftKey(server.sheetId));
+          if (rec && rec.userId === this.o.userId && rec.mode === this.o.mode) {
+            if (this.o.mode === 'admin') {
+              if (rec.baseRevision === server.revision) {
+                shown = applyAdminDraft(server, rec.payload as SaveSheetDocumentInput);
+                restored += Math.max(1, (rec.payload as SaveSheetDocumentInput).cells.length);
+                draftApplied = true;
+              } else if (snapshotsEqual(baselineFromDocument(applyAdminDraft(server, rec.payload as SaveSheetDocumentInput)), baselineFromDocument(server))) {
+                // The server already holds everything in the draft (a sync that finished as the page was closing).
+                await this.store.delete(rec.key);
+              } else this.staleKeys.push(rec.key); // the sheet moved on: never overwrite newer server data
+            } else {
+              const r = applyVendorDraft(server, rec.payload as VendorDraftEdit[], vendorVersions?.[server.sheetId] ?? new Map());
+              if (r.applied.length) {
+                shown = r.doc;
+                restored += r.applied.length;
+                draftApplied = true;
+              }
+              if (!r.applied.length && r.skipped.length) {
+                // Nothing applies any more. If the server already has those very answers, the draft is just a leftover.
+                const same = r.skipped.every((e) => {
+                  const ri = server.rows.findIndex((x) => x.id === e.rowId);
+                  const ci = server.columns.findIndex((x) => x.id === e.columnId);
+                  return ri >= 0 && ci >= 0 && (server.cells.find((c) => c.r === ri && c.c === ci)?.v ?? null) === (e.value ?? null);
+                });
+                if (same) await this.store.delete(rec.key);
+                else this.staleKeys.push(rec.key);
+              } else if (r.skipped.length) this.skippedAnswers += r.skipped.length;
+            }
+          }
+        } catch {
+          /* an unreadable cache is ignored; the server copy is shown */
+        }
+      }
+      const converted = docToUniver(shown, { padded: this.o.mode === 'admin', stylePrefix: `${i}_` });
+      Object.assign(styles, converted.styles);
+      sheets[server.sheetId] = converted.sheet;
+      this.idMap.set(server.sheetId, server.sheetId);
+      // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
+      this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
+      this.lastNames.set(server.sheetId, server.name);
+      this.extras.set(server.sheetId, {
+        plain: !!server.plainFreeze,
+        plainHeaders: !!server.plainHeaders,
+        changed: new Set((server.changed ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
+        colour: server.changeColour,
+      });
+    }
+    this.lastSheetOrder = docs.map((d) => d.sheetId);
+    this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets });
+    for (const doc of docs) this.refreshValidation(doc.sheetId);
+    return restored;
+  }
+
+  /** Vendor documents carry the version of each answered cell; the controller needs them for conflict detection. */
+  setVendorVersions(sheetId: string, versions: Map<string, number>) {
+    const s = this.states.get(sheetId);
+    if (s) s.versions = versions;
+  }
+
+  // ================================================================ reading the live grid
+  private snapshotApi() {
+    return this.wb.getWorkbook().getSnapshot() as { sheets: Record<string, USheet>; styles: Record<string, any>; sheetOrder: string[] };
+  }
+  private sheetData(univerId: string): USheet {
+    return this.snapshotApi().sheets[univerId] as USheet;
+  }
+  private fSheet(univerId: string): any {
+    return this.wb.getSheetBySheetId(univerId);
+  }
+  activeSheetId(): string {
+    return this.wb.getActiveSheet().getSheetId();
+  }
+
+  /**
+   * Writes row/column metadata straight into the live sheet. The facade setters silently ignore rows that
+   * have no data entry yet, so the managers' create-if-missing accessors are used. This is deliberately not
+   * a command: it never lands on the undo stack and never marks the sheet as edited.
+   */
+  private setRowMeta(univerId: string, r: number, custom: Record<string, unknown>) {
+    this.fSheet(univerId).getSheet().getRowManager().getRowOrCreate(r).custom = custom;
+  }
+  private setColMeta(univerId: string, c: number, custom: Record<string, unknown>) {
+    this.fSheet(univerId).getSheet().getColumnManager().getColumnOrCreate(c).custom = custom;
+  }
+
+  /** Gives every row/column in the used area its permanent id. */
+  private stampIds(univerId: string) {
+    const need = layoutNeeds(this.sheetData(univerId));
+    for (const r of need.rowsNeedingId) this.setRowMeta(univerId, r, { ...(this.sheetData(univerId).rowData?.[r]?.custom ?? {}), id: newId() });
+    for (const c of need.colsNeedingId) this.setColMeta(univerId, c, { ...(this.sheetData(univerId).columnData?.[c]?.custom ?? {}), id: newId() });
+    return need.rowsNeedingId.length + need.colsNeedingId.length > 0;
+  }
+
+  // ================================================================ keyboard
+  /**
+   * Excel-style keys Univer does not provide. Ctrl+Arrow, Ctrl+Shift+Arrow, Ctrl+F, Ctrl+Z/Y, Ctrl+C/X/V, Ctrl+D/R and
+   * Delete already work natively and are left alone. All of these are ignored while a cell or the formula bar is being edited
+   * (Ctrl+S excepted: it saves from anywhere).
+   */
+  private onKeyDownCapture = (e: KeyboardEvent) => {
+    if (e.metaKey) return;
+    const k = e.key;
+    const handled = (fn: () => void) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fn();
+    };
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && k.toLowerCase() === 's') return handled(() => void this.flush());
+    if (isTyping(e.target)) return;
+    const ctrl = e.ctrlKey && !e.altKey;
+    if (ctrl && !e.shiftKey && k === 'Home') return handled(() => this.goToA1());
+    if (e.ctrlKey && (k === 'PageUp' || k === 'PageDown') && !e.shiftKey) return handled(() => this.stepSheet(k === 'PageDown' ? 1 : -1));
+    if (ctrl && !e.shiftKey && k === 'End') return handled(() => this.goToLastCell(false));
+    if (ctrl && e.shiftKey && k === 'Home') return handled(() => this.extendTo(0, 0));
+    if (ctrl && e.shiftKey && k === 'End') return handled(() => this.goToLastCell(true));
+    if (ctrl && !e.shiftKey && k === ' ') return handled(() => this.selectLine('col'));
+    if (!e.ctrlKey && !e.altKey && e.shiftKey && k === ' ') return handled(() => this.selectLine('row'));
+    if (ctrl && !e.shiftKey && k.toLowerCase() === 'a') return handled(() => this.selectAll());
+    if (ctrl && !e.shiftKey && k === 'Backspace') return handled(() => this.scrollToActive());
+    if ((ctrl && !e.shiftKey && k.toLowerCase() === 'g') || (!e.ctrlKey && !e.altKey && !e.shiftKey && k === 'F5')) return handled(() => this.goToDialog());
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && (k === 'PageDown' || k === 'PageUp')) return handled(() => this.pageSideways(k === 'PageDown' ? 1 : -1));
+    if (e.shiftKey && !e.ctrlKey && !e.altKey && k === 'F10') return handled(() => this.openContextMenuAtActive());
+  };
+
+  private activeCell(): { row: number; col: number } {
+    const r = this.wb.getActiveSheet().getSelection()?.getActiveRange()?.getRange();
+    return { row: r?.startRow ?? 0, col: r?.startColumn ?? 0 };
+  }
+
+  /** The last row and column that hold a value (what Excel calls the last used cell). */
+  private lastUsed(): { row: number; col: number } {
+    const fs = this.wb.getActiveSheet();
+    const data = (this.sheetData(this.activeSheetId())?.cellData ?? {}) as Record<string, Record<string, { v?: unknown; f?: unknown }>>;
+    let row = 0;
+    let col = 0;
+    for (const [r, cols] of Object.entries(data)) {
+      for (const [c, cell] of Object.entries(cols ?? {})) {
+        if (cell && ((cell.v !== undefined && cell.v !== null && cell.v !== '') || cell.f)) {
+          row = Math.max(row, Number(r));
+          col = Math.max(col, Number(c));
+        }
+      }
+    }
+    return { row: Math.min(row, fs.getMaxRows() - 1), col: Math.min(col, fs.getMaxColumns() - 1) };
+  }
+
+  private goToLastCell(extend: boolean) {
+    const fs = this.wb.getActiveSheet();
+    const end = this.lastUsed();
+    if (!extend) {
+      fs.getRange(end.row, end.col).activate();
+      fs.scrollToCell?.(end.row, end.col);
+      return;
+    }
+    const from = this.activeCell();
+    fs.getRange(from.row, from.col, Math.max(1, end.row - from.row + 1), Math.max(1, end.col - from.col + 1)).activate();
+  }
+
+  /** Extends the selection from the active cell to the given cell (Ctrl+Shift+Home). */
+  private extendTo(row: number, col: number) {
+    const fs = this.wb.getActiveSheet();
+    const from = this.activeCell();
+    const top = Math.min(row, from.row);
+    const left = Math.min(col, from.col);
+    fs.getRange(top, left, Math.abs(from.row - row) + 1, Math.abs(from.col - col) + 1).activate();
+  }
+
+  private selectLine(kind: 'row' | 'col') {
+    const fs = this.wb.getActiveSheet();
+    const at = this.activeCell();
+    if (kind === 'col') fs.getRange(0, at.col, fs.getMaxRows(), 1).activate();
+    else fs.getRange(at.row, 0, 1, fs.getMaxColumns()).activate();
+  }
+
+  private selectAll() {
+    const fs = this.wb.getActiveSheet();
+    fs.getRange(0, 0, fs.getMaxRows(), fs.getMaxColumns()).activate();
+  }
+
+  private scrollToActive() {
+    const at = this.activeCell();
+    this.wb.getActiveSheet().scrollToCell?.(at.row, at.col);
+  }
+
+  /** Ctrl+G / F5: asks for a cell such as C12 and goes there. */
+  private goToDialog() {
+    const typed = window.prompt('Go to cell (for example C12):', '');
+    const m = /^\s*\$?([A-Za-z]{1,3})\$?(\d{1,6})\s*$/.exec(typed ?? '');
+    if (!m) {
+      if (typed) this.o.onNotice(`"${typed.trim()}" is not a cell address. Type a column letter and a row number, such as C12.`);
+      return;
+    }
+    let col = 0;
+    for (const ch of m[1]!.toUpperCase()) col = col * 26 + (ch.charCodeAt(0) - 64);
+    col -= 1;
+    const row = Number(m[2]) - 1;
+    const fs = this.wb.getActiveSheet();
+    if (row < 0 || row >= fs.getMaxRows() || col >= fs.getMaxColumns()) {
+      this.o.onNotice(`${m[1]!.toUpperCase()}${m[2]} is outside this worksheet.`);
+      return;
+    }
+    fs.getRange(row, col).activate();
+    fs.scrollToCell?.(row, col);
+  }
+
+  /** Alt+PageDown / Alt+PageUp: one screen to the right / left. */
+  private pageSideways(dir: 1 | -1) {
+    const fs = this.wb.getActiveSheet();
+    const vis = fs.getVisibleRange?.();
+    const step = Math.max(1, vis ? vis.endColumn - vis.startColumn : 5);
+    const at = this.activeCell();
+    const col = Math.min(fs.getMaxColumns() - 1, Math.max(0, at.col + dir * step));
+    fs.getRange(at.row, col).activate();
+    fs.scrollToCell?.(at.row, col);
+  }
+
+  /** Shift+F10: opens the right-click menu on the active cell. */
+  private openContextMenuAtActive() {
+    const fs = this.wb.getActiveSheet();
+    const at = this.activeCell();
+    const rect = fs.getRange(at.row, at.col).getCellRect?.();
+    const canvas = this.o.container.querySelector('canvas');
+    if (!rect || !canvas) return;
+    const x = rect.left + Math.min(rect.width, 40) / 2;
+    const y = rect.top + rect.height / 2;
+    canvas.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+  }
+
+  goToA1() {
+    const fs = this.wb.getActiveSheet();
+    fs.getRange(0, 0).activate();
+    fs.scrollToCell?.(0, 0);
+  }
+
+  /** Activates the next (+1) or previous (-1) worksheet; like Excel it stops at the first and last. */
+  stepSheet(delta: 1 | -1) {
+    const sheets = this.wb.getSheets() as any[];
+    const at = sheets.findIndex((s) => s.getSheetId() === this.activeSheetId());
+    const target = sheets[at + delta];
+    if (target) this.wb.setActiveSheet(target);
+  }
+
+  // ================================================================ events
+  private wire() {
+    const E = this.api.Event;
+    const on = (name: string, fn: (e: any) => void) => {
+      const d = this.api.addEvent(name, fn);
+      if (d) this.disposers.push(d);
+    };
+    // Leaving the page or tab, and the network coming back, trigger a sync attempt. Browsers do not guarantee
+    // anything on shutdown, which is why every change is already on this device before this runs.
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' || document.visibilityState === undefined) void this.flush({ keepalive: true });
+    };
+    const onPageHide = () => void this.flush({ keepalive: true });
+    const onOnline = () => void this.retryNow();
+    const onOffline = () => {
+      if (this.hasUnsavedChanges() && this.phase !== 'saving') this.setPhase('local', 'Offline: your changes are saved on this device and will sync when you reconnect.');
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    this.disposers.push({
+      dispose: () => {
+        document.removeEventListener('visibilitychange', onHide);
+        window.removeEventListener('pagehide', onPageHide);
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+      },
+    });
+    this.o.container.addEventListener('keydown', this.onKeyDownCapture, true);
+    this.disposers.push({ dispose: () => this.o.container.removeEventListener('keydown', this.onKeyDownCapture, true) });
+    on(E.CommandExecuted, (e: any) => this.onCommandExecuted(e));
+    if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
+    // Bold, italic, underline and strike-through are switched off everywhere (menu, toolbar and Ctrl+B/I/U).
+    on(E.BeforeCommandExecute, (e: any) => {
+      if (/set-range-(bold|italic|underline|stroke)|set-inline-format-(bold|italic|underline|strikethrough)/.test(String(e?.id))) {
+        e.cancel = true;
+        this.o.onNotice('Bold, italic and underline are not used in these worksheets.');
+      }
+    });
+    on(E.SelectionChanged, () => this.reportSelection());
+    on(E.ActiveSheetChanged, () => {
+      this.refreshHeaders(this.activeSheetId());
+      this.reportSelection();
+      this.scheduleGuides();
+      this.paintTouched();
+    });
+    if (this.o.mode === 'admin') {
+      on(E.ColumnHeaderPointerDown, (e: any) => this.onHeaderPress('col', e?.column));
+      on(E.RowHeaderPointerDown, (e: any) => this.onHeaderPress('row', e?.row));
+      this.o.container.addEventListener('pointerdown', this.onPointerDownCapture, true);
+      this.disposers.push({ dispose: () => this.o.container.removeEventListener('pointerdown', this.onPointerDownCapture, true) });
+      on(E.SheetCreated, () => this.markDirty(undefined, true));
+      on(E.SheetDeleted, () => this.markDirty(undefined, true));
+      on(E.SheetNameChanged, () => this.markDirty(undefined, true));
+      on(E.SheetMoved, () => this.markDirty(undefined, true));
+    }
+  }
+
+  private onCommandExecuted(e: any) {
+    // The facade's SelectionChanged event is not delivered reliably for every selection change
+    // (e.g. the first click after load), so the underlying operation is observed as well.
+    if (e?.id === 'sheet.operation.set-selections') {
+      this.reportSelection();
+      this.scheduleGuides();
+      return;
+    }
+    // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
+    if (e?.type !== 2) return;
+    if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
+    // Row heights always follow the content: a drag on a row border, or a column width change, is answered by fitting again.
+    if (/set-worksheet-row-height|set-worksheet-col-width/.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
+    if (/row-auto-height|row-is-auto-height|set-worksheet-row-height/.test(String(e.id))) return; // sizes are display only, never an edit
+    if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
+    if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
+    if (this.applyingValidation || this.applyingStyle) return;
+    if (e.id === 'sheet.mutation.set-range-values') this.styleOkWords(e.params);
+    if (this.o.reviewCells && e.id === 'sheet.mutation.set-range-values') {
+      const sid = e.params?.subUnitId ?? this.activeSheetId();
+      for (const [rk, rowData] of Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
+        for (const [ck, cell] of Object.entries(rowData ?? {})) {
+          if (!cell || !('v' in cell)) continue; // style-only changes (our own colouring) carry no value
+          const r = Number(rk);
+          const c = Number(ck);
+          if (!this.o.reviewCells.isEditable(sid, r, c)) continue;
+          const v = cell.v;
+          this.o.reviewCells.onCommit(sid, r, c, v === null || v === undefined || String(v).trim() === '' ? null : String(v));
+        }
+      }
+      return;
+    }
+    if (this.o.mode === 'vendor' && !this.canEditAnything()) return;
+    const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+    if (typeof e.id === 'string' && /formula|calculation|selection|scroll/i.test(e.id) && !/set-range-values/.test(e.id)) return;
+    this.markDirty(sheetId, false);
+  }
+
+  /** Colours one cell (the comparison view recolours a review cell after it was saved). */
+  setCellFill(sheetId: string, r: number, c: number, hex: string) {
+    try {
+      this.fSheet(sheetId)?.getRange(r, c)?.setBackground(hex);
+    } catch {
+      /* the sheet is not rendered yet; the next load paints it */
+    }
+  }
+
+  /** Typed values: "Point closed" turns light green and centred; anything else loses that green again. */
+  private styleOkWords(params: any) {
+    const sid = params?.subUnitId ?? this.activeSheetId();
+    const fs = this.fSheet(sid);
+    if (!fs) return;
+    this.applyingStyle = true;
+    try {
+      for (const [rk, rowData] of Object.entries((params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
+        for (const [ck, cell] of Object.entries(rowData ?? {})) {
+          if (!cell || !('v' in cell || cell.p)) continue;
+          const range = fs.getRange(Number(rk), Number(ck));
+          // Anything typed or pasted is plain text: never bold, italic, underlined or struck through. An edit made in a
+          // formatted cell comes back as rich text that carries the old formatting, so it is rewritten as plain text.
+          const runs: any[] = cell.p?.body?.textRuns ?? [];
+          if (runs.some((tr) => tr?.ts && (tr.ts.bl || tr.ts.it || tr.ts.ul?.s || tr.ts.st?.s))) {
+            const text = String(cell.p.body.dataStream ?? '').replace(/\r\n$/, '').replace(/\r\n|\r/g, '\n');
+            range.setValue(text);
+            cell.v = text;
+          }
+          if (cell.v === undefined || (typeof cell.v === 'string' && cell.v !== '')) {
+            range.setFontWeight('normal');
+            range.setFontStyle('normal');
+            range.setFontLine('none');
+          }
+          if (isOkWord(cell.v)) {
+            range.setBackground(OK_BG);
+            range.setHorizontalAlignment('center');
+          } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
+        }
+      }
+    } catch {
+      /* styling is cosmetic; never block an edit */
+    } finally {
+      this.applyingStyle = false;
+    }
+  }
+
+  private canEditAnything() {
+    return this.phase !== 'readonly';
+  }
+
+  markDirty(sheetId?: string, sheetList = false, urgent = false) {
+    if (this.halted || this.phase === 'readonly') return;
+    const ids: string[] = [];
+    if (sheetId) {
+      const key = this.idMap.get(sheetId) ?? sheetId;
+      const s = this.states.get(key);
+      if (s) {
+        s.dirty = true;
+        ids.push(key);
+      } else if (this.o.mode === 'admin') sheetList = true; // a sheet we have not met yet
+    } else if (!sheetList) {
+      for (const [id, s] of this.states) {
+        s.dirty = true;
+        ids.push(id);
+      }
+    }
+    if (sheetList) this.sheetListDirty = true;
+    if (!this.burstStartedAt) this.burstStartedAt = performance.now();
+    this.setPhase('dirty');
+    this.scheduleLocal(ids);
+    // Sheet tabs (create/rename/archive/reorder) are not part of a local draft, so they are sent promptly.
+    this.scheduleSync(urgent || sheetList);
+  }
+  private sheetListDirty = false;
+  /** Mutations during the first moments after the documents are opened come from loading, not from the user. */
+  private settleUntil = 0;
+
+  /** Step 1: write the change to this device within a fraction of a second (at most every 2 s while typing continues). */
+  private scheduleLocal(ids: string[]) {
+    for (const id of ids) this.pendingLocal.add(id);
+    if (this.localTimer) clearTimeout(this.localTimer);
+    const now = Date.now();
+    if (!this.localFirstAt) this.localFirstAt = now;
+    const wait = now - this.localFirstAt >= 2000 ? 0 : this.cfg.localMs;
+    this.localTimer = setTimeout(() => void this.persistLocal(), wait);
+  }
+
+  /** Step 2: send to the database after a quiet period, and in any case no later than maxMs after the first unsynced change. */
+  private scheduleSync(urgent: boolean) {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    const idle = urgent || !this.localOk || !this.store.durable || !this.o.userId ? 1500 : this.cfg.idleMs;
+    this.idleTimer = setTimeout(() => void this.flush(), idle);
+    if (!this.maxTimer) {
+      this.maxTimer = setTimeout(() => {
+        this.maxTimer = undefined;
+        void this.flush();
+      }, this.cfg.maxMs);
+    }
+  }
+
+  /** Writes the pending diff of each changed sheet to IndexedDB (and removes the record when nothing is pending). */
+  private async persistLocal(): Promise<void> {
+    this.localFirstAt = 0;
+    const ids = [...this.pendingLocal];
+    this.pendingLocal.clear();
+    if (!ids.length || this.destroyed || !this.o.userId) return;
+    const started = this.burstStartedAt || performance.now();
+    try {
+      for (const id of ids) {
+        const s = this.states.get(id);
+        if (!s) continue;
+        const key = this.draftKey(s.dbId);
+        if (this.o.mode === 'admin') {
+          this.stampIds(id);
+          const snap = this.snapshotApi();
+          const plan = planSave(snap.sheets[id] as USheet, snap.styles, s.baseline, s.revision, this.sizeFix(id));
+          this.noteChangedCells(id, this.changedPositions(id, s));
+          if (plan.hasChanges) await this.store.put({ key, userId: this.o.userId, mode: 'admin', sheetId: s.dbId, baseRevision: s.revision, savedAt: Date.now(), payload: plan.input });
+          else await this.store.delete(key);
+        } else {
+          const edits = this.collectVendorEdits(id, s).edits;
+          this.noteChangedCells(id, this.changedPositions(id, s));
+          if (edits.length) await this.store.put({ key, userId: this.o.userId, mode: 'vendor', sheetId: s.dbId, baseRevision: 0, savedAt: Date.now(), payload: edits });
+          else await this.store.delete(key);
+        }
+      }
+      this.localOk = true;
+      this.burstStartedAt = 0;
+      push(this.metrics.localPersistMs, performance.now() - started);
+      if (this.phase === 'dirty' && !this.flushing && !this.sheetListDirty) {
+        this.setPhase('local', navigator.onLine === false ? 'Offline: your changes are saved on this device and will sync when you reconnect.' : undefined);
+      }
+    } catch {
+      // No durable local copy (private mode, quota, blocked): fall back to syncing quickly, and say so.
+      this.localOk = false;
+      this.scheduleSync(true);
+      this.setPhase('dirty', 'Could not save on this device; sending to the server now.');
+    }
+  }
+
+  // ================================================================ visual aids (overlays only: never part of the data)
+  private guideDisposers: { dispose(): void }[] = [];
+  private guideTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Changed cells per sheet as `${rowId}|${columnId}` (stable across reordering); persisted per user and sheet. */
+  private touched = new Map<string, Set<string>>();
+  private touchedDisposers: { dispose(): void }[] = [];
+  private touchedTimer: ReturnType<typeof setTimeout> | undefined;
+  private static readonly MAX_TINTED = 400;
+
+  /**
+   * Freezes the rows above and including the active cell's row and/or the columns up to and including its column
+   * (Univer's own menu only offers the first row / column). Stored with the sheet like any other freeze.
+   */
+  freezeTo(kind: 'row' | 'column' | 'cell' | 'none' | 'unrows' | 'uncolumns' | 'selrows' | 'selcolumns' | 'unselrows' | 'unselcolumns') {
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      if (kind === 'selrows' || kind === 'selcolumns' || kind === 'unselrows' || kind === 'unselcolumns') {
+        this.freezeSelection(fSheet, kind);
+        return;
+      }
+      if (kind === 'none') {
+        fSheet.setFrozenRows(0);
+        fSheet.setFrozenColumns(0);
+        this.o.onNotice('Freeze removed.');
+        return;
+      }
+      if (kind === 'unrows') {
+        fSheet.setFrozenRows(0);
+        this.o.onNotice('Frozen rows removed. Frozen columns are unchanged.');
+        return;
+      }
+      if (kind === 'uncolumns') {
+        fSheet.setFrozenColumns(0);
+        this.o.onNotice('Frozen columns removed. Frozen rows are unchanged.');
+        return;
+      }
+      const cell = fSheet.getSelection()?.getCurrentCell?.();
+      if (!cell) {
+        this.o.onNotice('Select a cell first.');
+        return;
+      }
+      if (kind !== 'column') fSheet.setFrozenRows(cell.actualRow + 1);
+      if (kind !== 'row') fSheet.setFrozenColumns(cell.actualColumn + 1);
+      this.o.onNotice(kind === 'row' ? `Frozen: rows 1 to ${cell.actualRow + 1}.` : kind === 'column' ? `Frozen: columns up to ${colLetters(cell.actualColumn)}.` : `Frozen: rows 1 to ${cell.actualRow + 1} and columns up to ${colLetters(cell.actualColumn)}.`);
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('freeze failed', err);
+      this.o.onNotice('Could not freeze here.');
+    }
+  }
+
+  /**
+   * Freeze / unfreeze the selected whole rows or columns. A frozen area always starts at the top-left corner of the
+   * sheet, so "freeze selected rows 3-5" freezes rows 1-5, and "unfreeze selected row 3" leaves rows 1-2 frozen
+   * and releases row 3 and everything below it that was frozen.
+   */
+  private freezeSelection(fSheet: any, kind: 'selrows' | 'selcolumns' | 'unselrows' | 'unselcolumns') {
+    const list: any[] = fSheet.getSelection()?.getActiveRangeList?.() ?? [];
+    if (!list.length) {
+      this.o.onNotice('Select the rows or columns first (click their numbers or letters).');
+      return;
+    }
+    const ranges = list.map((fr) => fr.getRange());
+    const rows = kind === 'selrows' || kind === 'unselrows';
+    const first = Math.min(...ranges.map((r) => (rows ? r.startRow : r.startColumn)));
+    const last = Math.max(...ranges.map((r) => (rows ? r.endRow : r.endColumn)));
+    const name = (i: number) => (rows ? `${i + 1}` : colLetters(i));
+    const noun = rows ? 'row' : 'column';
+    const frozen = rows ? fSheet.getFrozenRows?.() ?? 0 : fSheet.getFrozenColumns?.() ?? 0;
+    if (kind === 'selrows' || kind === 'selcolumns') {
+      if (last + 1 <= frozen) {
+        this.o.onNotice(`The selected ${noun}s are already frozen.`);
+        return;
+      }
+      if (rows) fSheet.setFrozenRows(last + 1);
+      else fSheet.setFrozenColumns(last + 1);
+      this.o.onNotice(first === 0 ? `Frozen: ${noun}s ${name(0)} to ${name(last)}.` : `Frozen: ${noun}s ${name(0)} to ${name(last)} (a frozen area always starts at the top-left, so ${noun}s above the selection are included).`);
+      return;
+    }
+    if (first >= frozen) {
+      this.o.onNotice(`The selected ${noun}${first === last ? '' : 's'} ${first === last ? 'is' : 'are'} not frozen.`);
+      return;
+    }
+    if (rows) fSheet.setFrozenRows(first);
+    else fSheet.setFrozenColumns(first);
+    this.o.onNotice(first === 0 ? `Unfrozen all ${noun}s.` : `Unfrozen from ${noun} ${name(first)} onwards; ${first === 1 ? `${noun} ${name(0)} stays` : `${noun}s ${name(0)} to ${name(first - 1)} stay`} frozen.`);
+  }
+
+  // ================================================================ view-only sizes (compact view, own resizing)
+  private compactOn = false;
+  private compactApplied = new Map<string, { cols: Map<string, { orig: number; applied: number }>; rows: Map<string, { orig: number | null; applied: number }> }>();
+
+  /**
+   * Maps the sizes on screen back to the stored ones, so display-only resizing never reaches the saved layout.
+   * Vendor mode (a vendor, or the Admin looking at a vendor's workbook): sizes are ALWAYS the loaded ones, so a user's own
+   * resizing is only a view that disappears when the tab is closed or the workbook is submitted (it is reloaded).
+   * Admin mode: only the compact view is display-only; sizes the Admin drags are the master's layout, as before.
+   */
+  private sizeFix(univerId: string): SizeFix | undefined {
+    if (this.o.mode === 'vendor') {
+      const s = this.states.get(univerId);
+      if (!s) return undefined;
+      const cols = new Map(s.baseline.columns.map((c) => [c.id, c.width]));
+      const rows = new Map(s.baseline.rows.map((r) => [r.id, r.height]));
+      return { col: (id, w) => cols.get(id) ?? w, row: (id, h) => (rows.has(id) ? (rows.get(id) ?? null) : h) };
+    }
+    const ap = this.compactApplied.get(univerId);
+    if (!ap) return undefined;
+    return {
+      col: (id, w) => {
+        const a = ap.cols.get(id);
+        return a && a.applied === w ? a.orig : w;
+      },
+      row: (id, h) => {
+        const a = ap.rows.get(id);
+        return a && a.applied === (h ?? 24) ? a.orig : h;
+      },
+    };
+  }
+
+  /**
+   * Row heights ALWAYS fit the content (wrapped text included); a height stored in the file or dragged by hand is ignored.
+   * Display only: nothing here is saved.
+   */
+  private autofitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private scheduleAutofit(univerId: string) {
+    if (this.shrinkingRows) return;
+    clearTimeout(this.autofitTimers.get(univerId));
+    this.autofitTimers.set(univerId, setTimeout(() => !this.destroyed && this.autofitRows(univerId), 60));
+  }
+  /** Compact view: rows that fit on one line (and empty rows) get a shorter height; wrapped rows keep their full height. */
+  private shrinkingRows = false;
+  private tightenRows(fSheet: any, n: number) {
+    this.shrinkingRows = true;
+    try {
+      let start = -1;
+      const flush = (end: number) => {
+        if (start >= 0) fSheet.setRowHeightsForced(start, end - start, COMPACT_ROW_HEIGHT);
+        start = -1;
+      };
+      for (let r = 0; r < n; r++) {
+        const h = fSheet.getRowHeight(r);
+        if (h > COMPACT_ROW_HEIGHT && h <= SINGLE_LINE_MAX) {
+          if (start < 0) start = r;
+        } else flush(r);
+      }
+      flush(n);
+    } finally {
+      this.shrinkingRows = false;
+    }
+  }
+  private autofitRows(univerId: string) {
+    try {
+      const fSheet = this.fSheet(univerId);
+      const n = this.sheetData(univerId)?.rowCount ?? 0;
+      if (fSheet && n > 0) {
+        fSheet.setRowAutoHeight(0, n);
+        if (this.compactOn) this.tightenRows(fSheet, n);
+      }
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('autofit failed', err);
+    }
+  }
+
+  /**
+   * Compact view (the default): narrower columns to see more of the sheet. Row heights are not touched: they always fit the
+   * content. Display only; nothing is saved. "Uncompact" brings the original widths back.
+   */
+  setCompact(on: boolean, opts: { silent?: boolean } = {}) {
+    this.compactOn = on;
+    try {
+      for (const id of this.states.keys()) {
+        this.applyCompact(id);
+        this.autofitRows(id); // new widths can change how much text wraps
+      }
+      if (!opts.silent) this.o.onNotice(on ? 'Compact view on. This only changes how the sheet is shown; nothing is saved.' : 'Uncompact: the original column widths are back.');
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('compact failed', err);
+      this.o.onNotice('Could not change the view.');
+    }
+  }
+  isCompact() {
+    return this.compactOn;
+  }
+
+  private applyCompact(univerId: string) {
+    const fSheet = this.fSheet(univerId);
+    if (!fSheet) return;
+    const data = this.sheetData(univerId);
+    let ap = this.compactApplied.get(univerId);
+    if (this.compactOn) {
+      if (!ap) this.compactApplied.set(univerId, (ap = { cols: new Map(), rows: new Map() }));
+      for (const [i, c] of Object.entries(data.columnData ?? {})) {
+        if (!c) continue;
+        const id = c.custom?.id ? String(c.custom.id) : '';
+        if (!id || ap.cols.has(id)) continue;
+        const orig = Math.round(c.w ?? DEFAULT_COLUMN_WIDTH);
+        const applied = Math.max(96, Math.round(orig * 0.72));
+        if (applied >= orig) continue;
+        ap.cols.set(id, { orig, applied });
+        fSheet.setColumnWidth(Number(i), applied);
+      }
+      return;
+    }
+    if (!ap) return;
+    for (const [i, c] of Object.entries(data.columnData ?? {})) {
+      if (!c) continue;
+      const a = c.custom?.id ? ap.cols.get(String(c.custom.id)) : undefined;
+      if (a && Math.round(c.w ?? DEFAULT_COLUMN_WIDTH) === a.applied) fSheet.setColumnWidth(Number(i), a.orig);
+    }
+    this.compactApplied.delete(univerId);
+  }
+
+  /**
+   * Admin: fills the selected cells / rows / columns with a pastel colour (null = clear the fill).
+   * Only grid cells are painted; the column header bar (column names) is never touched.
+   */
+  fillSelection(color: string | null) {
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      const list = fSheet.getSelection()?.getActiveRangeList?.() ?? [];
+      if (!list.length) {
+        this.o.onNotice('Select cells, rows or columns first.');
+        return;
+      }
+      const data = this.sheetData(this.activeSheetId());
+      for (const fr of list) {
+        const r = fr.getRange();
+        const r1 = Math.max(0, r.startRow);
+        const c1 = Math.max(0, r.startColumn);
+        const r2 = Math.min(r.endRow, data.rowCount - 1);
+        const c2 = Math.min(r.endColumn, data.columnCount - 1);
+        if (r2 < r1 || c2 < c1) continue;
+        const target = fSheet.getRange(r1, c1, r2 - r1 + 1, c2 - c1 + 1);
+        target.setBackground(color ?? '');
+      }
+      if (color === null && this.o.mode === 'admin') {
+        const id = fSheet.getSheetId();
+        const spans = list.map((fr: any) => ({ ...fr.getRange() }));
+        const n = this.dismissChangeMarks(id, spans);
+        // The fill itself is saved a moment later and would tint the cells as "changed": clear that too.
+        for (const delay of [700, 2500]) setTimeout(() => !this.destroyed && this.dismissChangeMarks(id, spans), delay);
+        this.o.onNotice(n ? `Colour cleared, including the changed-cell tint on ${n} cell${n === 1 ? '' : 's'}.` : 'Colour cleared.');
+        return;
+      }
+      this.o.onNotice(color ? 'Colour applied.' : 'Colour cleared.');
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('fill failed', err);
+      this.o.onNotice('Could not colour the selection.');
+    }
+  }
+
+  /** Changed-cell tints the Admin has cleared: the cell's content at that moment, so only a NEW change tints it again. */
+  private dismissed = new Map<string, Map<string, string | undefined>>();
+
+  /** Admin only: removes the changed-cell tint from the selected cells. Returns how many were cleared. */
+  private dismissChangeMarks(univerId: string, spans: { startRow: number; endRow: number; startColumn: number; endColumn: number }[]): number {
+    const set = this.marksOf(univerId);
+    if (!set.size) return 0;
+    const data = this.sheetData(univerId);
+    const rowIdx = new Map<string, number>();
+    const colIdx = new Map<string, number>();
+    for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
+    for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
+    const snap = this.snapshotApi();
+    const { snapshot } = readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
+    let sup = this.dismissed.get(univerId);
+    if (!sup) this.dismissed.set(univerId, (sup = new Map()));
+    let cleared = 0;
+    for (const key of [...set]) {
+      const [rid, cid] = key.split('|') as [string, string];
+      const r = rowIdx.get(rid);
+      const c = colIdx.get(cid);
+      if (r === undefined || c === undefined) continue;
+      if (!spans.some((g) => r >= g.startRow && r <= g.endRow && c >= g.startColumn && c <= g.endColumn)) continue;
+      set.delete(key);
+      sup.set(key, snapshot.cellKeys.get(key));
+      cleared++;
+    }
+    if (cleared) {
+      const s = this.states.get(univerId);
+      if (s && this.o.userId) saveMarks(this.draftKey(s.dbId), set);
+      this.paintTouched();
+    }
+    return cleared;
+  }
+
+  /** Opens Univer's own find dialog (also Ctrl+F). */
+  openSearch() {
+    void this.api.executeCommand('ui.operation.open-find-dialog');
+  }
+
+  private scheduleGuides() {
+    if (this.guideTimer) return;
+    this.guideTimer = setTimeout(() => {
+      this.guideTimer = undefined;
+      this.paintGuides();
+    }, 30);
+  }
+
+  /** The row and column of the active cell get a light tint; the cell itself a slightly stronger one. */
+  private paintGuides() {
+    for (const d of this.guideDisposers) d.dispose();
+    this.guideDisposers = [];
+    if (this.destroyed) return;
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      const cell = fSheet.getSelection()?.getCurrentCell?.();
+      if (!cell) return;
+      const data = this.sheetData(fSheet.getSheetId());
+      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
+      const rowRange = fSheet.getRange(cell.actualRow, 0, 1, data.columnCount);
+      const colRange = fSheet.getRange(0, cell.actualColumn, data.rowCount, 1);
+      const cellRange = fSheet.getRange(cell.actualRow, cell.actualColumn, 1, 1);
+      this.guideDisposers.push(rowRange.highlight({ ...none, fill: 'rgba(147, 197, 253, 0.16)' }));
+      this.guideDisposers.push(colRange.highlight({ ...none, fill: 'rgba(147, 197, 253, 0.16)' }));
+      this.guideDisposers.push(cellRange.highlight({ ...none, fill: 'rgba(129, 140, 248, 0.22)' }));
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('guide paint failed', err);
+    }
+  }
+
+  /** Remembers which cells differ from the last saved/loaded state (kept for the session) and tints them softly. */
+  private marksOf(univerId: string): Set<string> {
+    let set = this.touched.get(univerId);
+    if (!set) {
+      const s = this.states.get(univerId);
+      set = s && this.o.userId ? loadMarks(this.draftKey(s.dbId)) : new Set<string>();
+      this.touched.set(univerId, set);
+    }
+    return set;
+  }
+
+  private noteChangedCells(univerId: string, keys: string[]) {
+    if (!keys.length) return;
+    this.stampChanged(univerId, keys);
+    const set = this.marksOf(univerId);
+    let added = false;
+    for (const k of keys) {
+      if (set.has(k)) continue;
+      set.add(k);
+      added = true;
+    }
+    if (added) {
+      const s = this.states.get(univerId);
+      if (s && this.o.userId) saveMarks(this.draftKey(s.dbId), set);
+    }
+    if (this.touchedTimer) return;
+    this.touchedTimer = setTimeout(() => {
+      this.touchedTimer = undefined;
+      this.paintTouched();
+    }, 300);
+  }
+
+  /** Per sheet: cells the Admin changed in the master after allotment, and the colour for this vendor's own changes. */
+  private extras = new Map<string, { changed: Set<string>; colour: string | undefined; plain: boolean; plainHeaders: boolean }>();
+  private showChanges = true;
+  /** Admin only: show or hide every change highlight (master changes and edited-cell tints). Frozen-area shading stays. */
+  setShowChanges(on: boolean) {
+    this.showChanges = on;
+    this.paintTouched();
+  }
+  isShowingChanges() {
+    return this.showChanges;
+  }
+
+  /**
+   * View-only overlays (never saved): light-yellow frozen area with a bold boundary line, bright-yellow cells changed in
+   * the master after allotment, and a soft tint on cells changed in this session (vendor colour chosen by the Admin,
+   * light red for anyone else).
+   */
+  private paintTouched() {
+    for (const d of this.touchedDisposers) d.dispose();
+    this.touchedDisposers = [];
+    if (this.destroyed) return;
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      const id = fSheet.getSheetId();
+      const data = this.sheetData(id);
+      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
+      const frozenRows = Math.max(0, data.freeze?.ySplit ?? 0);
+      const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
+      const bold = { stroke: '#1f2937', strokeWidth: 3 };
+      // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
+      const shade = this.extras.get(id)?.plain ? 'rgba(0, 0, 0, 0)' : 'rgba(254, 240, 138, 0.3)';
+      if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
+      if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: shade }));
+      if (!this.showChanges && this.o.mode === 'admin') return;
+      const rowIdx = new Map<string, number>();
+      const colIdx = new Map<string, number>();
+      for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
+      for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
+      let n = 0;
+      const extra = this.extras.get(id);
+      for (const key of extra?.changed ?? []) {
+        const [rid, cid] = key.split('|') as [string, string];
+        const r = rowIdx.get(rid);
+        const c = colIdx.get(cid);
+        if (r === undefined || c === undefined) continue;
+        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue; // light-green words keep their own colour
+        if (n++ >= SheetController.MAX_TINTED) break;
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: 'rgba(255, 238, 0, 0.7)' }));
+      }
+      const set = this.marksOf(id);
+      const own = rgba(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
+      for (const key of set) {
+        const [rid, cid] = key.split('|') as [string, string];
+        const r = rowIdx.get(rid);
+        const c = colIdx.get(cid);
+        if (r === undefined || c === undefined) continue; // row or column no longer here
+        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue;
+        if (n++ >= SheetController.MAX_TINTED * 2) break;
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: own }));
+      }
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('change tint failed', err);
+    }
+  }
+
+  private changedPositions(univerId: string, s: SheetState): string[] {
+    const snap = this.snapshotApi();
+    const { snapshot, cells } = readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
+    const out: string[] = [];
+    const sup = this.dismissed.get(univerId);
+    for (const c of cells) {
+      // Only a change of the text itself (added, deleted, edited) tints a cell; font, size, colour etc. do not.
+      if (contentOf(s.baseline.cellKeys.get(c.key)) === contentOf(snapshot.cellKeys.get(c.key))) continue;
+      if (sup?.has(c.key) && contentOf(sup.get(c.key)) === contentOf(snapshot.cellKeys.get(c.key))) continue;
+      const rid = snapshot.rows[c.r]?.id;
+      const cid = snapshot.columns[c.c]?.id;
+      if (rid && cid) out.push(`${rid}|${cid}`);
+    }
+    return out;
+  }
+
+  private wantSelection = false;
+  /** The selection is only reported while something (the settings panel) displays it. */
+  setSelectionReporting(on: boolean) {
+    this.wantSelection = on;
+    if (on) this.reportSelection();
+  }
+
+  private reportSelection() {
+    if (!this.wantSelection) return;
+    try {
+      const fSheet = this.wb.getActiveSheet();
+      const list = fSheet.getSelection()?.getActiveRangeList?.() ?? [];
+      const ranges: SelectionRange[] = list.map((fr: any) => {
+        const r = fr.getRange();
+        const data = this.sheetData(fSheet.getSheetId());
+        const rowCount = data.rowCount;
+        const columnCount = data.columnCount;
+        const wholeRows = r.startColumn <= 0 && r.endColumn >= columnCount - 1;
+        const wholeCols = r.startRow <= 0 && r.endRow >= rowCount - 1;
+        const kind: SelectionRange['kind'] = wholeRows && wholeCols ? 'all' : wholeRows ? 'row' : wholeCols ? 'column' : 'cell';
+        return { kind, r1: r.startRow, r2: r.endRow, c1: r.startColumn, c2: r.endColumn };
+      });
+      this.o.onSelection(ranges.length ? { sheetId: fSheet.getSheetId(), ranges } : null);
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('selection report failed', err);
+      this.o.onSelection(null);
+    }
+  }
+
+  // ================================================================ saving
+  private lastShown = '';
+  private setPhase(phase: SavePhase, message?: string) {
+    this.phase = phase;
+    // Typing fires this for every keystroke; the UI only needs to hear about real changes.
+    const shown = `${phase}|${message ?? ''}`;
+    if (shown === this.lastShown && phase !== 'saved') return;
+    this.lastShown = shown;
+    this.o.onState({ phase, ...(message ? { message } : {}), ...(phase === 'saved' ? { savedAt: new Date() } : {}) });
+  }
+
+  hasUnsavedChanges() {
+    return this.phase === 'dirty' || this.phase === 'local' || this.phase === 'saving' || this.phase === 'error' || this.phase === 'conflict';
+  }
+
+  /** Syncs everything that changed. Safe to call repeatedly; overlapping calls are merged. */
+  async flush(opts: SyncOptions = {}): Promise<void> {
+    for (const t of [this.idleTimer, this.retryTimer]) if (t) clearTimeout(t);
+    this.idleTimer = this.retryTimer = undefined;
+    if (this.halted || this.phase === 'readonly') return;
+    if (this.destroyed && !opts.keepalive) return;
+    if (this.flushing) {
+      this.rerun = true;
+      return;
+    }
+    const pending = this.sheetListDirty || [...this.states.values()].some((s) => s.dirty);
+    if (!pending && this.phase !== 'error') return;
+    if (navigator.onLine === false) {
+      this.setPhase('local', 'Offline: your changes are saved on this device and will sync when you reconnect.');
+      return;
+    }
+    // Make sure what is about to be sent is also on this device first.
+    if (this.localTimer) {
+      clearTimeout(this.localTimer);
+      await this.persistLocal();
+    }
+    this.flushing = true;
+    try {
+      do {
+        this.rerun = false;
+        this.setPhase('saving');
+        if (this.o.mode === 'admin') {
+          await this.syncSheetList();
+          for (const [univerId, s] of this.states) if (s.dirty) await this.saveAdminSheet(univerId, s, opts);
+        } else {
+          for (const [univerId, s] of this.states) if (s.dirty) await this.saveVendorSheet(univerId, s, opts);
+        }
+      } while (this.rerun);
+      this.retryCount = 0;
+      if (this.maxTimer) clearTimeout(this.maxTimer);
+      this.maxTimer = undefined;
+      this.burstStartedAt = 0;
+      // Drafts are removed only for what actually reached the server; anything typed meanwhile stays on this device.
+      for (const id of this.states.keys()) this.pendingLocal.add(id);
+      await this.persistLocal();
+      this.setPhase(this.states.size && [...this.states.values()].some((s) => s.dirty) ? 'local' : 'saved');
+    } catch (err: any) {
+      this.metrics.failures++;
+      if (err?.status === 409 && this.o.mode === 'admin') {
+        this.halted = true;
+        this.setPhase('conflict', 'This worksheet was changed somewhere else. Reload to continue. Your edits stay on this device and are offered back only if the sheet is unchanged.');
+      } else if (this.o.mode === 'vendor' && [403, 404, 409, 422].includes(err?.status)) {
+        this.halted = true;
+        this.setPhase('conflict', `${err.message ?? 'A change was rejected.'} Reload to see the current state.`);
+      } else {
+        // Network trouble or a server error: nothing is lost (it is on this device), retry with growing delays.
+        const delay = Math.min(5000 * 3 ** this.retryCount, 300_000);
+        this.retryCount++;
+        this.setPhase('error', `Sync failed. Your changes are saved on this device. Retrying automatically in ${Math.round(delay / 1000)} s.`);
+        this.retryTimer = setTimeout(() => void this.flush(), delay);
+      }
+    } finally {
+      this.flushing = false;
+    }
+  }
+
+  /** Manual retry: resets the back-off and tries now. */
+  retryNow() {
+    this.retryCount = 0;
+    return this.flush();
+  }
+
+  private async request<T>(fn: () => Promise<T>): Promise<T> {
+    const t0 = performance.now();
+    this.metrics.requests++;
+    const r = await fn();
+    push(this.metrics.syncMs, performance.now() - t0);
+    return r;
+  }
+
+  private async saveAdminSheet(univerId: string, s: SheetState, opts: SyncOptions) {
+    this.stampIds(univerId);
+    const snap = this.snapshotApi();
+    s.dirty = false;
+    const plan = planSave(snap.sheets[univerId] as USheet, snap.styles, s.baseline, s.revision, this.sizeFix(univerId));
+    if (!plan.hasChanges) return;
+    try {
+      const res = await this.request(() => this.o.api.saveSheet!(s.dbId, plan.input, opts));
+      s.revision = res.revision;
+      s.baseline = plan.snapshot;
+    } catch (err: any) {
+      s.dirty = true;
+      // A retry after a reply that never arrived looks like a conflict (the revision moved because of OUR save).
+      // If the server already holds exactly what we hold, it is not one.
+      if (err?.status === 409 && (await this.alreadyOnServer(s, plan.snapshot))) {
+        s.dirty = false;
+      } else throw err;
+    }
+    // Edits made while the request was in flight leave the sheet dirty; the loop runs again.
+    if (this.sheetDirtyAfter(univerId, plan.snapshot)) {
+      s.dirty = true;
+      this.rerun = true;
+    }
+  }
+
+  private async alreadyOnServer(s: SheetState, local: Snapshot): Promise<boolean> {
+    try {
+      const fresh = await this.o.api.loadSheet?.(s.dbId);
+      if (!fresh || !snapshotsEqual(baselineFromDocument(fresh.doc), local)) return false;
+      s.revision = fresh.doc.revision;
+      s.baseline = local;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private sheetDirtyAfter(univerId: string, saved: Snapshot): boolean {
+    try {
+      const snap = this.snapshotApi();
+      return planSave(snap.sheets[univerId] as USheet, snap.styles, saved, 0, this.sizeFix(univerId)).hasChanges;
+    } catch {
+      return true;
+    }
+  }
+
+  /** The answers that differ from what the server last confirmed (only cells the vendor may edit). */
+  private collectVendorEdits(univerId: string, s: SheetState) {
+    const snap = this.snapshotApi();
+    const sheet = snap.sheets[univerId] as USheet;
+    const { snapshot, cells } = readSheet(sheet, snap.styles, this.sizeFix(univerId));
+    const edits: VendorEdit[] = [];
+    const seen = new Set<string>();
+    for (const c of cells) {
+      seen.add(c.key);
+      if (s.baseline.cellKeys.get(c.key) === snapshot.cellKeys.get(c.key)) continue;
+      const a = accessAt(sheet, c.r, c.c);
+      if (!a.editable) continue; // only answers go to the server; master content is never sent back
+      edits.push({ rowId: snapshot.rows[c.r]!.id, columnId: snapshot.columns[c.c]!.id, value: c.v, formula: c.f ?? null, expectedVersion: s.versions.get(c.key) ?? 0 });
+    }
+    for (const key of s.baseline.cellKeys.keys()) {
+      if (seen.has(key)) continue;
+      const [rowId, columnId] = key.split('|') as [string, string];
+      const r = snapshot.rows.findIndex((x) => x.id === rowId);
+      const c = snapshot.columns.findIndex((x) => x.id === columnId);
+      if (r >= 0 && c >= 0 && accessAt(sheet, r, c).editable) edits.push({ rowId, columnId, value: null, formula: null, expectedVersion: s.versions.get(key) ?? 0 });
+    }
+    return { edits, snapshot };
+  }
+
+  private async saveVendorSheet(univerId: string, s: SheetState, opts: SyncOptions) {
+    s.dirty = false;
+    const { edits, snapshot } = this.collectVendorEdits(univerId, s);
+    if (!edits.length) {
+      s.baseline = snapshot;
+      return;
+    }
+    try {
+      for (let i = 0; i < edits.length; i += 1000) {
+        const slice = edits.slice(i, i + 1000);
+        const res = await this.request(() => this.o.api.saveResponses!(s.dbId, slice, opts));
+        for (const v of res.versions) s.versions.set(keyOf(v.rowId, v.columnId), v.version);
+      }
+      s.baseline = snapshot;
+    } catch (err: any) {
+      s.dirty = true;
+      if (err?.status === 409 && (await this.vendorAlreadyOnServer(s, edits))) s.dirty = false;
+      else throw err;
+    }
+  }
+
+  /** A retried answer whose first attempt actually arrived is not a conflict: the server already has our values. */
+  private async vendorAlreadyOnServer(s: SheetState, edits: VendorEdit[]): Promise<boolean> {
+    try {
+      const fresh = await this.o.api.loadSheet?.(s.dbId);
+      if (!fresh) return false;
+      const doc = fresh.doc;
+      const rowIndex = new Map(doc.rows.map((r, i) => [r.id, i]));
+      const colIndex = new Map(doc.columns.map((c, i) => [c.id, i]));
+      const cellAt = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
+      for (const e of edits) {
+        const r = rowIndex.get(e.rowId);
+        const c = colIndex.get(e.columnId);
+        if (r === undefined || c === undefined) return false;
+        const have = cellAt.get(`${r}|${c}`);
+        if ((have?.v ?? null) !== (e.value ?? null)) return false;
+      }
+      if (fresh.versions) for (const [k, v] of fresh.versions) s.versions.set(k, v);
+      s.baseline = this.collectVendorEditsSnapshot(s);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  private collectVendorEditsSnapshot(s: SheetState): Snapshot {
+    const univerId = [...this.states].find(([, v]) => v === s)?.[0] ?? s.dbId;
+    const snap = this.snapshotApi();
+    return readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId)).snapshot;
+  }
+
+  /** Admin: creates, renames, archives and reorders worksheets so the database matches the tabs. */
+  private async syncSheetList() {
+    if (!this.sheetListDirty) return;
+    const api = this.o.api;
+    const sheets = this.wb.getSheets() as any[];
+    const present = new Set<string>();
+    for (const fs of sheets) {
+      const univerId = fs.getSheetId() as string;
+      present.add(univerId);
+      const name = fs.getSheetName() as string;
+      if (!this.idMap.has(univerId)) {
+        const created = await api.createSheet!(name);
+        this.idMap.set(univerId, created.id);
+        this.states.set(univerId, { dbId: created.id, revision: 0, baseline: baselineFromDocument(emptyDoc(created.id, name)), name, versions: new Map(), dirty: true });
+        this.lastNames.set(univerId, name);
+      } else if (this.lastNames.get(univerId) !== name) {
+        await api.renameSheet!(this.idMap.get(univerId)!, name);
+        this.lastNames.set(univerId, name);
+      }
+    }
+    for (const [univerId, dbId] of [...this.idMap]) {
+      if (present.has(univerId)) continue;
+      await api.archiveSheet!(dbId);
+      this.idMap.delete(univerId);
+      this.states.delete(univerId);
+      this.lastNames.delete(univerId);
+    }
+    const order = sheets.map((fs) => this.idMap.get(fs.getSheetId()) as string);
+    if (order.join() !== this.lastSheetOrder.map((id) => this.idMap.get(id) ?? id).join()) await api.reorderSheets!(order);
+    this.lastSheetOrder = sheets.map((fs) => fs.getSheetId());
+    this.sheetListDirty = false;
+  }
+
+  // ================================================================ vendor guard
+  private guardVendorCommand(e: any) {
+    const id: string = e?.id ?? '';
+    if (this.applyingStyle) return;
+    if (!id.startsWith('sheet.command') && !id.startsWith('sheet.mutation')) return;
+    const cancel = (message?: string) => {
+      e.cancel = true;
+      if (message) this.o.onNotice(message);
+    };
+    if (this.phase === 'readonly') {
+      if (this.o.reviewCells && id === 'sheet.mutation.set-range-values') {
+        const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+        const cells = Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, unknown>>).flatMap(([rk, row]) => Object.keys(row ?? {}).map((ck) => [Number(rk), Number(ck)] as const));
+        if (cells.length > 0 && cells.every(([r, c]) => this.o.reviewCells!.isEditable(sheetId, r, c))) return;
+        return cancel('Only the Admin review column can be edited here.');
+      }
+      if (this.o.reviewCells && /set-range-values|clear-selection-content/.test(id) && id.startsWith('sheet.command')) {
+        const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+        const targets = this.targetCells(e.params, sheetId);
+        if (targets.length > 0 && targets.every((t) => this.o.reviewCells!.isEditable(sheetId, t.r, t.c))) return; // only review cells: allowed
+        return cancel('Only the Admin review column can be edited here.');
+      }
+      if (/set-range-values|clear-selection|paste|cut|delete|insert|remove|move|merge/.test(id)) return cancel('This workbook is read-only.');
+      return;
+    }
+    if (VENDOR_BLOCKED.test(id)) return cancel('You can only fill in the cells that are open for you.');
+    if (/set-range-values|clear-selection-content|clear-selection-all|paste|cut/.test(id) && id.startsWith('sheet.command')) {
+      const sheetId = e.params?.subUnitId ?? this.activeSheetId();
+      const sheet = this.sheetData(sheetId);
+      const targets = this.targetCells(e.params, sheetId);
+      for (const t of targets) {
+        if (!accessAt(sheet, t.r, t.c).editable) return cancel('That cell is locked. You can only edit the highlighted open cells.');
+        if (t.value !== undefined) {
+          const message = this.validate(sheet, t.r, t.c, t.value);
+          if (message) return cancel(message);
+        }
+      }
+    }
+  }
+
+  /** Cells a value-changing command is about to touch (best effort for the commands Univer ships). */
+  private targetCells(params: any, sheetId: string): { r: number; c: number; value?: CellScalar }[] {
+    const out: { r: number; c: number; value?: CellScalar }[] = [];
+    const value = params?.value;
+    if (value && typeof value === 'object' && !('v' in value) && !('f' in value) && !('p' in value) && !('s' in value) && !Array.isArray(value)) {
+      // ObjectMatrix form: { [row]: { [col]: ICellData } }
+      for (const [rk, row] of Object.entries(value as Record<string, any>)) {
+        for (const [ck, cell] of Object.entries(row ?? {})) {
+          const v = (cell as any)?.v;
+          out.push({ r: Number(rk), c: Number(ck), ...(v !== undefined ? { value: typeof v === 'number' || typeof v === 'boolean' ? v : String(v) } : {}) });
+        }
+      }
+      if (out.length) return out;
+    }
+    const range = params?.range ?? this.wb.getActiveSheet().getSelection()?.getActiveRange?.()?.getRange?.();
+    const ranges = params?.ranges ?? (range ? [range] : []);
+    const data = this.sheetData(sheetId);
+    void data;
+    for (const rg of ranges) {
+      const r0 = rg.startRow ?? 0;
+      const c0 = rg.startColumn ?? 0;
+      const single = value && typeof value === 'object' && ('v' in value || 'f' in value || 'p' in value) ? value : null;
+      for (let r = r0; r <= (rg.endRow ?? r0); r++) {
+        for (let c = c0; c <= (rg.endColumn ?? c0); c++) {
+          const v = single?.v;
+          out.push({ r, c, ...(v !== undefined ? { value: typeof v === 'number' || typeof v === 'boolean' ? v : String(v) } : {}) });
+          if (out.length > 20_000) return out;
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Same rules the server applies: column type first, then the cell/column validation rule. */
+  private validate(sheet: USheet, r: number, c: number, value: CellScalar): string | null {
+    const col = columnAt(sheet, c);
+    if (value === null || value === '') return null;
+    if ((col.dataType === 'TEXT' || col.dataType === 'LONG_TEXT') && typeof value !== 'string') {
+      const t = checkCellValue({ dataType: col.dataType }, String(value));
+      if (!t.ok) return t.message;
+    } else if (col.dataType !== 'DATE') {
+      const t = checkCellValue({ dataType: col.dataType, choices: col.choices }, value);
+      if (!t.ok) return t.message;
+    }
+    const rule = ruleAt(sheet, r, c);
+    if (rule && !(col.dataType === 'DATE' && rule.type === 'date')) return checkValidationRule(rule, value);
+    return null;
+  }
+
+  // ================================================================ validation dropdowns
+  /** Redraws dropdown lists from the column/cell settings. The settings, not the drawn rules, are what is saved. */
+  refreshValidation(univerId: string) {
+    const fs = this.fSheet(univerId);
+    if (!fs?.getDataValidations) return;
+    this.applyingValidation = true;
+    try {
+      for (const rule of fs.getDataValidations()) rule.delete();
+      const data = this.sheetData(univerId);
+      const need = layoutNeeds(data);
+      const lastRow = Math.max(need.lastRow, 0);
+      const lastCol = Math.max(need.lastCol, 0);
+      for (const seg of listRuleSegments(data, lastRow, lastCol).slice(0, 2000)) {
+        const range = fs.getRange(seg.startRow, seg.startColumn, seg.endRow - seg.startRow + 1, seg.endColumn - seg.startColumn + 1);
+        const rule = this.api
+          .newDataValidation()
+          .requireValueInList(seg.options, false, true)
+          .setOptions({ allowBlank: true, showErrorMessage: true, error: 'Pick one of the listed options' })
+          .build();
+        range.setDataValidation(rule);
+      }
+    } finally {
+      this.applyingValidation = false;
+    }
+  }
+
+  // ================================================================ configuration (admin)
+  columnMeta(univerId: string, c: number): DocColumn {
+    return columnAt(this.sheetData(univerId), c);
+  }
+  rowMeta(univerId: string, r: number): DocRow {
+    return rowAt(this.sheetData(univerId), r);
+  }
+  cellSettings(univerId: string, r: number, c: number): CellSettings {
+    return (this.sheetData(univerId).cellData?.[r]?.[c]?.custom?.p ?? {}) as CellSettings;
+  }
+  cellValue(univerId: string, r: number, c: number): unknown {
+    return this.sheetData(univerId).cellData?.[r]?.[c]?.v ?? null;
+  }
+  sheetSize(univerId: string) {
+    const d = this.sheetData(univerId);
+    return { rows: d.rowCount, columns: d.columnCount };
+  }
+
+  // ---------------------------------------------------------------- column lock toggle
+  private pressOnResize = false;
+  private lastPress: { x: number; y: number } | null = null;
+  private headerPress: { sheet: string; kind: 'col' | 'row'; index: number; at: number; x: number; y: number } | null = null;
+
+  /** Univer tells us a column/row header was pressed (and which). Remembered for a possible second press. */
+  private onHeaderPress(kind: 'col' | 'row', index: unknown) {
+    if (this.phase === 'readonly' || typeof index !== 'number' || this.pressOnResize || !this.lastPress) {
+      this.headerPress = null;
+      return;
+    }
+    this.headerPress = { sheet: this.activeSheetId(), kind, index, at: Date.now(), ...this.lastPress };
+  }
+
+  /**
+   * Runs before Univer sees any press (capture phase). A second press on the same header spot within 400 ms is a
+   * double-click: it is swallowed here (Univer would otherwise start dragging the already-selected column/row and never
+   * finish, so the next click would MOVE it) and toggles vendor editing of that column / row instead.
+   * Presses on a header border (cursor is a resize cursor) are left alone: they resize or auto-fit.
+   */
+  private onPointerDownCapture = (ev: Event) => {
+    const t = ev.target as Element | null;
+    const pe = ev as PointerEvent;
+    const cursor = t ? `${getComputedStyle(t).cursor} ${t.parentElement ? getComputedStyle(t.parentElement).cursor : ''}` : '';
+    this.pressOnResize = /resize/.test(cursor);
+    this.lastPress = { x: pe.clientX, y: pe.clientY };
+    const first = this.headerPress;
+    if (!first || this.pressOnResize || this.phase === 'readonly') return;
+    this.headerPress = null;
+    if (Date.now() - first.at > 400 || first.sheet !== this.activeSheetId() || Math.abs(pe.clientX - first.x) > 4 || Math.abs(pe.clientY - first.y) > 4) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    if (first.kind === 'col') this.toggleColumnLock(first.sheet, first.index);
+    else this.toggleRowLock(first.sheet, first.index);
+  };
+
+  /** Flips a row's lock (vendors cannot edit any cell of a locked row). Only the row's own flag changes. */
+  toggleRowLock(univerId: string, row: number) {
+    const locked = rowAt(this.sheetData(univerId), row).isLocked;
+    this.patchRows(univerId, [row], { isLocked: !locked });
+    this.scheduleHeaders(univerId);
+    this.o.onNotice(`Row ${row + 1} is now ${locked ? 'unlocked (vendors can edit it where its columns allow)' : 'locked for vendors (read-only)'}.`);
+  }
+
+  /**
+   * Flips the column's vendor-editable setting (column owner MASTER <-> VENDOR). Only the column is changed:
+   * a cell or row with its own explicit setting keeps it, exactly as the precedence rules say.
+   */
+  toggleColumnLock(univerId: string, col: number) {
+    const sheet = this.sheetData(univerId);
+    const owner = columnAt(sheet, col).owner;
+    const next = owner === 'VENDOR' ? 'MASTER' : 'VENDOR';
+    this.patchColumns(univerId, [col], { owner: next });
+    let overrides = 0;
+    for (const row of Object.values(this.sheetData(univerId).cellData ?? {})) if (row?.[col]?.custom?.p?.vendorEditable !== undefined) overrides++;
+    this.o.onNotice(
+      `Column ${colLetters(col)} is now ${next === 'VENDOR' ? 'editable by vendors (unlocked)' : 'locked for vendors (read-only)'}.` +
+        (overrides ? ` ${overrides} cell${overrides === 1 ? '' : 's'} with their own setting keep it.` : ''),
+    );
+  }
+
+  // ---------------------------------------------------------------- header dates
+  /** "Changed on" / "Submitted on" per column and row id, from the server and updated as the user edits. */
+  private dates = new Map<string, { cols: Map<string, HeaderDate>; rows: Map<string, HeaderDate> }>();
+  /** The Admin's view of a vendor workbook: what is locked FOR THE VENDOR (the Admin can edit everything). */
+  private vendorLocks = new Map<string, { cols: Map<string, boolean>; rows: Map<string, boolean> }>();
+
+  private rememberDates(d: LoadedDocument) {
+    const cols = new Map<string, HeaderDate>();
+    const rows = new Map<string, HeaderDate>();
+    const colLocks = new Map<string, boolean>();
+    const rowLocks = new Map<string, boolean>();
+    for (const c of d.columns) {
+      if (c.changedAt) cols.set(c.id, { at: c.changedAt, kind: c.changedKind === 'submitted' ? 'submitted' : 'changed' });
+      if (c.vendorLocked !== undefined) colLocks.set(c.id, c.vendorLocked);
+    }
+    for (const r of d.rows) {
+      if (r.changedAt) rows.set(r.id, { at: r.changedAt, kind: r.changedKind === 'submitted' ? 'submitted' : 'changed' });
+      if (r.vendorLocked !== undefined) rowLocks.set(r.id, r.vendorLocked);
+    }
+    this.dates.set(d.sheetId, { cols, rows });
+    if (colLocks.size || rowLocks.size) this.vendorLocks.set(d.sheetId, { cols: colLocks, rows: rowLocks });
+  }
+
+  /** A just-made edit dates its column and row today (the server date replaces this after the next load). */
+  private stampChanged(univerId: string, keys: string[]) {
+    let entry = this.dates.get(univerId);
+    if (!entry) this.dates.set(univerId, (entry = { cols: new Map(), rows: new Map() }));
+    const at = new Date().toISOString();
+    for (const k of keys) {
+      const [rid, cid] = k.split('|') as [string, string];
+      if (rid) entry.rows.set(rid, { at, kind: 'changed' });
+      if (cid) entry.cols.set(cid, { at, kind: 'changed' });
+    }
+    this.scheduleHeaders(univerId);
+  }
+
+  private headerTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /**
+   * Redraws the header badges shortly after the current pointer gesture. Changing the header while the
+   * press that caused the change is still in progress makes Univer drop the rest of the gesture.
+   */
+  private scheduleHeaders(univerId: string) {
+    const old = this.headerTimers.get(univerId);
+    if (old) clearTimeout(old);
+    this.headerTimers.set(
+      univerId,
+      setTimeout(() => {
+        this.headerTimers.delete(univerId);
+        this.refreshHeaders(univerId);
+      }, 350),
+    );
+  }
+
+  /**
+   * Badges on the column and row headers (drawn by Univer, so they scroll and zoom with the grid):
+   * lock state (locked = coloured + padlock; an unlocked column keeps its green header), and the date the column / row
+   * was created or last changed, or the submission date (tick) when its latest work was handed in.
+   */
+  refreshHeaders(univerId: string, attempt = 0) {
+    if (this.destroyed) return;
+    const fs = this.fSheet(univerId);
+    if (!fs?.customizeColumnHeader) return;
+    try {
+      const sheet = this.sheetData(univerId);
+      const d = this.dates.get(univerId);
+      const hint = this.vendorLocks.get(univerId);
+      if (this.extras.get(univerId)?.plainHeaders) {
+        const cols: Record<number, unknown> = {};
+        for (let c = 0; c < sheet.columnCount; c++) cols[c] = { text: colLetters(c), fontSize: 11 };
+        fs.customizeColumnHeader({ columnsCfg: cols });
+        if (fs.customizeRowHeader) {
+          const rws: Record<number, unknown> = {};
+          for (let r = 0; r < sheet.rowCount; r++) rws[r] = { text: String(r + 1), fontSize: 11 };
+          fs.customizeRowHeader({ headerStyle: { size: ROW_HEADER_WIDTH }, rowsCfg: rws });
+        }
+        return;
+      }
+      const admin = this.o.mode === 'admin';
+      const label = (h: HeaderDate | undefined) => (h ? ` ${h.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(h.at)}` : '');
+      const columnsCfg: Record<number, unknown> = {};
+      for (let c = 0; c < sheet.columnCount; c++) {
+        const col = columnAt(sheet, c);
+        if (!admin && !col.id) continue; // vendors only see real columns
+        const locked = hint?.cols.has(col.id) ? hint.cols.get(col.id)! : col.owner !== 'VENDOR';
+        if (!col.id) {
+          columnsCfg[c] = { text: `${colLetters(c)} 🔒` }; // an empty spare column: icon only, no colour
+          continue;
+        }
+        columnsCfg[c] = locked
+          ? { text: `${colLetters(c)} 🔒${label(d?.cols.get(col.id))}`, backgroundColor: LOCKED_HEADER, fontSize: 11 }
+          : { text: `${colLetters(c)} 🔓${label(d?.cols.get(col.id))}`, backgroundColor: OPEN_HEADER, fontSize: 11 };
+      }
+      fs.customizeColumnHeader({ columnsCfg });
+      if (fs.customizeRowHeader) {
+        const rowsCfg: Record<number, unknown> = {};
+        for (let r = 0; r < sheet.rowCount; r++) {
+          const row = rowAt(sheet, r);
+          if (!row.id) continue;
+          const locked = hint?.rows.has(row.id) ? hint.rows.get(row.id)! : row.isLocked;
+          const stamp = d?.rows.get(row.id);
+          const text = `${r + 1}${locked ? ' 🔒' : ''}${stamp ? ` · ${stamp.kind === 'submitted' ? '✓ ' : ''}${formatHeaderDate(stamp.at)}` : ''}`;
+          rowsCfg[r] = locked ? { text, backgroundColor: LOCKED_HEADER, fontSize: 11 } : { text, fontSize: 11 };
+        }
+        fs.customizeRowHeader({ headerStyle: { size: ROW_HEADER_WIDTH }, rowsCfg });
+      }
+    } catch (err) {
+      // The renderer is created a moment after the workbook; retry briefly until it exists.
+      if (attempt < 15) setTimeout(() => this.refreshHeaders(univerId, attempt + 1), 200);
+      else if (import.meta.env.DEV) console.error('header refresh failed', err);
+    }
+  }
+
+  patchColumns(univerId: string, cols: number[], patch: Partial<DocColumn>) {
+    for (const c of cols) {
+      const current = (this.sheetData(univerId).columnData?.[c]?.custom ?? {}) as Record<string, unknown>;
+      const next = { ...current, ...patch, id: current.id ?? newId() } as Record<string, unknown>;
+      if (patch.dataType && patch.dataType !== 'SELECT' && patch.choices === undefined) next.choices = [];
+      this.setColMeta(univerId, c, next);
+    }
+    this.refreshValidation(univerId);
+    this.scheduleHeaders(univerId);
+    this.markDirty(univerId);
+  }
+
+  patchRows(univerId: string, rows: number[], patch: Partial<DocRow>) {
+    for (const r of rows) {
+      const current = (this.sheetData(univerId).rowData?.[r]?.custom ?? {}) as Record<string, unknown>;
+      this.setRowMeta(univerId, r, { ...current, ...patch, id: current.id ?? newId() });
+    }
+    this.scheduleHeaders(univerId);
+    this.markDirty(univerId);
+  }
+
+  /** Applies settings to every selected cell in one operation. `undefined` keys are removed. */
+  patchCells(univerId: string, ranges: SelectionRange[], patch: Partial<Record<keyof CellSettings, unknown>>) {
+    const fs = this.fSheet(univerId);
+    let touched = 0;
+    for (const rg of ranges) {
+      const r2 = Math.min(rg.r2, this.sheetData(univerId).rowCount - 1);
+      const c2 = Math.min(rg.c2, this.sheetData(univerId).columnCount - 1);
+      const rows = r2 - rg.r1 + 1;
+      const cols = c2 - rg.c1 + 1;
+      touched += rows * cols;
+      if (touched > 50_000) throw new Error('That selection is too large for cell settings. Select a column or row instead, or a smaller area.');
+      const matrix: Record<string, unknown>[][] = [];
+      for (let r = rg.r1; r <= r2; r++) {
+        const line: Record<string, unknown>[] = [];
+        for (let c = rg.c1; c <= c2; c++) {
+          const current = { ...(this.cellSettings(univerId, r, c) as Record<string, unknown>) };
+          for (const [k, v] of Object.entries(patch)) {
+            if (v === undefined) delete current[k];
+            else current[k] = v;
+          }
+          line.push({ p: current });
+        }
+        matrix.push(line);
+      }
+      fs.getRange(rg.r1, rg.c1, rows, cols).setCustomMetaDatas(matrix);
+    }
+    // Cells in unsaved rows/columns need their ids before they can be saved; stamping happens at save time.
+    this.refreshValidation(univerId);
+    this.markDirty(univerId);
+  }
+
+  // ================================================================ misc
+  async undo() {
+    await this.api.undo();
+  }
+  async redo() {
+    await this.api.redo();
+  }
+  /** Debug/test hook: current serialisable document of a sheet. */
+  inspect(univerId: string) {
+    this.stampIds(univerId);
+    const snap = this.snapshotApi();
+    return readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
+  }
+}
+
+function emptyDoc(sheetId: string, name: string): LoadedDocument {
+  return { sheetId, name, revision: 0, columns: [], rows: [], cells: [], styles: {}, config: { merges: [], freezeRows: 0, freezeColumns: 0 } };
+}

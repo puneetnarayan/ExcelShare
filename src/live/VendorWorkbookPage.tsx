@@ -1,0 +1,286 @@
+import { Suspense, useCallback, useMemo, useState } from 'react';
+import { useTabName } from '@/lib/tab-identity';
+import { useParams } from 'react-router-dom';
+import { Link } from '@/components/ui/AppLink';
+import { Badge, statusTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Spinner } from '@/components/ui/Spinner';
+import { ApiError } from '@/lib/api';
+import { adminApi } from '@/lib/admin-api';
+import { errorMessage, useLoad } from '@/lib/use-load';
+import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-api';
+import { ExportDialog } from './editor/ExportDialog';
+import { ReviewActions } from './editor/ReviewActions';
+import { exportVendorWorkbook } from '@/lib/export/run';
+import { formatDate } from './ui';
+import { ErrorNote } from './ui';
+import { PageMenu } from './PageMenu';
+import { useWorkbookActivity } from './use-workbook-activity';
+import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
+
+interface Loaded {
+  docs: LoadedDocument[];
+  versions: Record<string, Map<string, number>>;
+}
+
+/** /vendor/workbooks/:id - the vendor's own copy, in the same spreadsheet engine, limited to what the Admin opened up. */
+export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
+  const { id = '' } = useParams();
+  // The Admin opens a vendor's workbook through its own endpoints (no restrictions); the page and engine are the same.
+  const vapi = admin ? adminVendorApi : vendorApi;
+  const [reloadKey, setReloadKey] = useState(0);
+  const wb = useLoad(() => vapi.get(id), [id, reloadKey, vapi]);
+  useTabName(wb.data?.workbook.name);
+  // Vendors only: the Admin's view is never tracked.
+  useWorkbookActivity(id, !admin);
+  const loaded = useLoad<Loaded>(async () => {
+    const detail = await vapi.get(id);
+    const docs: LoadedDocument[] = [];
+    const versions: Record<string, Map<string, number>> = {};
+    for (const sheet of detail.workbook.sheets) {
+      const { document: d } = await vapi.document(id, sheet.id);
+      const map = new Map<string, number>();
+      for (const c of d.cells) {
+        const row = d.rows[c.r];
+        const col = d.columns[c.c];
+        if (c.ver && row && col) map.set(`${row.id}|${col.id}`, c.ver);
+      }
+      versions[d.masterSheetId] = map;
+      docs.push({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config });
+    }
+    return { docs, versions };
+  }, [id, reloadKey, vapi]);
+
+  const [engineReady, setEngineReady] = useState<number | null>(null);
+  const released = engineReady === reloadKey;
+  const [missing, setMissing] = useState<MissingRequired[] | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [mailNote, setMailNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mailing, setMailing] = useState(false);
+  const [emailAfterSubmit, setEmailAfterSubmit] = useState(true);
+
+  const engineApi = useMemo<EngineApi>(
+    () => ({
+      saveResponses: async (sheetId, edits, opts) => ({ versions: (await vapi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
+      loadSheet: async (sheetId) => {
+        const d = (await vapi.document(id, sheetId)).document;
+        const versions = new Map<string, number>();
+        for (const c of d.cells) {
+          const row = d.rows[c.r];
+          const col = d.columns[c.c];
+          if (c.ver && row && col) versions.set(`${row.id}|${col.id}`, c.ver);
+        }
+        return { doc: { sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config }, versions };
+      },
+    }),
+    [id, vapi],
+  );
+  const reload = useCallback(() => {
+    setMissing(null);
+    setReloadKey((k) => k + 1);
+  }, []);
+
+  /** E-mails the submitted Excel file to the vendor's configured address (Cc: the package's Cc list). */
+  async function sendCopy() {
+    setMailing(true);
+    try {
+      const r = await vendorApi.emailCopy(id);
+      const who = `${r.to.join(', ')}${r.cc.length ? ` (Cc: ${r.cc.join(', ')})` : ''}`;
+      if (r.result === 'sent') setMailNote({ ok: true, text: `Excel copy ${r.fileName} was e-mailed to ${who}.` });
+      else if (r.result === 'duplicate') setMailNote({ ok: true, text: 'An Excel copy was just e-mailed; wait a minute before sending another.' });
+      else setMailNote({ ok: false, text: `The Excel copy was not sent${r.error ? `: ${r.error}` : '.'}` });
+    } catch (e) {
+      setMailNote({ ok: false, text: `The Excel copy was not sent: ${errorMessage(e)}` });
+    } finally {
+      setMailing(false);
+    }
+  }
+
+  /** E-mails the current Excel file to the signed-in user only (any time, saved data). */
+  async function sendToMe() {
+    setMailing(true);
+    try {
+      const r = await vendorApi.emailMe(id);
+      if (r.result === 'sent') setMailNote({ ok: true, text: `Excel file ${r.fileName} was e-mailed to ${r.to.join(', ')}.` });
+      else if (r.result === 'duplicate') setMailNote({ ok: true, text: 'An Excel copy was just e-mailed to you; wait a minute before sending another.' });
+      else setMailNote({ ok: false, text: `The Excel file was not sent${r.error ? `: ${r.error}` : '.'}` });
+    } catch (e) {
+      setMailNote({ ok: false, text: `The Excel file was not sent: ${errorMessage(e)}` });
+    } finally {
+      setMailing(false);
+    }
+  }
+
+  async function submit(controller: { flush(): Promise<void>; hasUnsavedChanges(): boolean } | null) {
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      await controller?.flush();
+      if (controller?.hasUnsavedChanges()) throw new Error('Your latest answers could not be saved yet. Fix the problem shown above, then submit again.');
+      await vendorApi.submit(id);
+      if (emailAfterSubmit) await sendCopy();
+      reload();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && (e.details as { missing?: MissingRequired[] } | undefined)?.missing) {
+        setMissing((e.details as { missing: MissingRequired[] }).missing);
+        setSubmitError(e.message);
+      } else setSubmitError(errorMessage(e));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const [controller, setController] = useState<Parameters<typeof submit>[0]>(null);
+
+  if (wb.error && !wb.data) {
+    return (
+      <>
+        <ErrorNote message={wb.error} />
+        <Link to="/vendor" className="text-sm">
+          Back to my workbooks
+        </Link>
+      </>
+    );
+  }
+  if (!wb.data) return <Spinner label="Loading workbook" />;
+  const workbook = wb.data.workbook;
+
+  return (
+    <>
+      {!admin && workbook.status === 'REOPENED' && (
+        <p role="status" data-testid="changes-requested" className="mb-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">
+          <strong>Changes requested</strong>
+          {workbook.review?.comment ? `: ${workbook.review.comment}` : '.'} Your earlier answers are kept; edit what is needed, then submit again.
+        </p>
+      )}
+      {!workbook.canEdit && (
+        <p role="status" className="mb-3 rounded-md border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-800">
+          {workbook.status === 'ACCEPTED' ? 'This workbook has been approved and is read-only.' : 'This workbook is read-only because it has been submitted.'}
+        </p>
+      )}
+      {mailNote && (
+        <p role="status" data-testid="mail-note" className={`mb-1 rounded-md border px-3 py-1.5 text-sm ${mailNote.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-800'}`}>
+          {mailNote.text}{' '}
+          <button type="button" className="btn-link" onClick={() => setMailNote(null)}>
+            Dismiss
+          </button>
+        </p>
+      )}
+      {submitError && (
+        <div role="alert" data-testid="submit-error" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <p>{submitError}</p>
+          {missing && missing.length > 0 && (
+            <ul className="mt-1 list-disc pl-5">
+              {missing.slice(0, 10).map((m) => (
+                <li key={`${m.rowId}-${m.columnId}`}>
+                  {m.sheetName}: row {m.row}, column {m.column}
+                </li>
+              ))}
+              {missing.length > 10 && <li>…and {missing.length - 10} more</li>}
+            </ul>
+          )}
+        </div>
+      )}
+      <div className="h-[calc(100vh-0.75rem)] min-h-[520px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
+        {loaded.error && !loaded.data && !released ? (
+          <div className="p-4">
+            <ErrorNote message={loaded.error} />
+          </div>
+        ) : !loaded.data && !released ? (
+          <Spinner label="Loading worksheets" />
+        ) : (
+          <Suspense fallback={<Spinner label="Loading spreadsheet" />}>
+            <LazySheetEngine
+              key={`${id}-${reloadKey}`}
+              mode="vendor"
+              cacheKey={id}
+              onLoaded={(s) => void (admin ? adminApi.recordLoad('vendor', id, s) : vendorApi.recordLoad(id, s)).catch(() => undefined)}
+              docs={loaded.data?.docs ?? []}
+              vendorVersions={loaded.data?.versions}
+              api={engineApi}
+              readOnly={!workbook.canEdit}
+              saveLabel={admin ? 'Save' : 'Save draft'}
+              toolbarLeading={
+                <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
+                  <p className="text-xs text-navy-500">
+                    <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
+                  </p>
+                  {admin && (
+                    <>
+                      <p className="text-sm text-navy-700">
+                        Vendor: <strong>{workbook.vendorName}</strong> <span className="font-mono text-xs">{workbook.vendorCode}</span>
+                      </p>
+                      <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. Changes are saved only in this vendor&apos;s workbook, never in the master.</p>
+                      <ReviewActions workbookId={id} status={workbook.status} size="md" onDone={() => reload()} />
+                      <Button data-testid="export-open" variant="secondary" onClick={() => setExporting(true)}>
+                        Export to Excel / PDF
+                      </Button>
+                      {workbook.masterWorkbookId && (
+                        <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm">
+                          Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
+                        </Link>
+                      )}
+                      {workbook.submissions && workbook.submissions.length > 0 && (
+                        <div data-testid="submission-history">
+                          <p className="text-xs font-semibold uppercase text-navy-500">Submission history</p>
+                          <ul className="mt-1 space-y-1 text-xs text-navy-700">
+                            {workbook.submissions.map((h) => (
+                              <li key={h.round}>
+                                Round {h.round}: {h.status.toLowerCase()} · submitted {formatDate(h.submittedAt)}
+                                {h.reopenReason ? ` · changes requested: ${h.reopenReason}` : h.reviewComment ? ` · ${h.reviewComment}` : ''}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {!admin && (
+                    <Button data-testid="email-me" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
+                      {mailing ? 'Sending…' : 'E-mail me this file'}
+                    </Button>
+                  )}
+                  {!admin && workbook.canEdit && (
+                    <>
+                      <label className="flex items-center gap-2 text-xs text-navy-700">
+                        <input type="checkbox" data-testid="email-after-submit" checked={emailAfterSubmit} onChange={(e) => setEmailAfterSubmit(e.target.checked)} />
+                        E-mail the Excel file to our configured address after submitting
+                      </label>
+                      <Button data-testid="submit-workbook" disabled={submitting || !controller} onClick={() => void submit(controller)}>
+                        {submitting ? 'Submitting…' : 'Submit workbook'}
+                      </Button>
+                    </>
+                  )}
+                  {!admin && !workbook.canEdit && (workbook.status === 'SUBMITTED' || workbook.status === 'ACCEPTED') && (
+                    <Button data-testid="email-copy" variant="secondary" disabled={mailing} onClick={() => void sendCopy()}>
+                      {mailing ? 'Sending…' : 'E-mail Excel copy'}
+                    </Button>
+                  )}
+                </PageMenu>
+              }
+              onReload={reload}
+              onController={(c) => {
+                setController(c);
+                if (c) {
+                  setEngineReady(reloadKey);
+                  loaded.clear();
+                }
+              }}
+            />
+          </Suspense>
+        )}
+      </div>
+      {exporting && admin && (
+        <ExportDialog
+          kind="workbook"
+          title="Export this vendor workbook"
+          hint="Exports the saved version: the master content with this vendor's saved answers. Save your latest changes first."
+          onRun={(format, options) => exportVendorWorkbook(id, format, options)}
+          onClose={() => setExporting(false)}
+        />
+      )}
+    </>
+  );
+}

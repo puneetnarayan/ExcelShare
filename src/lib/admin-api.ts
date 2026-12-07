@@ -1,0 +1,129 @@
+import type { ConnectionsReport, IdleReport, StorageReport } from '@shared/schemas/reports';
+import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
+import type { AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
+import type {
+  AdminCategory,
+  AdminDashboard,
+  AdminMasterWorkbook,
+  AdminUser,
+  AdminVendor,
+} from '@shared/schemas/admin';
+import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@shared/schemas/master-workbook';
+import type { SaveSheetDocumentInput, SheetDocument } from '@shared/sheet-document';
+import type { SearchResponse } from '@shared/search-query';
+import { api } from '@/lib/api';
+
+export interface ActivityItem {
+  vendorWorkbookId: string;
+  code: string;
+  name: string;
+  vendorId: string;
+  vendorName: string;
+  vendorCode: string;
+  masterWorkbookId: string;
+  masterWorkbookName: string;
+  status: string;
+  openNow: boolean;
+  lastOpenedAt: string | null;
+  lastClosedAt: string | null;
+  totalActiveSeconds: number;
+  visitCount: number;
+  lastSubmittedAt: string | null;
+  submissionRound: number | null;
+  reminder: { enabled: boolean; days: number } | null;
+}
+export interface ActivityHistory {
+  workbook: { id: string; code: string; name: string; vendorName: string };
+  visits: { id: string; openedAt: string; closedAt: string | null; closeReason: string | null; lastSeenAt: string; activeSeconds: number; open: boolean }[];
+  submissions: { round: number; status: string; at: string; by: string }[];
+  notifications: { id: string; type: string; status: string; subject: string; attempts: number; lastError: string | null; createdAt: string; sentAt: string | null }[];
+}
+
+export interface WorkbookDetail {
+  workbook: AdminMasterWorkbook;
+  sheets: MasterSheetSummary[];
+}
+
+/** Typed client for the Admin-only endpoints. The server enforces every permission. */
+export const adminApi = {
+  search: (q: string, full = false) => api.get<SearchResponse>(`/api/admin/search?q=${encodeURIComponent(q)}${full ? '&full=1' : ''}`),
+  activity: (vendorId?: string) => api.get<{ items: ActivityItem[] }>(`/api/admin/activity${vendorId ? `?vendorId=${vendorId}` : ''}`),
+  activityHistory: (id: string) => api.get<ActivityHistory>(`/api/admin/vendor-workbooks/${id}/activity`),
+  setReminder: (id: string, body: { enabled: boolean; days: number }) => api.put<{ reminder: { enabled: boolean; days: number } }>(`/api/admin/vendor-workbooks/${id}/reminder`, body),
+  sendTestEmail: () => api.post<{ result: 'sent' | 'duplicate' | 'failed' | 'skipped'; error: string | null }>('/api/admin/notifications/test'),
+  recordLoad: (kind: 'master' | 'vendor' | 'compare', id: string, seconds: number) => api.post<{ recorded: boolean }>('/api/admin/workbook-loads', { kind, id, seconds }),
+  logs: (scope: 'vendor' | 'all', onlyLoads = false) => api.get<{ scope: string; limit: number; retained: number; entries: { id: string; action: string; entityType: string; actor: string | null; actorRole: string | null; vendor: string | null; fileName: string | null; loadSeconds: number | null; createdAt: string }[] }>(`/api/admin/logs?scope=${scope}${onlyLoads ? '&loads=1' : ''}`),
+  dashboard: () => api.get<AdminDashboard>('/api/admin/dashboard'),
+
+  listVendors: (q?: string, status?: string) => {
+    const p = new URLSearchParams();
+    if (q) p.set('q', q);
+    if (status) p.set('status', status);
+    const qs = p.toString();
+    return api.get<{ vendors: AdminVendor[] }>(`/api/admin/vendors${qs ? `?${qs}` : ''}`);
+  },
+  getVendor: (id: string) => api.get<{ vendor: AdminVendor; users: AdminUser[]; workbooks: VendorWorkbookRow[] }>(`/api/admin/vendors/${id}`),
+  createVendor: (body: Record<string, unknown>) => api.post<{ vendor: AdminVendor; login?: { email: string; password: string } }>('/api/admin/vendors', body),
+  updateVendor: (id: string, body: Record<string, unknown>) => api.patch<{ vendor: AdminVendor }>(`/api/admin/vendors/${id}`, body),
+
+  createVendorUser: (vendorId: string, body: Record<string, unknown>) =>
+    api.post<{ user: AdminUser; temporaryPassword: string }>(`/api/admin/vendors/${vendorId}/users`, body),
+  updateUser: (id: string, body: Record<string, unknown>) => api.patch<{ user: AdminUser }>(`/api/admin/users/${id}`, body),
+  resetUserPassword: (id: string) =>
+    api.post<{ user: AdminUser; temporaryPassword: string }>(`/api/admin/users/${id}/reset-password`),
+
+  listCategories: () => api.get<{ categories: AdminCategory[] }>('/api/admin/categories'),
+  createCategory: (body: Record<string, unknown>) => api.post<{ category: AdminCategory }>('/api/admin/categories', body),
+  updateCategory: (id: string, body: Record<string, unknown>) => api.patch<{ category: AdminCategory }>(`/api/admin/categories/${id}`, body),
+
+  // ---- master workbooks (Phase 4)
+  listMasterWorkbooks: (filter: { q?: string; status?: string; categoryId?: string } = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v) p.set(k, v);
+    const qs = p.toString();
+    return api.get<{ workbooks: AdminMasterWorkbook[] }>(`/api/admin/master-workbooks${qs ? `?${qs}` : ''}`);
+  },
+  createWorkbook: (body: Record<string, unknown>) => api.post<WorkbookDetail>('/api/admin/master-workbooks', body),
+  getWorkbook: (id: string) => api.get<WorkbookDetail>(`/api/admin/master-workbooks/${id}`),
+  updateWorkbook: (id: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/master-workbooks/${id}`, body),
+
+  comparisonOverview: (categoryId?: string, vendorId?: string) => {
+    const q = new URLSearchParams();
+    if (categoryId) q.set('categoryId', categoryId);
+    if (vendorId) q.set('vendorId', vendorId);
+    return api.get<{ workbooks: ComparisonOverviewRow[] }>(`/api/admin/comparison${q.size ? `?${q}` : ''}`);
+  },
+  addReviewColumn: (masterId: string, header?: string) => api.post<{ added: number }>(`/api/admin/master-workbooks/${masterId}/review-column`, header ? { header } : {}),
+  compare: (masterId: string, vendorIds?: string[], sheetId?: string) => {
+    const q = new URLSearchParams();
+    if (vendorIds?.length) q.set('vendorIds', vendorIds.join(','));
+    if (sheetId) q.set('sheetId', sheetId);
+    return api.get<{ comparison: Comparison }>(`/api/admin/comparison/${masterId}${q.size ? `?${q}` : ''}`);
+  },
+  getAssignments: (workbookId: string) => api.get<AssignmentOverview>(`/api/admin/master-workbooks/${workbookId}/assignments`),
+  setAssignmentCc: (assignmentId: string, ccEmails: string[]) => api.put<{ ccEmails: string[] }>(`/api/admin/assignments/${assignmentId}/cc`, { ccEmails }),
+  idleReport: () => api.get<IdleReport>('/api/admin/reports/idle'),
+  connectionsReport: () => api.get<ConnectionsReport>('/api/admin/reports/connections'),
+  storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
+  assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(changeColour ? { changeColour } : {}) }),
+  createSheet: (workbookId: string, name: string) => api.post<WorkbookDetail & { sheetId: string }>(`/api/admin/master-workbooks/${workbookId}/sheets`, { name }),
+  updateSheet: (sheetId: string, body: Record<string, unknown>) => api.patch<WorkbookDetail>(`/api/admin/sheets/${sheetId}`, body),
+  reorderSheets: (workbookId: string, ids: string[]) => api.post<WorkbookDetail>(`/api/admin/master-workbooks/${workbookId}/sheets/reorder`, { ids }),
+  getSheet: (sheetId: string, includeArchived = false) => api.get<SheetGrid>(`/api/admin/sheets/${sheetId}${includeArchived ? '?includeArchived=true' : ''}`),
+
+  // ---- spreadsheet engine (Phase 4B): whole-sheet documents
+  getSheetDocument: (sheetId: string) => api.get<{ document: SheetDocument }>(`/api/admin/sheets/${sheetId}/document`),
+  saveSheetDocument: (sheetId: string, body: SaveSheetDocumentInput, opts: { importing?: boolean; keepalive?: boolean | undefined } = {}) =>
+    api.put<{ result: { revision: number } }>(`/api/admin/sheets/${sheetId}/document${opts.importing ? '?import=1' : ''}`, body, opts.keepalive ? { keepalive: true } : {}),
+
+  createColumn: (sheetId: string, body: Record<string, unknown>) => api.post<{ column: MasterColumn }>(`/api/admin/sheets/${sheetId}/columns`, body),
+  updateColumn: (columnId: string, body: Record<string, unknown>) => api.patch<{ column: MasterColumn }>(`/api/admin/columns/${columnId}`, body),
+  reorderColumns: (sheetId: string, ids: string[]) => api.post<SheetGrid>(`/api/admin/sheets/${sheetId}/columns/reorder`, { ids }),
+
+  createRows: (sheetId: string, count = 1) => api.post<{ rowIds: string[]; grid: SheetGrid }>(`/api/admin/sheets/${sheetId}/rows`, { count }),
+  updateRow: (rowId: string, archived: boolean) => api.patch<SheetGrid>(`/api/admin/rows/${rowId}`, { archived }),
+  reorderRows: (sheetId: string, ids: string[]) => api.post<SheetGrid>(`/api/admin/sheets/${sheetId}/rows/reorder`, { ids }),
+
+  setCell: (rowId: string, columnId: string, value: MasterCell['value'], expectedVersion: number) =>
+    api.put<{ cell: { value: MasterCell['value']; version: number; changed: boolean } }>(`/api/admin/rows/${rowId}/cells/${columnId}`, { value, expectedVersion }),
+};

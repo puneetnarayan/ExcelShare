@@ -1,0 +1,477 @@
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { SessionUser } from '../../shared/schemas/auth.js';
+import type { CellScalar } from '../../shared/cell-values.js';
+import {
+  cellSettingsSchema,
+  sheetConfigSchema,
+  validationRuleSchema,
+  type CellSettings,
+  type DocCell,
+  type DocColumn,
+  type DocRow,
+  type SaveSheetDocumentInput,
+  type SheetConfig,
+  type SheetDocument,
+} from '../../shared/sheet-document.js';
+import type { Database } from '../db/client.js';
+import { firstPublishedAt, netChangesSince } from './master-changes.js';
+import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
+import { conflict, notFound, validationFailed } from '../http/errors.js';
+import type { AuditMeta } from './admin.js';
+import { asDb, audit, applyOrder, lockSheet, touchWorkbook, workingVersion } from './master-workbooks.js';
+
+/*
+ * Whole-sheet load/save for the spreadsheet editor (Phase 4B).
+ *
+ * Save semantics (one transaction, after the sheet row is locked):
+ *  - Optimistic concurrency: baseRevision must equal the stored revision, otherwise 409 and
+ *    nothing is written. Every successful save increments the revision.
+ *  - Rows/columns are matched by UUID. Unknown ids are inserted (the client generated them);
+ *    active ids that are no longer posted are ARCHIVED, never deleted (history stays valid).
+ *  - Only the posted (changed) cells are written; each value change appends cell_change_history.
+ *  - Master content never comes from vendors: this module is Admin-only (see the routes).
+ */
+
+const CHUNK = 500;
+const chunks = <T>(items: T[], size = CHUNK): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isEmptyObject = (o: unknown) => !o || (typeof o === 'object' && Object.keys(o as object).length === 0);
+
+interface StoredOptions {
+  choices?: string[];
+  defaultValue?: CellScalar;
+  currency?: string;
+  validation?: unknown;
+  adminReview?: boolean;
+}
+const readOptions = (raw: unknown): StoredOptions => (raw && typeof raw === 'object' ? (raw as StoredOptions) : {});
+
+function parseSettings(raw: unknown): CellSettings | null {
+  if (isEmptyObject(raw)) return null;
+  const parsed = cellSettingsSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+export function parseSheetConfig(raw: unknown): SheetConfig {
+  const parsed = sheetConfigSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : { merges: [], freezeRows: 0, freezeColumns: 0 };
+}
+
+const latest = (a: Date, b: Date | undefined): Date => (b && b > a ? b : a);
+
+// ================================================================== load
+export async function getSheetDocument(db: Database, sheetId: string): Promise<SheetDocument> {
+  const [sheet] = await db.select().from(masterSheets).where(eq(masterSheets.id, sheetId)).limit(1);
+  if (!sheet) throw notFound('Sheet not found');
+  const [cols, rows, cells] = await Promise.all([
+    db
+      .select()
+      .from(masterColumns)
+      .where(and(eq(masterColumns.sheetId, sheetId), isNull(masterColumns.archivedAt)))
+      .orderBy(asc(masterColumns.position), asc(masterColumns.createdAt)),
+    db
+      .select()
+      .from(masterRows)
+      .where(and(eq(masterRows.sheetId, sheetId), isNull(masterRows.archivedAt)))
+      .orderBy(asc(masterRows.position), asc(masterRows.createdAt)),
+    db.select().from(masterCells).where(eq(masterCells.sheetId, sheetId)),
+  ]);
+
+  const colIndex = new Map(cols.map((c, i) => [c.id, i]));
+  const rowIndex = new Map(rows.map((r, i) => [r.id, i]));
+  // "Changed on" for the column / row headers: the newest edit of any cell in it (or of its own settings).
+  const colChanged = new Map<string, Date>();
+  const rowChanged = new Map<string, Date>();
+  for (const cell of cells) {
+    const t = cell.updatedAt;
+    if (!(colChanged.get(cell.columnId) && colChanged.get(cell.columnId)! >= t)) colChanged.set(cell.columnId, t);
+    if (!(rowChanged.get(cell.rowId) && rowChanged.get(cell.rowId)! >= t)) rowChanged.set(cell.rowId, t);
+  }
+
+  const columns: DocColumn[] = cols.map((c) => {
+    const o = readOptions(c.options);
+    const rule = validationRuleSchema.safeParse(o.validation);
+    return {
+      id: c.id,
+      header: c.header,
+      dataType: c.dataType,
+      owner: c.owner,
+      isRequired: c.isRequired,
+      visibleToVendors: c.visibleToVendors,
+      width: c.width,
+      choices: Array.isArray(o.choices) ? o.choices.filter((x): x is string => typeof x === 'string') : [],
+      defaultValue: o.defaultValue ?? null,
+      currency: typeof o.currency === 'string' ? o.currency : null,
+      validation: rule.success ? rule.data : null,
+      ...(o.adminReview === true ? { adminReview: true } : {}),
+      changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
+      changedKind: 'changed' as const,
+    };
+  });
+  const docRows: DocRow[] = rows.map((r) => ({
+    id: r.id,
+    height: r.height,
+    vendorEditable: r.vendorEditable,
+    isRequired: r.isRequired,
+    allowVendorDelete: r.allowVendorDelete,
+    isLocked: r.isLocked,
+    changedAt: latest(r.updatedAt, rowChanged.get(r.id))?.toISOString() ?? null,
+    changedKind: 'changed' as const,
+  }));
+
+  const styles: Record<string, Record<string, unknown>> = {};
+  const styleKeys = new Map<string, string>();
+  const docCells: DocCell[] = [];
+  for (const cell of cells) {
+    const r = rowIndex.get(cell.rowId);
+    const c = colIndex.get(cell.columnId);
+    if (r === undefined || c === undefined) continue; // belongs to an archived row/column
+    const settings = parseSettings(cell.settings);
+    let styleKey: string | null = null;
+    if (!isEmptyObject(cell.style)) {
+      const json = JSON.stringify(cell.style);
+      styleKey = styleKeys.get(json) ?? null;
+      if (!styleKey) {
+        styleKey = `s${styleKeys.size + 1}`;
+        styleKeys.set(json, styleKey);
+        styles[styleKey] = cell.style;
+      }
+    }
+    if (cell.value === null && !cell.formula && !styleKey && !settings) continue;
+    const out: DocCell = { r, c, v: cell.value };
+    if (cell.formula) out.f = cell.formula;
+    if (styleKey) out.s = styleKey;
+    if (settings) out.p = settings;
+    docCells.push(out);
+  }
+
+  // Content changed after the first publication stays marked (bright yellow) for the Admin.
+  const since = await firstPublishedAt(db, sheet.masterWorkbookId);
+  const changed: { r: number; c: number }[] = [];
+  if (since) {
+    for (const ch of await netChangesSince(db, sheet.masterWorkbookId, since, sheet.id)) {
+      const r = rowIndex.get(ch.rowId);
+      const c = colIndex.get(ch.columnId);
+      if (r !== undefined && c !== undefined) changed.push({ r, c });
+    }
+  }
+
+  return {
+    sheetId: sheet.id,
+    workbookId: sheet.masterWorkbookId,
+    name: sheet.name,
+    revision: sheet.revision,
+    columns,
+    rows: docRows,
+    cells: docCells,
+    styles,
+    config: parseSheetConfig(sheet.config),
+    changed,
+  };
+}
+
+// ================================================================== save
+export interface SaveResult {
+  revision: number;
+  columns: { inserted: number; updated: number; archived: number };
+  rows: { inserted: number; updated: number; archived: number };
+  cells: { written: number; unchanged: number };
+}
+
+function assertDocumentConsistent(input: SaveSheetDocumentInput) {
+  const bad = (path: string, message: string) => validationFailed([{ path, message }]);
+  if (new Set(input.columns.map((c) => c.id)).size !== input.columns.length) throw bad('columns', 'Duplicate column ids');
+  if (new Set(input.rows.map((r) => r.id)).size !== input.rows.length) throw bad('rows', 'Duplicate row ids');
+  const seen = new Set<number>();
+  for (const [i, cell] of input.cells.entries()) {
+    if (cell.r >= input.rows.length) throw bad(`cells.${i}.r`, 'Row index is outside the sheet');
+    if (cell.c >= input.columns.length) throw bad(`cells.${i}.c`, 'Column index is outside the sheet');
+    const key = cell.r * 1000 + cell.c;
+    if (seen.has(key)) throw bad(`cells.${i}`, 'The same cell is listed twice');
+    seen.add(key);
+    if (cell.s && !input.styles[cell.s]) throw bad(`cells.${i}.s`, 'Unknown style');
+    if (cell.f && !cell.f.startsWith('=')) throw bad(`cells.${i}.f`, 'A formula must start with "="');
+  }
+  for (const [i, col] of input.columns.entries()) {
+    if (col.dataType === 'SELECT' && col.choices.length === 0 && !(col.validation?.type === 'list')) {
+      throw bad(`columns.${i}.choices`, 'A dropdown column needs at least one option');
+    }
+  }
+  const { merges } = input.config;
+  for (const [i, m] of merges.entries()) {
+    if (m.r2 < m.r1 || m.c2 < m.c1) throw bad(`config.merges.${i}`, 'Merged range is inverted');
+    if (m.r2 >= input.rows.length || m.c2 >= input.columns.length) throw bad(`config.merges.${i}`, 'Merged range is outside the sheet');
+  }
+}
+
+export async function saveSheetDocument(
+  db: Database,
+  sheetId: string,
+  input: SaveSheetDocumentInput,
+  actor: SessionUser,
+  meta: AuditMeta,
+  opts: { source?: 'UI' | 'IMPORT' } = {},
+): Promise<SaveResult> {
+  assertDocumentConsistent(input);
+  const source = opts.source ?? 'UI';
+
+  return db.transaction(async (tx) => {
+    const { wb, sheet } = await lockSheet(asDb(tx), sheetId);
+    if (sheet.revision !== input.baseRevision) {
+      throw conflict('This worksheet was changed by someone else. Reload to see the latest version before saving.', {
+        currentRevision: sheet.revision,
+      });
+    }
+    const version = workingVersion(wb);
+    const now = new Date();
+
+    // ---- ids must not belong to another sheet --------------------------------------------
+    const colIds = input.columns.map((c) => c.id);
+    const rowIds = input.rows.map((r) => r.id);
+    const [existingCols, existingRows] = await Promise.all([
+      tx.select().from(masterColumns).where(eq(masterColumns.sheetId, sheetId)),
+      tx.select().from(masterRows).where(eq(masterRows.sheetId, sheetId)),
+    ]);
+    const colById = new Map(existingCols.map((c) => [c.id, c]));
+    const rowById = new Map(existingRows.map((r) => [r.id, r]));
+    const foreign = async (table: typeof masterColumns | typeof masterRows, ids: string[], known: Map<string, unknown>) => {
+      const unknown = ids.filter((id) => !known.has(id));
+      for (const part of chunks(unknown, 1000)) {
+        const hit = await tx.select({ id: table.id }).from(table).where(inArray(table.id, part)).limit(1);
+        if (hit.length)
+          throw validationFailed([
+            {
+              path: 'ids',
+              message: 'An id is already used by another worksheet',
+            },
+          ]);
+      }
+    };
+    await foreign(masterColumns, colIds, colById);
+    await foreign(masterRows, rowIds, rowById);
+    for (const id of colIds)
+      if (colById.get(id)?.archivedAt) throw conflict('A removed column cannot be brought back by saving. Reload the worksheet.');
+    for (const id of rowIds)
+      if (rowById.get(id)?.archivedAt) throw conflict('A removed row cannot be brought back by saving. Reload the worksheet.');
+
+    // ---- columns ------------------------------------------------------------------------------
+    const stats = {
+      columns: { inserted: 0, updated: 0, archived: 0 },
+      rows: { inserted: 0, updated: 0, archived: 0 },
+      cells: { written: 0, unchanged: 0 },
+    };
+    const colValues = (c: DocColumn, position: number) => ({
+      header: c.header,
+      position,
+      dataType: c.dataType,
+      owner: c.owner,
+      isRequired: c.isRequired,
+      visibleToVendors: c.visibleToVendors,
+      width: c.width,
+      options: {
+        ...(c.choices.length ? { choices: c.choices } : {}),
+        ...(c.defaultValue !== null ? { defaultValue: c.defaultValue } : {}),
+        ...(c.currency ? { currency: c.currency } : {}),
+        ...(c.validation ? { validation: c.validation } : {}),
+      } as Record<string, unknown>,
+    });
+    const newCols = input.columns.flatMap((c, i) =>
+      colById.has(c.id)
+        ? []
+        : [
+            {
+              id: c.id,
+              sheetId,
+              introducedVersion: version,
+              ...colValues(c, i),
+            },
+          ],
+    );
+    for (const part of chunks(newCols, 200)) await tx.insert(masterColumns).values(part);
+    stats.columns.inserted = newCols.length;
+    for (const [i, c] of input.columns.entries()) {
+      const old = colById.get(c.id);
+      if (!old) continue;
+      const next = colValues(c, i);
+      // The Admin-review flag is server-owned: the editor never sends it, so keep what is stored.
+      if ((old.options as { adminReview?: boolean } | null)?.adminReview === true) (next.options as Record<string, unknown>).adminReview = true;
+      const changed =
+        old.header !== next.header ||
+        old.dataType !== next.dataType ||
+        old.owner !== next.owner ||
+        old.isRequired !== next.isRequired ||
+        old.visibleToVendors !== next.visibleToVendors ||
+        old.width !== next.width ||
+        !same(old.options, next.options);
+      if (!changed) continue;
+      const { position: _ignored, ...rest } = next;
+      void _ignored;
+      await tx
+        .update(masterColumns)
+        .set({ ...rest, updatedAt: now })
+        .where(eq(masterColumns.id, c.id));
+      stats.columns.updated++;
+    }
+    const goneCols = existingCols.filter((c) => !c.archivedAt && !colIds.includes(c.id)).map((c) => c.id);
+    for (const part of chunks(goneCols, 1000)) {
+      await tx
+        .update(masterColumns)
+        .set({ archivedAt: now, archivedVersion: version, updatedAt: now })
+        .where(inArray(masterColumns.id, part));
+    }
+    stats.columns.archived = goneCols.length;
+    const colOrderChanged = input.columns.some((c, i) => colById.get(c.id)?.position !== i);
+    if (colIds.length && (colOrderChanged || newCols.length)) await applyOrder(asDb(tx), 'master_columns', colIds);
+
+    // ---- rows ---------------------------------------------------------------------------------
+    const rowValues = (r: DocRow, position: number) => ({
+      position,
+      height: r.height,
+      vendorEditable: r.vendorEditable,
+      isRequired: r.isRequired,
+      allowVendorDelete: r.allowVendorDelete,
+      isLocked: r.isLocked,
+    });
+    const newRows = input.rows.flatMap((r, i) =>
+      rowById.has(r.id)
+        ? []
+        : [
+            {
+              id: r.id,
+              sheetId,
+              introducedVersion: version,
+              ...rowValues(r, i),
+            },
+          ],
+    );
+    for (const part of chunks(newRows, 500)) await tx.insert(masterRows).values(part);
+    stats.rows.inserted = newRows.length;
+    for (const [i, r] of input.rows.entries()) {
+      const old = rowById.get(r.id);
+      if (!old) continue;
+      if (
+        old.height === r.height &&
+        old.vendorEditable === r.vendorEditable &&
+        old.isRequired === r.isRequired &&
+        old.allowVendorDelete === r.allowVendorDelete &&
+        old.isLocked === r.isLocked
+      ) {
+        continue;
+      }
+      const { position: _ignored, ...rest } = rowValues(r, i);
+      void _ignored;
+      await tx
+        .update(masterRows)
+        .set({ ...rest, updatedAt: now })
+        .where(eq(masterRows.id, r.id));
+      stats.rows.updated++;
+    }
+    const goneRows = existingRows.filter((r) => !r.archivedAt && !rowIds.includes(r.id)).map((r) => r.id);
+    for (const part of chunks(goneRows, 1000)) {
+      await tx.update(masterRows).set({ archivedAt: now, archivedVersion: version, updatedAt: now }).where(inArray(masterRows.id, part));
+    }
+    stats.rows.archived = goneRows.length;
+    const rowOrderChanged = input.rows.some((r, i) => rowById.get(r.id)?.position !== i);
+    if (rowIds.length && (rowOrderChanged || newRows.length)) await applyOrder(asDb(tx), 'master_rows', rowIds);
+
+    // ---- cells (only the changed ones are posted) -----------------------------------------------
+    const touchedRowIds = [...new Set(input.cells.map((c) => rowIds[c.r]!))].filter((id) => rowById.has(id));
+    const existingCells: (typeof masterCells.$inferSelect)[] = [];
+    for (const part of chunks(touchedRowIds, 500)) {
+      existingCells.push(
+        ...(await tx
+          .select()
+          .from(masterCells)
+          .where(and(eq(masterCells.sheetId, sheetId), inArray(masterCells.rowId, part)))),
+      );
+    }
+    const cellKey = (rowId: string, colId: string) => `${rowId}|${colId}`;
+    const existingByKey = new Map(existingCells.map((c) => [cellKey(c.rowId, c.columnId), c]));
+
+    const upserts: (typeof masterCells.$inferInsert)[] = [];
+    const history: (typeof cellChangeHistory.$inferInsert)[] = [];
+    for (const cell of input.cells) {
+      const rowId = rowIds[cell.r]!;
+      const columnId = colIds[cell.c]!;
+      const value = cell.v ?? null;
+      const formula = cell.f ?? null;
+      const style = cell.s ? (input.styles[cell.s] ?? {}) : {};
+      const settings = cell.p && !isEmptyObject(cell.p) ? cell.p : {};
+      const old = existingByKey.get(cellKey(rowId, columnId));
+      const isEmpty = value === null && !formula && isEmptyObject(style) && isEmptyObject(settings);
+      if (!old && isEmpty) {
+        stats.cells.unchanged++;
+        continue;
+      }
+      if (old && old.value === value && (old.formula ?? null) === formula && same(old.style, style) && same(old.settings, settings)) {
+        stats.cells.unchanged++;
+        continue;
+      }
+      const nextVersion = (old?.version ?? 0) + 1;
+      upserts.push({
+        sheetId,
+        rowId,
+        columnId,
+        value,
+        formula,
+        style,
+        settings,
+        version: nextVersion,
+        updatedBy: actor.id,
+      });
+      if ((old?.value ?? null) !== value || (old?.formula ?? null) !== formula) {
+        history.push({
+          scope: 'MASTER',
+          masterWorkbookId: wb.id,
+          sheetId,
+          rowId,
+          columnId,
+          oldValue: old?.value ?? null,
+          newValue: value,
+          oldFormula: old?.formula ?? null,
+          newFormula: formula,
+          cellVersion: nextVersion,
+          source,
+          changedBy: actor.id,
+          changedByRole: actor.role,
+        });
+      }
+    }
+    for (const part of chunks(upserts)) {
+      await tx
+        .insert(masterCells)
+        .values(part)
+        .onConflictDoUpdate({
+          target: [masterCells.rowId, masterCells.columnId],
+          set: {
+            value: sql`excluded.value`,
+            formula: sql`excluded.formula`,
+            style: sql`excluded.style`,
+            settings: sql`excluded.settings`,
+            version: sql`${masterCells.version} + 1`,
+            updatedBy: actor.id,
+            updatedAt: now,
+          },
+        });
+    }
+    for (const part of chunks(history)) await tx.insert(cellChangeHistory).values(part);
+    stats.cells.written = upserts.length;
+
+    // ---- sheet ------------------------------------------------------------------------------
+    const revision = sheet.revision + 1;
+    await tx.update(masterSheets).set({ config: input.config, revision, updatedAt: now }).where(eq(masterSheets.id, sheetId));
+    await touchWorkbook(asDb(tx), wb.id);
+    await audit(asDb(tx), actor, meta, {
+      action: source === 'IMPORT' ? 'master_sheet.imported' : 'master_sheet.saved',
+      entityType: 'master_sheet',
+      entityId: sheetId,
+      masterWorkbookId: wb.id,
+      metadata: { revision, ...stats },
+    });
+    return { revision, ...stats };
+  });
+}

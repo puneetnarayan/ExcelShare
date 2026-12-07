@@ -1,0 +1,413 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useClickAway } from '@/lib/use-click-away';
+import { formatDateTime } from '@shared/format-datetime';
+import { Button } from '@/components/ui/Button';
+import { secondsSincePress } from '@/lib/load-timer';
+import { useAuth } from '@/auth/AuthContext';
+import { useUnsavedGuard } from '../editor/use-unsaved-guard';
+import { ConfigPanel } from './ConfigPanel';
+import { ShortcutsButton } from './shortcuts';
+import { SheetController, type ControllerOptions, type EngineApi, type Mode, type SaveState, type SelectionInfo } from './controller';
+import type { LoadedDocument } from './adapter';
+
+export interface SheetEngineProps {
+  mode: Mode;
+  docs: LoadedDocument[];
+  api: EngineApi;
+  /** Vendor mode: answered-cell versions per sheet, for conflict detection. */
+  vendorVersions?: Record<string, Map<string, number>>;
+  readOnly?: boolean;
+  /** Show worksheet tabs in read-only vendor mode (comparison view). */
+  sheetBar?: boolean;
+  reviewCells?: ControllerOptions['reviewCells'];
+  /** Extra namespace for the local cache, e.g. the vendor workbook id. Drafts are keyed by mode, user and this. */
+  cacheKey?: string;
+  /** Called when the user must reload (conflict). */
+  onReload: () => void;
+  onController?: (c: SheetController | null) => void;
+  /** Called once the workbook is displayed, with the seconds since the link was pressed. */
+  onLoaded?: (seconds: number) => void;
+  /** Placed first in the toolbar row (the page's menu button). */
+  toolbarLeading?: ReactNode;
+  /** Label of the explicit save button (vendors: "Save draft"). */
+  saveLabel?: string;
+}
+
+const PASTELS: [string, string][] = [
+  ['Yellow', '#fef9c3'],
+  ['Green', '#dcfce7'],
+  ['Blue', '#dbeafe'],
+  ['Pink', '#fce7f3'],
+  ['Orange', '#ffedd5'],
+  ['Purple', '#ede9fe'],
+  ['Teal', '#ccfbf1'],
+  ['Grey', '#f1f5f9'],
+];
+
+const PANEL_KEY = 'bhq.settingsPanelOpen';
+/** The panel starts closed; once the user opens it, that choice is remembered for the rest of the browser session. */
+function readPanelPref(): boolean {
+  try {
+    return sessionStorage.getItem(PANEL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+const PHASE_TEXT: Record<SaveState['phase'], string> = {
+  idle: 'Ready',
+  dirty: 'Saving locally…',
+  local: 'Saved on this device · syncing soon',
+  saving: 'Syncing…',
+  saved: 'All changes saved',
+  error: 'Sync failed',
+  conflict: 'Reload needed',
+  readonly: 'Read only',
+};
+const PHASE_STYLE: Record<SaveState['phase'], string> = {
+  idle: 'bg-navy-100 text-navy-700',
+  dirty: 'bg-amber-100 text-amber-900',
+  local: 'bg-sky-100 text-sky-900',
+  saving: 'bg-blue-100 text-blue-900',
+  saved: 'bg-emerald-100 text-emerald-900',
+  error: 'bg-red-100 text-red-900',
+  conflict: 'bg-red-100 text-red-900',
+  readonly: 'bg-navy-100 text-navy-700',
+};
+
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, reviewCells, cacheKey, onReload, onController, onLoaded, toolbarLeading, saveLabel = 'Save now' }: SheetEngineProps) {
+  const { state: auth } = useAuth();
+  const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
+  const [stale, setStale] = useState(0);
+  const host = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const controller = useRef<SheetController | null>(null);
+  const [state, setState] = useState<SaveState>({ phase: readOnly ? 'readonly' : 'idle' });
+  const [selection, setSelection] = useState<SelectionInfo | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  // Admin only: how long it took from pressing the link to seeing the workbook.
+  const [loadedIn, setLoadedIn] = useState<number | null>(null);
+  // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [freezeOpen, setFreezeOpen] = useState(false);
+  const [colourOpen, setColourOpen] = useState(false);
+  // Compact view is the default; the button then reads "Uncompact".
+  const [compact, setCompact] = useState(true);
+  const [showChanges, setShowChanges] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(readPanelPref);
+  const togglePanel = () =>
+    setPanelOpen((open) => {
+      try {
+        sessionStorage.setItem(PANEL_KEY, open ? '0' : '1');
+      } catch {
+        /* private mode: the preference just is not remembered */
+      }
+      return !open;
+    });
+  const [panelController, setPanelController] = useState<SheetController | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Changes already written to this device ("local") survive closing the tab; only the other states warn.
+  useUnsavedGuard(['dirty', 'saving', 'error', 'conflict'].includes(state.phase));
+
+  useEffect(() => {
+    if (!host.current) return;
+    const c = new SheetController({
+      container: host.current,
+      mode,
+      api,
+      onState: setState,
+      onSelection: setSelection,
+      onNotice: (m) => setNotice(m),
+      ...(userId ? { userId, cachePrefix: `${mode}:${userId}${cacheKey ? `:${cacheKey}` : ''}` } : {}),
+      onStale: setStale,
+      ...(sheetBar ? { sheetBar } : {}),
+      ...(reviewCells ? { reviewCells } : {}),
+      // Development builds only: lets the browser tests shorten the timers.
+      ...(import.meta.env.DEV ? { sync: (window as unknown as { __BHQ_SYNC?: Record<string, number> }).__BHQ_SYNC } : {}),
+    });
+    controller.current = c;
+    let cancelled = false;
+    c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs, vendorVersions)
+      .then(() => {
+        if (cancelled) return;
+        c.setCompact(true, { silent: true });
+        setPanelController(c);
+        const took = secondsSincePress();
+        setLoadedIn(took);
+        onLoaded?.(took);
+        setReady(true);
+        if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
+        onController?.(c);
+      })
+      .catch((e: unknown) => !cancelled && setLoadError(e instanceof Error ? e.message : 'The spreadsheet could not be started.'));
+    return () => {
+      cancelled = true;
+      onController?.(null);
+      // Univer unmounts its own React roots on dispose; doing that while React is rendering is unsafe, so defer it.
+      // It first tries to send anything still pending (the change is on this device either way).
+      setTimeout(() => void c.destroyAfterSync(), 0);
+      controller.current = null;
+    };
+    // The editor is created once per mount; the page remounts it (key) to reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    panelController?.setSelectionReporting(panelOpen);
+  }, [panelController, panelOpen]);
+
+  // Clicking anywhere else (grid, toolbar, page) closes the dropdowns; the ribbon's own pop-ups are not "elsewhere".
+  useClickAway(
+    toolsOpen,
+    (t) => !!t.closest("header[data-u-comp='headerbar'],[data-testid='tools-toggle']") || !root.current?.contains(t),
+    () => setToolsOpen(false),
+  );
+  useClickAway(
+    freezeOpen || colourOpen,
+    (t) => !!t.closest('[data-testid="freeze-menu"],[data-testid="freeze-toggle"],[data-testid="colour-menu"],[data-testid="colour-toggle"]'),
+    () => {
+      setFreezeOpen(false);
+      setColourOpen(false);
+    },
+  );
+
+  // Alt+Shift+C toggles Compact / Uncompact (works wherever the focus is on the page).
+  const compactRef = useRef(compact);
+  useEffect(() => {
+    compactRef.current = compact;
+  }, [compact]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!ready || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== 'KeyC') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const next = !compactRef.current;
+      setCompact(next);
+      controller.current?.setCompact(next);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [ready]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  return (
+    <div ref={root} className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-navy-100 bg-white px-2 py-0.5">
+        {toolbarLeading}
+        <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]} ${['dirty', 'local', 'saving'].includes(state.phase) ? 'heartbeat' : ''}`}>
+          {PHASE_TEXT[state.phase]}
+          {state.phase === 'saved' && state.savedAt ? ` · ${formatDateTime(state.savedAt)}` : ''}
+        </span>
+        <div className="ml-auto flex gap-1.5">
+          <Button data-testid="tools-toggle" size="sm" variant="secondary" aria-expanded={toolsOpen} onClick={() => setToolsOpen((o) => !o)} disabled={!ready} title="Formatting, insert, formulas, data and view tools">
+            Tools <span aria-hidden="true">{toolsOpen ? '▴' : '▾'}</span>
+          </Button>
+          {mode === 'admin' && !readOnly && (
+            <div className="relative">
+              <Button data-testid="freeze-toggle" size="sm" variant="secondary" aria-expanded={freezeOpen} aria-haspopup="true" disabled={!ready} onClick={() => setFreezeOpen((o) => !o)} title="Freeze rows and columns at the selection">
+                <span aria-hidden="true">❄ </span>Freeze <span aria-hidden="true">▾</span>
+              </Button>
+              {freezeOpen && (
+                <div role="menu" data-testid="freeze-menu" className="absolute right-0 top-8 z-40 w-56 rounded-md border border-navy-200 bg-white py-1 text-sm shadow-lg">
+                  {(
+                    [
+                      ['row', 'Freeze up to selected row'],
+                      ['column', 'Freeze up to selected column'],
+                      ['cell', 'Freeze up to selected cell (row + column)'],
+                      ['selrows', 'Freeze selected row(s)'],
+                      ['selcolumns', 'Freeze selected column(s)'],
+                      ['unselrows', 'Unfreeze selected row(s)'],
+                      ['unselcolumns', 'Unfreeze selected column(s)'],
+                      ['unrows', 'Unfreeze all rows'],
+                      ['uncolumns', 'Unfreeze all columns'],
+                      ['none', 'Unfreeze all'],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      role="menuitem"
+                      data-testid={`freeze-${kind}`}
+                      className="block w-full px-3 py-1.5 text-left text-navy-800 hover:bg-orange-100"
+                      onClick={() => {
+                        controller.current?.freezeTo(kind);
+                        setFreezeOpen(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {mode === 'admin' && !readOnly && (
+            <div className="relative">
+              <Button data-testid="colour-toggle" size="sm" variant="secondary" aria-expanded={colourOpen} aria-haspopup="true" disabled={!ready} onClick={() => setColourOpen((o) => !o)} title="Colour the selected cells, rows or columns (column names are not coloured)">
+                <span aria-hidden="true">🎨 </span>Colour <span aria-hidden="true">▾</span>
+              </Button>
+              {colourOpen && (
+                <div role="menu" data-testid="colour-menu" className="absolute right-0 top-8 z-40 w-48 rounded-md border border-navy-200 bg-white p-2 text-sm shadow-lg">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {PASTELS.map(([name, hex]) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        role="menuitem"
+                        title={name}
+                        aria-label={`Fill ${name}`}
+                        data-testid={`colour-${name.toLowerCase()}`}
+                        className="h-7 rounded border border-navy-200"
+                        style={{ backgroundColor: hex }}
+                        onClick={() => {
+                          controller.current?.fillSelection(hex);
+                          setColourOpen(false);
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="colour-clear"
+                    className="mt-2 block w-full rounded px-2 py-1 text-left text-navy-800 hover:bg-orange-100"
+                    onClick={() => {
+                      controller.current?.fillSelection(null);
+                      setColourOpen(false);
+                    }}
+                  >
+                    Clear colour and change tint
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {mode === 'admin' && (
+            <Button
+              data-testid="changes-toggle"
+              size="sm"
+              variant={showChanges ? 'primary' : 'secondary'}
+              aria-pressed={showChanges}
+              disabled={!ready}
+              onClick={() => {
+                const next = !showChanges;
+                setShowChanges(next);
+                controller.current?.setShowChanges(next);
+              }}
+              title="Show or hide the highlighted changed cells (yellow: changed in the master after allotment; tinted: edited cells). Display only."
+            >
+              {showChanges ? 'Changes: shown' : 'Changes: hidden'}
+            </Button>
+          )}
+          {auth.status === 'authenticated' && auth.user.role === 'ADMIN' && loadedIn !== null && (
+            <span data-testid="load-time" className="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-navy-900 ring-1 ring-orange-300" title="Time from pressing the link to the workbook being displayed">
+              ⏱ Loaded in {loadedIn.toFixed(1)} s
+            </span>
+          )}
+          <Button
+            data-testid="compact-toggle"
+            size="sm"
+            variant={compact ? 'primary' : 'secondary'}
+            aria-pressed={compact}
+            disabled={!ready}
+            onClick={() => {
+              const next = !compact;
+              setCompact(next);
+              controller.current?.setCompact(next);
+            }}
+            title={compact ? 'Uncompact (Shift+Alt+C): back to the original column widths (display only)' : 'Compact: narrower columns to see more on the screen (display only). Row heights always fit the content.'}
+          >
+            <span aria-hidden="true">↕ </span>{compact ? 'Uncompact' : 'Compact'}
+          </Button>
+          <ShortcutsButton disabled={!ready} />
+          <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
+            <span aria-hidden="true">🔍 </span>Search
+          </Button>
+          {mode === 'admin' && !readOnly && (
+            <Button data-testid="settings-toggle" size="sm" variant="secondary" aria-expanded={panelOpen} aria-controls="settings-panel" onClick={togglePanel} title="Vendor permissions and validation for the selection">
+              <span aria-hidden="true">⚙ </span>Settings
+            </Button>
+          )}
+          {!readOnly && (
+            <Button
+              data-testid="save-now"
+              size="sm"
+              variant="secondary"
+              disabled={state.phase === 'saved' || state.phase === 'saving' || state.phase === 'conflict'}
+              onClick={() => void controller.current?.flush()}
+            >
+              {saveLabel}
+            </Button>
+          )}
+        </div>
+      </div>
+      {(state.phase === 'error' || state.phase === 'conflict') && (
+        <div role="alert" data-testid="save-error" className="flex flex-wrap items-center gap-3 border-b border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <span>{state.message}</span>
+          {state.phase === 'conflict' ? (
+            <Button variant="secondary" onClick={onReload}>Reload worksheet</Button>
+          ) : (
+            <Button variant="secondary" onClick={() => void controller.current?.retryNow()}>Retry now</Button>
+          )}
+        </div>
+      )}
+      {stale > 0 && (
+        <div role="alert" data-testid="stale-draft" className="flex flex-wrap items-center gap-3 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span>Unsynced changes from an earlier session were found on this device, but the worksheet has changed on the server since, so they were not applied.</span>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              void controller.current?.discardStaleDrafts();
+              setStale(0);
+            }}
+          >
+            Discard them
+          </Button>
+        </div>
+      )}
+      {loadError && <p role="alert" className="p-4 text-sm text-red-800">{loadError}</p>}
+      <div className="flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1">
+          {!ready && !loadError && <p className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-sm text-navy-600">Opening spreadsheet…</p>}
+          <div ref={host} data-testid="univer-host" data-tools={toolsOpen ? 'open' : 'closed'} className="absolute inset-0" />
+          {notice && (
+            // An overlay, not a banner: a banner would push the grid down and move the column headers under the pointer.
+            <div role="status" data-testid="engine-notice" className="pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[90%] -translate-x-1/2 rounded-md bg-navy-900/90 px-3 py-2 text-sm text-white shadow-lg">
+              {notice}
+            </div>
+          )}
+        </div>
+        {mode === 'admin' && !readOnly && (
+          <aside
+            id="settings-panel"
+            data-testid="config-aside"
+            data-open={panelOpen}
+            aria-hidden={!panelOpen}
+            className={`shrink-0 overflow-hidden bg-white transition-[width] duration-150 ease-out ${panelOpen ? 'w-80 border-l border-navy-100' : 'w-0'}`}
+          >
+            {panelOpen && (
+              <div className="flex h-full w-80 flex-col">
+                <div className="flex items-center justify-between border-b border-navy-100 px-4 py-2">
+                  <span className="text-sm font-semibold text-navy-900">Settings</span>
+                  <button type="button" data-testid="settings-close" aria-label="Close settings" className="rounded px-2 py-0.5 text-lg leading-none text-navy-600 hover:bg-orange-100" onClick={togglePanel}>
+                    ×
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {panelController && ready ? <ConfigPanel controller={panelController} selection={selection} onNotice={setNotice} /> : <p className="p-4 text-sm text-navy-500">Loading…</p>}
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,77 @@
+import { formatDateTime } from '../../../shared/format-datetime.js';
+import type { Comparison } from '../../../shared/schemas/comparison.js';
+import { adminApi } from '../admin-api';
+import { api } from '../api';
+import { adminVendorApi } from '../../live/vendor-api';
+import type { ComparisonExportOptions } from './comparison-model.js';
+import { downloadFile } from './download';
+import { exportFileName, safePart, type ExportFormat } from './names.js';
+import type { ExportOptions, ExportSheet, WorkbookExport } from './types.js';
+
+/* Orchestration: fetch the saved data the Admin may already read, build the file in the browser, download it, audit it. */
+
+const stamp = () => formatDateTime(new Date());
+
+async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat, kind: 'master_workbook' | 'vendor_workbook' | 'comparison', id: string): Promise<string> {
+  const fileName = exportFileName(parts, format);
+  downloadFile(bytes, fileName, format);
+  // The audit entry must never block the download the Admin already has.
+  void api.post('/api/admin/exports', { kind, id, format, fileName }).catch(() => undefined);
+  return fileName;
+}
+
+async function build(format: ExportFormat, data: WorkbookExport, options: ExportOptions): Promise<ArrayBuffer> {
+  if (format === 'xlsx') return (await import('./xlsx.js')).buildWorkbookXlsx(data, options);
+  return (await import('./pdf.js')).buildWorkbookPdf(data);
+}
+
+export async function exportMasterWorkbook(id: string, format: ExportFormat, options: ExportOptions): Promise<string> {
+  const { workbook, sheets } = await adminApi.getWorkbook(id);
+  const active = sheets.filter((s) => !s.archived).sort((a, b) => a.position - b.position);
+  const docs = await Promise.all(active.map((s) => adminApi.getSheetDocument(s.id)));
+  const exportSheets: ExportSheet[] = docs.map((d) => d.document);
+  const data: WorkbookExport = {
+    info: {
+      title: `${workbook.name} (master workbook)`,
+      facts: [
+        ['Workbook', `${workbook.name} (${workbook.code})`],
+        ['Category', `${workbook.categoryName} (${workbook.categoryCode})`],
+        ['Status', workbook.status],
+        ['Version', workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`],
+        ['Worksheets', String(exportSheets.length)],
+        ['Content', 'Saved version of the master (answers of vendors are not included)'],
+        ['Exported', stamp()],
+      ],
+    },
+    sheets: exportSheets,
+  };
+  return finish(await build(format, data, options), [workbook.code, 'master'], format, 'master_workbook', id);
+}
+
+export async function exportVendorWorkbook(id: string, format: ExportFormat, options: ExportOptions): Promise<string> {
+  const { workbook } = await adminVendorApi.get(id);
+  const docs = await Promise.all(workbook.sheets.map((s) => adminVendorApi.document(id, s.id)));
+  const last = workbook.submissions?.[0];
+  const data: WorkbookExport = {
+    info: {
+      title: `${workbook.fileName.replace(/\.xlsx$/i, '')} (vendor workbook)`,
+      facts: [
+        ['Vendor', `${workbook.vendorName} (${workbook.vendorCode})`],
+        ['Workbook', `${workbook.code}`],
+        ['Master workbook', workbook.masterWorkbookName ?? ''],
+        ['Category', `${workbook.packageName} (${workbook.packageCode})`],
+        ['Status', workbook.status],
+        ...(last ? ([['Latest submission', `Round ${last.round}: ${last.status.toLowerCase()}`]] as [string, string][]) : []),
+        ['Content', "Master content with this vendor's saved answers laid over it"],
+        ['Exported', stamp()],
+      ],
+    },
+    sheets: docs.map((d) => d.document),
+  };
+  return finish(await build(format, data, options), [workbook.code], format, 'vendor_workbook', id);
+}
+
+export async function exportComparison(cmp: Comparison, format: ExportFormat, options: ComparisonExportOptions, exportedBy?: string): Promise<string> {
+  const bytes = format === 'xlsx' ? await (await import('./xlsx.js')).buildComparisonXlsx(cmp, options, exportedBy) : await (await import('./pdf.js')).buildComparisonPdf(cmp, options, exportedBy);
+  return finish(bytes, [safePart(cmp.master.code), 'vendor_comparison'], format, 'comparison', cmp.master.id);
+}

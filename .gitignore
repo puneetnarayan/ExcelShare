@@ -1,0 +1,19 @@
+# dependencies & build output
+node_modules/
+dist/
+.vercel/
+*.tsbuildinfo
+coverage/
+
+# environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# logs & OS/editor files
+*.log
+npm-debug.log*
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

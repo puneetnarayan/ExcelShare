@@ -1,0 +1,86 @@
+/** Rows behind the "Package connections" views. Package = master workbook. */
+export interface ConnectionAssignment {
+  assignmentId: string;
+  status: string;
+  vendorId: string;
+  vendorCode: string;
+  vendorName: string;
+  /** To address (the vendor's configured contact e-mail). */
+  toEmail: string | null;
+  ccEmails: string[];
+  packageId: string;
+  packageCode: string;
+  packageName: string;
+  vendorWorkbookCode: string | null;
+}
+export interface ConnectionUser {
+  email: string;
+  name: string;
+  vendorId: string;
+  vendorName: string;
+  active: boolean;
+}
+export interface ConnectionsReport {
+  assignments: ConnectionAssignment[];
+  users: ConnectionUser[];
+}
+
+export interface StorageRow {
+  id: string;
+  code: string;
+  name: string;
+  bytes: number;
+}
+export interface PackageStorageRow extends StorageRow {
+  masterBytes: number;
+  vendorBytes: number;
+  vendors: number;
+}
+export interface NeonProjectUsage {
+  id: string;
+  name: string;
+  usedBytes: number;
+  limitBytes: number;
+  branches: number;
+}
+export interface NeonCapacity {
+  configured: boolean;
+  error?: string;
+  /** Per-project and total limits of the Neon plan (defaults from Neon's Free plan; overridable by env). */
+  perProjectLimitBytes: number;
+  totalLimitBytes: number;
+  usedBytes: number;
+  projects: NeonProjectUsage[];
+  fetchedAt: string | null;
+}
+export interface StorageReport {
+  /** Size of THIS app's database as PostgreSQL reports it (includes indexes and system tables). */
+  databaseBytes: number | null;
+  databaseName: string | null;
+  vendors: StorageRow[];
+  packages: PackageStorageRow[];
+  attributedBytes: number;
+  neon: NeonCapacity;
+}
+
+/** One vendor file and when anybody last touched it. */
+export interface IdleRow {
+  vendorWorkbookId: string;
+  workbookCode: string;
+  status: string;
+  vendorId: string;
+  vendorName: string;
+  packageCode: string;
+  packageName: string;
+  /** ISO time of the last vendor-side activity (null = never). */
+  lastVendorAt: string | null;
+  /** ISO time of the last Admin action on this file (null = never). */
+  lastAdminAt: string | null;
+  /** The later of the two, or the allotment time when nobody has touched the file. */
+  lastTouchedAt: string;
+  assignedAt: string;
+}
+export interface IdleReport {
+  now: string;
+  rows: IdleRow[];
+}
