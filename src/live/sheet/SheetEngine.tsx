@@ -19,6 +19,8 @@ export interface SheetEngineProps {
   readOnly?: boolean;
   /** Show worksheet tabs in read-only vendor mode (comparison view). */
   sheetBar?: boolean;
+  /** Vendor mode: the Admin is viewing a vendor's workbook. */
+  adminView?: boolean;
   reviewCells?: ControllerOptions['reviewCells'];
   /** Extra namespace for the local cache, e.g. the vendor workbook id. Drafts are keyed by mode, user and this. */
   cacheKey?: string;
@@ -77,7 +79,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, reviewCells, cacheKey, onReload, onController, onLoaded, toolbarLeading, toolbarActions, saveLabel = 'Save now' }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, adminView, reviewCells, cacheKey, onReload, onController, onLoaded, toolbarLeading, toolbarActions, saveLabel = 'Save now' }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -125,6 +127,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       ...(userId ? { userId, cachePrefix: `${mode}:${userId}${cacheKey ? `:${cacheKey}` : ''}` } : {}),
       onStale: setStale,
       ...(sheetBar ? { sheetBar } : {}),
+      ...(adminView ? { adminView } : {}),
       ...(reviewCells ? { reviewCells } : {}),
       // Development builds only: lets the browser tests shorten the timers.
       ...(import.meta.env.DEV ? { sync: (window as unknown as { __BHQ_SYNC?: Record<string, number> }).__BHQ_SYNC } : {}),
