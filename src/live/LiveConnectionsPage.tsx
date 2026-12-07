@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Badge, statusTone } from '@/components/ui/Badge';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
@@ -16,8 +16,61 @@ const TABS: [Tab, string][] = [
   ['package', 'Package-wise: vendors and e-mails connected'],
 ];
 
-const th = 'px-3 py-1.5 font-semibold';
-const td = 'px-3 py-1.5 align-top';
+
+interface MatrixCol {
+  key: string;
+  title: string;
+  sub?: string;
+}
+interface MatrixRow {
+  key: string;
+  label: ReactNode;
+  /** Column keys this row is connected to. */
+  on: Set<string>;
+  extra?: ReactNode;
+}
+
+/** Rows down the side, columns across the top, a tick where they are connected. The first column stays visible when scrolling. */
+function Matrix({ testId, corner, cols, rows, extraHeader, empty }: { testId: string; corner: string; cols: MatrixCol[]; rows: MatrixRow[]; extraHeader?: string; empty: string }) {
+  if (rows.length === 0) return <p className="px-3 py-5 text-center text-sm text-navy-500">{empty}</p>;
+  return (
+    <table className="w-full border-collapse text-left text-sm" data-testid={testId}>
+      <thead className="bg-navy-50/60 text-xs text-navy-700">
+        <tr>
+          <th className="sticky left-0 z-10 min-w-48 border-b border-navy-100 bg-navy-50 px-3 py-1.5 align-bottom font-semibold uppercase">{corner}</th>
+          {extraHeader && <th className="border-b border-navy-100 px-3 py-1.5 align-bottom font-semibold uppercase">{extraHeader}</th>}
+          {cols.map((c) => (
+            <th key={c.key} title={`${c.key}${c.sub ? ` - ${c.sub}` : ''}`} className="min-w-28 max-w-40 border-b border-l border-navy-100 px-2 py-1.5 text-center align-bottom font-medium">
+              <span className="block break-words leading-tight">{c.sub ?? c.title}</span>
+              <span className="mt-0.5 block break-all font-mono text-[10px] font-normal leading-tight text-navy-500">{c.title}</span>
+            </th>
+          ))}
+          <th className="border-b border-l border-navy-100 px-3 py-1.5 text-center align-bottom font-semibold uppercase">Count</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.key} className="group border-b border-navy-100 hover:bg-orange-50/60">
+            <td className="sticky left-0 z-10 bg-white px-3 py-1.5 align-middle group-hover:bg-orange-50">{r.label}</td>
+            {extraHeader && <td className="px-3 py-1.5 align-middle">{r.extra}</td>}
+            {cols.map((c) => (
+              <td key={c.key} className="border-l border-navy-100 px-2 py-1.5 text-center align-middle">
+                {r.on.has(c.key) ? (
+                  <span role="img" aria-label="connected" className="inline-flex size-5 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">
+                    ✓
+                  </span>
+                ) : (
+                  <span className="text-navy-200" aria-hidden="true">·</span>
+                )}
+              </td>
+            ))}
+            <td className="border-l border-navy-100 px-3 py-1.5 text-center align-middle font-semibold text-navy-800">{r.on.size}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 /** A package is a master workbook. Vendor workbook codes link to the vendor's workbook. */
 export function LiveConnectionsPage() {
@@ -25,6 +78,16 @@ export function LiveConnectionsPage() {
   const [tab, setTab] = useState<Tab>('vendor');
   const [filter, setFilter] = useState('');
   const views = useMemo(() => (data ? buildConnectionViews(data.assignments, data.users) : null), [data]);
+  const packageCols = useMemo<MatrixCol[]>(() => {
+    const m = new Map<string, string>();
+    for (const v of views?.byVendor ?? []) for (const p of v.packages) m.set(p.code, p.name);
+    return [...m].sort((x, y) => x[0].localeCompare(y[0])).map(([code, name]) => ({ key: code, title: code, sub: name }));
+  }, [views]);
+  const vendorCols = useMemo<MatrixCol[]>(() => {
+    const m = new Map<string, string>();
+    for (const p of views?.byPackage ?? []) for (const v of p.vendors) m.set(v.code, v.name);
+    return [...m].sort((x, y) => x[0].localeCompare(y[0])).map(([code, name]) => ({ key: code, title: code, sub: name }));
+  }, [views]);
   const q = filter.trim().toLowerCase();
   const has = (...xs: (string | undefined)[]) => !q || xs.some((x) => x?.toLowerCase().includes(q));
 
@@ -47,59 +110,89 @@ export function LiveConnectionsPage() {
           </div>
           <div className="overflow-x-auto">
             {tab === 'vendor' && (
-              <table className="w-full text-left text-sm" data-testid="by-vendor">
-                <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
-                  <tr><th className={th}>Vendor</th><th className={th}>Packages</th><th className={th}>Count</th></tr>
-                </thead>
-                <tbody className="divide-y divide-navy-100">
-                  {views.byVendor.filter((v) => has(v.vendorName, v.vendorCode, ...v.packages.flatMap((p) => [p.code, p.name]))).map((v) => (
-                    <tr key={v.vendorId}>
-                      <td className={td}><Link to={`/admin/vendors/${v.vendorId}`}>{v.vendorName}</Link> <span className="font-mono text-xs text-navy-500">{v.vendorCode}</span></td>
-                      <td className={td}>{v.packages.map((p) => `${p.code} - ${p.name}`).join('; ')}</td>
-                      <td className={td}>{v.packages.length}</td>
-                    </tr>
-                  ))}
-                  {views.byVendor.length === 0 && <tr><td colSpan={3} className="px-3 py-5 text-center text-navy-500">No vendor is connected to a package yet.</td></tr>}
-                </tbody>
-              </table>
+              <Matrix
+                testId="by-vendor"
+                corner="Vendor"
+                cols={packageCols}
+                empty="No vendor is connected to a package yet."
+                rows={views.byVendor
+                  .filter((v) => has(v.vendorName, v.vendorCode, ...v.packages.flatMap((p) => [p.code, p.name])))
+                  .map((v) => ({
+                    key: v.vendorId,
+                    label: (
+                      <span>
+                        <Link to={`/admin/vendors/${v.vendorId}`}>{v.vendorName}</Link> <span className="font-mono text-xs text-navy-500">{v.vendorCode}</span>
+                      </span>
+                    ),
+                    on: new Set(v.packages.map((p) => p.code)),
+                  }))}
+              />
             )}
             {tab === 'email' && (
-              <table className="w-full text-left text-sm" data-testid="by-email">
-                <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
-                  <tr><th className={th}>E-mail</th><th className={th}>Used as</th><th className={th}>Vendors</th><th className={th}>Packages</th><th className={th}>Count</th></tr>
-                </thead>
-                <tbody className="divide-y divide-navy-100">
-                  {views.byEmail.filter((e) => has(e.email, ...e.vendors, ...e.packages.flatMap((p) => [p.code, p.name]))).map((e) => (
-                    <tr key={e.email}>
-                      <td className={td}>{e.email}</td>
-                      <td className={td}>{e.roles.map((r) => <Badge key={r} tone={r === 'To' ? 'info' : r === 'Cc' ? 'warning' : 'neutral'}>{r}</Badge>)}</td>
-                      <td className={td}>{e.vendors.join('; ')}</td>
-                      <td className={td}>{e.packages.map((p) => p.code).join('; ')}</td>
-                      <td className={td}>{e.packages.length}</td>
-                    </tr>
-                  ))}
-                  {views.byEmail.length === 0 && <tr><td colSpan={5} className="px-3 py-5 text-center text-navy-500">No e-mail addresses are connected yet.</td></tr>}
-                </tbody>
-              </table>
+              <Matrix
+                testId="by-email"
+                corner="E-mail"
+                extraHeader="Used as"
+                cols={packageCols}
+                empty="No e-mail addresses are connected yet."
+                rows={views.byEmail
+                  .filter((e) => has(e.email, ...e.vendors, ...e.packages.flatMap((p) => [p.code, p.name])))
+                  .map((e) => ({
+                    key: e.email,
+                    label: (
+                      <div>
+                        <span className="break-all">{e.email}</span>
+                        <p className="text-xs text-navy-500">{e.vendors.join(', ')}</p>
+                      </div>
+                    ),
+                    extra: (
+                      <div className="flex flex-wrap gap-1">
+                        {e.roles.map((r) => (
+                          <Badge key={r} tone={r === 'To' ? 'info' : r === 'Cc' ? 'warning' : 'neutral'}>
+                            {r}
+                          </Badge>
+                        ))}
+                      </div>
+                    ),
+                    on: new Set(e.packages.map((p) => p.code)),
+                  }))}
+              />
             )}
             {tab === 'package' && (
-              <table className="w-full text-left text-sm" data-testid="by-package">
-                <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
-                  <tr><th className={th}>Package</th><th className={th}>Vendors</th><th className={th}>To (vendor e-mails)</th><th className={th}>Cc</th><th className={th}>Portal users</th></tr>
-                </thead>
-                <tbody className="divide-y divide-navy-100">
-                  {views.byPackage.filter((p) => has(p.packageCode, p.packageName, ...p.vendors.map((v) => v.name), ...p.toEmails, ...p.ccEmails, ...p.userEmails)).map((p) => (
-                    <tr key={p.packageId}>
-                      <td className={td}><Link to={`/admin/workbooks/${p.packageId}`}>{p.packageName}</Link> <span className="font-mono text-xs text-navy-500">{p.packageCode}</span></td>
-                      <td className={td}>{p.vendors.map((v) => <div key={v.code}>{v.name} <Badge tone={statusTone(v.status)}>{v.status}</Badge></div>)}</td>
-                      <td className={td}>{p.toEmails.join(', ') || '—'}</td>
-                      <td className={td}>{p.ccEmails.join(', ') || '—'}</td>
-                      <td className={td}>{p.userEmails.join(', ') || '—'}</td>
-                    </tr>
-                  ))}
-                  {views.byPackage.length === 0 && <tr><td colSpan={5} className="px-3 py-5 text-center text-navy-500">No package has a vendor yet.</td></tr>}
-                </tbody>
-              </table>
+              <Matrix
+                testId="by-package"
+                corner="Package"
+                extraHeader="E-mails (To / Cc / Portal users)"
+                cols={vendorCols}
+                empty="No package has a vendor yet."
+                rows={views.byPackage
+                  .filter((p) => has(p.packageCode, p.packageName, ...p.vendors.map((v) => v.name), ...p.toEmails, ...p.ccEmails, ...p.userEmails))
+                  .map((p) => ({
+                    key: p.packageId,
+                    label: (
+                      <span>
+                        <Link to={`/admin/workbooks/${p.packageId}`}>{p.packageName}</Link> <span className="block font-mono text-xs text-navy-500">{p.packageCode}</span>
+                      </span>
+                    ),
+                    extra: (
+                      <div className="min-w-56 space-y-0.5 text-xs">
+                        {([['To', p.toEmails], ['Cc', p.ccEmails], ['Users', p.userEmails]] as const).map(([label, list]) =>
+                          list.length ? (
+                            <div key={label}>
+                              <span className="text-navy-500">{label}: </span>
+                              {[...new Set(list)].map((m) => (
+                                <span key={m} className="mr-1 inline-block break-all">
+                                  {m}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null,
+                        )}
+                      </div>
+                    ),
+                    on: new Set(p.vendors.map((v) => v.code)),
+                  }))}
+              />
             )}
           </div>
         </Card>
