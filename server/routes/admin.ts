@@ -15,6 +15,10 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
 import { notificationLog } from '../db/schema/index.js';
+import { vendorImportRequestSchema } from '../../shared/schemas/vendor-import.js';
+import { packageImportRequestSchema } from '../../shared/schemas/package-import.js';
+import { importPackages } from '../services/package-import.js';
+import { exportVendorDirectory, importVendors } from '../services/vendor-import.js';
 import { getReminder, listActivity, runScheduledJob, setReminder, workbookHistory } from '../services/activity.js';
 import { notifyAdmin } from '../services/notifications.js';
 import {
@@ -148,6 +152,29 @@ const vendorsCollection = defineRoute({
       const created = await createAdminVendor(c.db, c.body, c.auth.user, meta(c), c.departmentId);
       return json(201, { vendor: created.vendor, ...(created.login ? { login: created.login } : {}) });
     },
+  }),
+});
+
+/** Whole vendor list with each user on a line (for Excel export), and the matching import. */
+const vendorDirectory = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'vendors:read' },
+    handler: async ({ db, departmentId }) => ({ rows: await exportVendorDirectory(db, departmentId) }),
+  }),
+});
+const vendorDirectoryImport = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'users:manage' },
+    body: vendorImportRequestSchema,
+    handler: async (c) => secretResponse(200, await importVendors(c.db, c.body, c.auth.user, meta(c), c.departmentId)),
+  }),
+});
+
+const packageDirectoryImport = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'categories:write' },
+    body: packageImportRequestSchema,
+    handler: async (c) => ({ ...(await importPackages(c.db, c.body, c.auth.user, meta(c), c.departmentId)) }),
   }),
 });
 
@@ -564,6 +591,9 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/logs', route: logsRoute },
   { pattern: '/api/admin/workbook-loads', route: workbookLoadRoute },
   { pattern: '/api/admin/vendors', route: vendorsCollection },
+  { pattern: '/api/admin/package-directory/import', route: packageDirectoryImport },
+  { pattern: '/api/admin/vendor-directory', route: vendorDirectory },
+  { pattern: '/api/admin/vendor-directory/import', route: vendorDirectoryImport },
   { pattern: '/api/admin/vendors/:id', route: vendorItem },
   { pattern: '/api/admin/vendors/:id/users', route: vendorUsers },
   { pattern: '/api/admin/users/:id', route: userItem },
