@@ -79,7 +79,9 @@ export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
     styles[key] ??= { ...(c.s ? styles[c.s] : {}), ff: SHEET_FONT, bg: { rgb: OK_BG }, ht: 2 };
     return { ...c, s: key };
   });
-  return { ...doc, styles, cells };
+  // Row heights always follow the content, so a stored height is dropped before the baseline is taken (it is never an edit).
+  const rows = doc.rows.map((r) => (r.height === null ? r : { ...r, height: null }));
+  return { ...doc, styles, cells, rows };
 }
 
 export const DEFAULT_COLUMN_WIDTH = 88;
@@ -140,7 +142,8 @@ export function docToUniver(
   });
   const rowData: NonNullable<USheet['rowData']> = {};
   doc.rows.forEach((r, i) => {
-    rowData[i] = { ...(r.height ? { h: r.height } : {}), custom: rowMeta(r) };
+    // No stored height: row heights always fit the content (the controller fits them after load and on every change).
+    rowData[i] = { custom: rowMeta(r) };
   });
 
   const dateStyleId = styleId('__date');

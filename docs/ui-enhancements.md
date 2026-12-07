@@ -113,3 +113,8 @@ After a vendor submits (checkbox, on by default) or later via **E-mail Excel cop
 
 - **Read-only pages work before migrations 0006 / 0008 are applied.** Package connections, a master workbook's assignments list, the vendor sheet page, publish e-mails and the submission copy used to fail with "migration required" on Preview because they read `vendor_assignments.cc_emails` / `change_colour`. They now retry without those columns (Cc lists show empty, the default change colour is used). `orUntilMigrated` in `server/db/tolerant.ts`; test in `tests/pre-migration.test.ts` drops both columns and opens every list page. Assigning a vendor (a write) still needs the migrations.
 - **"A newer version is available - Reload"** banner: a tab opened before a deploy keeps the old code (a new sidebar item looks "missing"). Every 5 minutes and when the tab gets focus the app compares its script file name with the one in a fresh `index.html`; it never reloads by itself.
+
+## Batch 14: Compact by default, rows always auto-fit
+
+- Workbook views (master, vendor, Admin's view of a vendor workbook, Compare) **open in Compact view**; the button reads **Uncompact** while compact is on and **Compact** when it is off. Compact is display only (columns at ~72 %, minimum 96 px); nothing is saved and the original widths come back when you press Uncompact.
+- **Row heights always fit the content** (wrapped text included). A stored height or a hand-dragged row border is ignored: rows are fitted after load, after every column-width change (including Compact/Uncompact) and again right after a manual resize. Row heights are therefore no longer saved or treated as an edit. Compact no longer shrinks row heights (that would clip content).

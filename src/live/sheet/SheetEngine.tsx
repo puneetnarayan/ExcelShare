@@ -86,7 +86,8 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [toolsOpen, setToolsOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
   const [colourOpen, setColourOpen] = useState(false);
-  const [compact, setCompact] = useState(false);
+  // Compact view is the default; the button then reads "Uncompact".
+  const [compact, setCompact] = useState(true);
   const [showChanges, setShowChanges] = useState(true);
   const [panelOpen, setPanelOpen] = useState(readPanelPref);
   const togglePanel = () =>
@@ -125,6 +126,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
     c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs, vendorVersions)
       .then(() => {
         if (cancelled) return;
+        c.setCompact(true, { silent: true });
         setPanelController(c);
         setReady(true);
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
@@ -288,9 +290,9 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
               setCompact(next);
               controller.current?.setCompact(next);
             }}
-            title="Compact view: smaller cell widths and heights to see more on the screen (display only; switch off for the original sizes)"
+            title={compact ? 'Uncompact: back to the original column widths (display only)' : 'Compact: narrower columns to see more on the screen (display only). Row heights always fit the content.'}
           >
-            <span aria-hidden="true">↕ </span>Compact
+            <span aria-hidden="true">↕ </span>{compact ? 'Uncompact' : 'Compact'}
           </Button>
           <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
             <span aria-hidden="true">🔍 </span>Search

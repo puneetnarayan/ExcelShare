@@ -225,6 +225,7 @@ export class SheetController {
     for (const d of docs) this.rememberDates(d);
     this.settleUntil = Date.now() + 1200;
     this.wire();
+    for (const id of this.states.keys()) this.autofitRows(id);
     // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
     for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
     for (const id of this.states.keys()) this.refreshHeaders(id);
@@ -438,6 +439,9 @@ export class SheetController {
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
     if (e?.type !== 2) return;
     if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
+    // Row heights always follow the content: a drag on a row border, or a column width change, is answered by fitting again.
+    if (/set-worksheet-row-height|set-worksheet-col-width/.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
+    if (/row-auto-height|row-is-auto-height|set-worksheet-row-height/.test(String(e.id))) return; // sizes are display only, never an edit
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
     if (this.applyingValidation || this.applyingStyle) return;
@@ -708,12 +712,37 @@ export class SheetController {
     };
   }
 
-  /** Compact view: smaller column widths and row heights, for seeing more of the sheet. Display only; nothing is saved. */
-  setCompact(on: boolean) {
+  /**
+   * Row heights ALWAYS fit the content (wrapped text included); a height stored in the file or dragged by hand is ignored.
+   * Display only: nothing here is saved.
+   */
+  private autofitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private scheduleAutofit(univerId: string) {
+    clearTimeout(this.autofitTimers.get(univerId));
+    this.autofitTimers.set(univerId, setTimeout(() => !this.destroyed && this.autofitRows(univerId), 60));
+  }
+  private autofitRows(univerId: string) {
+    try {
+      const fSheet = this.fSheet(univerId);
+      const n = this.sheetData(univerId)?.rowCount ?? 0;
+      if (fSheet && n > 0) fSheet.setRowAutoHeight(0, n);
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('autofit failed', err);
+    }
+  }
+
+  /**
+   * Compact view (the default): narrower columns to see more of the sheet. Row heights are not touched: they always fit the
+   * content. Display only; nothing is saved. "Uncompact" brings the original widths back.
+   */
+  setCompact(on: boolean, opts: { silent?: boolean } = {}) {
     this.compactOn = on;
     try {
-      for (const id of this.states.keys()) this.applyCompact(id);
-      this.o.onNotice(on ? 'Compact view on. This only changes how the sheet is shown; nothing is saved.' : 'Compact view off: the original sizes are back.');
+      for (const id of this.states.keys()) {
+        this.applyCompact(id);
+        this.autofitRows(id); // new widths can change how much text wraps
+      }
+      if (!opts.silent) this.o.onNotice(on ? 'Compact view on. This only changes how the sheet is shown; nothing is saved.' : 'Uncompact: the original column widths are back.');
     } catch (err) {
       if (import.meta.env.DEV) console.error('compact failed', err);
       this.o.onNotice('Could not change the view.');
@@ -740,16 +769,6 @@ export class SheetController {
         ap.cols.set(id, { orig, applied });
         fSheet.setColumnWidth(Number(i), applied);
       }
-      for (const [i, r] of Object.entries(data.rowData ?? {})) {
-        if (!r) continue;
-        const id = r.custom?.id ? String(r.custom.id) : '';
-        if (!id || ap.rows.has(id)) continue;
-        const h = typeof r.h === 'number' ? Math.round(r.h) : 24;
-        const applied = Math.max(18, Math.round(h * 0.75));
-        if (applied >= h) continue;
-        ap.rows.set(id, { orig: h === 24 ? null : h, applied });
-        fSheet.setRowHeightsForced(Number(i), 1, applied);
-      }
       return;
     }
     if (!ap) return;
@@ -757,11 +776,6 @@ export class SheetController {
       if (!c) continue;
       const a = c.custom?.id ? ap.cols.get(String(c.custom.id)) : undefined;
       if (a && Math.round(c.w ?? DEFAULT_COLUMN_WIDTH) === a.applied) fSheet.setColumnWidth(Number(i), a.orig);
-    }
-    for (const [i, r] of Object.entries(data.rowData ?? {})) {
-      if (!r) continue;
-      const a = r.custom?.id ? ap.rows.get(String(r.custom.id)) : undefined;
-      if (a && Math.round(r.h ?? 24) === a.applied) fSheet.setRowHeight(Number(i), a.orig ?? 24);
     }
     this.compactApplied.delete(univerId);
   }

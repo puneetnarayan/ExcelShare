@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { baselineFromDocument, docToUniver, layoutNeeds, planSave, type LoadedDocument, type USheet } from '../src/live/sheet/adapter.js';
+import { baselineFromDocument, docToUniver, layoutNeeds, normaliseDocument, planSave, type LoadedDocument, type USheet } from '../src/live/sheet/adapter.js';
 import { isoToSerial, serialToIso } from '../src/live/sheet/dates.js';
 import { saveSheetDocumentSchema } from '../shared/sheet-document.js';
 
@@ -35,7 +35,7 @@ describe('document <-> Univer adapter', () => {
     const { sheet, styles } = load(d);
     expect(sheet.columnData?.[1]?.custom?.id).toBe(d.columns[1]!.id);
     expect(sheet.columnData?.[1]?.w).toBe(120);
-    expect(sheet.rowData?.[1]?.h).toBe(40);
+    expect(sheet.rowData?.[1]?.h).toBeUndefined(); // row heights always fit the content: a stored height is not applied
     expect(sheet.rowData?.[1]?.custom?.isLocked).toBe(true);
     expect(sheet.mergeData).toEqual([{ startRow: 0, endRow: 1, startColumn: 2, endColumn: 2 }]);
     expect(sheet.freeze).toMatchObject({ ySplit: 1, xSplit: 0 });
@@ -50,7 +50,7 @@ describe('document <-> Univer adapter', () => {
   });
 
   it('reports no change for an untouched grid and produces a payload the server schema accepts', () => {
-    const d = doc();
+    const d = normaliseDocument(doc()); // as the editor does before it takes the baseline (stored row heights are dropped)
     const { sheet, styles } = load(d);
     const plan = planSave(sheet, styles, baselineFromDocument(d), d.revision);
     expect(plan.hasChanges).toBe(false);
