@@ -102,6 +102,8 @@ export interface LoadedDocument {
   config: SheetConfig;
   /** Cells changed in the master after allotment / first publication (bright yellow). */
   changed?: { r: number; c: number }[];
+  /** Admin view of a vendor file: cells the vendor changed since the Admin's last decision (tinted in the vendor's colour). */
+  edited?: { r: number; c: number }[];
   /** Colour (hex) of the cells a vendor changes. */
   changeColour?: string;
   /** The document colours its frozen cells itself; the engine then draws only the bold boundary lines. */

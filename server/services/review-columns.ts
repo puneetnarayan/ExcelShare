@@ -3,15 +3,16 @@ import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { Database } from '../db/client.js';
 import { masterColumns, masterSheets } from '../db/schema/index.js';
 import type { AuditMeta } from './admin.js';
+import { stampText } from '../../shared/stamp.js';
 import { fittedWidth } from './sheet-document.js';
 import { asDb, audit, lockSheet, touchWorkbook, workingVersion } from './master-workbooks.js';
 import { conflict, notFound } from '../http/errors.js';
 import { masterWorkbooks } from '../db/schema/index.js';
 
-export const DEFAULT_REVIEW_HEADER = 'JSW comments dt {{date}}';
-export const DEFAULT_VENDOR_HEADER = 'Vendor comment dt {{date}}';
-/** dd-mm-yyyy in Indian time, e.g. 07-12-2026. */
-export const dateText = (d: Date = new Date()): string => d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' }).replace(/\//g, '-');
+export const DEFAULT_REVIEW_HEADER = 'JSW comments dt: {{date}}';
+export const DEFAULT_VENDOR_HEADER = 'Vendor comment dt: {{date}}';
+/** dd-mm-yy hh:mm in Indian time, e.g. 07-12-26 15:26. */
+export const dateText = (d: Date = new Date()): string => stampText(d);
 export type ReviewKind = 'admin' | 'vendor';
 const flagOf = (kind: ReviewKind) => (kind === 'admin' ? 'adminReview' : 'vendorComment');
 export const isVendorCommentColumn = (options: unknown): boolean => !!options && typeof options === 'object' && (options as { vendorComment?: unknown }).vendorComment === true;

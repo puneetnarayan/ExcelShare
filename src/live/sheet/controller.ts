@@ -367,6 +367,7 @@ export class SheetController {
         plainHeaders: !!server.plainHeaders,
         changed: new Set((server.changed ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
         colour: server.changeColour,
+        edited: new Set((server.edited ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
       });
     }
     this.lastSheetOrder = docs.map((d) => d.sheetId);
@@ -1324,7 +1325,7 @@ export class SheetController {
   }
 
   /** Per sheet: cells the Admin changed in the master after allotment, and the colour for this vendor's own changes. */
-  private extras = new Map<string, { changed: Set<string>; colour: string | undefined; plain: boolean; plainHeaders: boolean }>();
+  private extras = new Map<string, { changed: Set<string>; edited: Set<string>; colour: string | undefined; plain: boolean; plainHeaders: boolean }>();
   private showChanges = true;
   /** Admin only: show or hide every change highlight (master changes and edited-cell tints). Frozen-area shading stays. */
   setShowChanges(on: boolean) {
@@ -1375,6 +1376,17 @@ export class SheetController {
         if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue; // light-green words keep their own colour
         if (n++ >= SheetController.MAX_TINTED) break;
         this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: readableTint('#ffee00', 0.7) }));
+      }
+      // The Admin sees what the vendor wrote since the last decision, in the vendor's colour (server-side, so it shows on any device).
+      const vendorTint = readableTint(extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR, 0.85);
+      for (const key of extra?.edited ?? []) {
+        const [rid, cid] = key.split('|') as [string, string];
+        const r = rowIdx.get(rid);
+        const c = colIdx.get(cid);
+        if (r === undefined || c === undefined) continue;
+        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue;
+        if (n++ >= SheetController.MAX_TINTED * 2) break;
+        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: vendorTint }));
       }
       const set = this.marksOf(id);
       const own = readableTint(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
@@ -1965,11 +1977,11 @@ export class SheetController {
           continue;
         }
         if ((sheet.columnData?.[c]?.custom as { vendorComment?: boolean } | undefined)?.vendorComment && !locked) {
-          columnsCfg[c] = { text: `${colLetters(c)} 🔓 · ${col.header}`, backgroundColor: OPEN_HEADER, fontSize: 11 };
+          columnsCfg[c] = { text: `${colLetters(c)} 🔓`, backgroundColor: OPEN_HEADER, fontSize: 11 };
           continue;
         }
         if ((sheet.columnData?.[c]?.custom as { adminReview?: boolean } | undefined)?.adminReview) {
-          columnsCfg[c] = { text: `${colLetters(c)} · ${col.header || 'Admin review'}`, backgroundColor: REVIEW_HEADER, fontSize: 11 };
+          columnsCfg[c] = { text: colLetters(c), backgroundColor: REVIEW_HEADER, fontSize: 11 };
           continue;
         }
         columnsCfg[c] = locked
