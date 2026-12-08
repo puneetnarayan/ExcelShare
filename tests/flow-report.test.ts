@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, daysBetween, trainStates, searchFlow, vendorsByStage } from '../src/live/flow-model.js';
-import { addReviewColumn } from '../server/services/review-columns.js';
+import { addReviewColumn, reviewColumnState, undoReviewColumn } from '../server/services/review-columns.js';
 import { flowReport } from '../server/services/reports.js';
 import { createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
 
@@ -146,5 +146,27 @@ describe('submitted days and rework rounds', () => {
     expect([sentBack.working.title, sentBack.working.sub, sentBack.submitted.title, sentBack.submitted.sub, sentBack.approval.sub]).toEqual(['Rework', 'round 2 · asked 2 days ago', 'Not re-submitted', 'round 2 pending', '3 comments · round 1']);
     const again = trainStates({ ...base, round: 2, submittedAt: '2026-12-09T00:00:00Z', lastReopenedAt: '2026-12-08T00:00:00Z' }, 4, now);
     expect([again.working.title, again.working.sub, again.submitted.sub, again.approval.sub]).toEqual(['Rework done', 'round 2 · took 1 day', 'round 2 · 1 day of rework', 'round 2 · 0/4 closed · waiting 1 day']);
+  });
+});
+
+describe('added Admin and vendor columns', () => {
+  const admin = () => ({ id: basics.admin.id, role: 'ADMIN' }) as never;
+  it('adds an Admin column, then a vendor column (vendors can write in it), and undo removes the last one added', async () => {
+    const id = graph.master.id;
+    // earlier tests in this file already added an Admin column: undo it first, which is also the undo check for a single column
+    expect((await undoReviewColumn(db, admin(), id, { ip: null, userAgent: null } as never)).kind).toBe('admin');
+    expect(await reviewColumnState(db, id)).toMatchObject({ admin: false, vendor: false, undo: null });
+    await addReviewColumn(db, admin(), id, 'JSW comments dt 07-12-2026 and more', { ip: null, userAgent: null } as never);
+    const cols1 = await db.select().from(s.masterColumns);
+    const a = cols1.find((c) => !c.archivedAt && (c.options as { adminReview?: boolean })?.adminReview);
+    expect(a?.width).toBeGreaterThanOrEqual(305); // wide enough for the whole header
+    expect(await reviewColumnState(db, id)).toMatchObject({ admin: true, vendor: false, undo: 'admin' });
+    await new Promise((r) => setTimeout(r, 15));
+    await addReviewColumn(db, admin(), id, undefined, { ip: null, userAgent: null } as never, 'vendor');
+    const v = (await db.select().from(s.masterColumns)).find((c) => (c.options as { vendorComment?: boolean })?.vendorComment);
+    expect([v?.header, v?.owner]).toEqual(['Vendor comment', 'VENDOR']);
+    expect(await reviewColumnState(db, id)).toMatchObject({ admin: true, vendor: true, undo: 'vendor' });
+    expect((await undoReviewColumn(db, admin(), id, { ip: null, userAgent: null } as never)).kind).toBe('vendor');
+    expect(await reviewColumnState(db, id)).toMatchObject({ admin: true, vendor: false, undo: 'admin' });
   });
 });

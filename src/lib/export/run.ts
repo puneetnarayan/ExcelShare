@@ -2,7 +2,7 @@ import { formatDateTime } from '../../../shared/format-datetime.js';
 import type { Comparison } from '../../../shared/schemas/comparison.js';
 import { adminApi } from '../admin-api';
 import { api } from '../api';
-import { adminVendorApi } from '../../live/vendor-api';
+import { adminVendorApi, vendorApi } from '../../live/vendor-api';
 import type { ComparisonExportOptions } from './comparison-model.js';
 import { downloadFile } from './download';
 import { exportFileName, safePart, type ExportFormat } from './names.js';
@@ -12,11 +12,11 @@ import type { ExportOptions, ExportSheet, WorkbookExport } from './types.js';
 
 const stamp = () => formatDateTime(new Date());
 
-async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat, kind: 'master_workbook' | 'vendor_workbook' | 'comparison', id: string): Promise<string> {
+async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat, kind: 'master_workbook' | 'vendor_workbook' | 'comparison', id: string, audit = true): Promise<string> {
   const fileName = exportFileName(parts, format);
   downloadFile(bytes, fileName, format);
   // The audit entry must never block the download the Admin already has.
-  void api.post('/api/admin/exports', { kind, id, format, fileName }).catch(() => undefined);
+  if (audit) void api.post('/api/admin/exports', { kind, id, format, fileName }).catch(() => undefined);
   return fileName;
 }
 
@@ -48,9 +48,11 @@ export async function exportMasterWorkbook(id: string, format: ExportFormat, opt
   return finish(await build(format, data, options), [workbook.code, 'master'], format, 'master_workbook', id);
 }
 
-export async function exportVendorWorkbook(id: string, format: ExportFormat, options: ExportOptions): Promise<string> {
-  const { workbook } = await adminVendorApi.get(id);
-  const docs = await Promise.all(workbook.sheets.map((s) => adminVendorApi.document(id, s.id)));
+/** The vendor's own download (`as` = 'vendor') reads through the vendor API and is not written to the Admin export log. */
+export async function exportVendorWorkbook(id: string, format: ExportFormat, options: ExportOptions, as: 'admin' | 'vendor' = 'admin'): Promise<string> {
+  const read = as === 'vendor' ? vendorApi : adminVendorApi;
+  const { workbook } = await read.get(id);
+  const docs = await Promise.all(workbook.sheets.map((s) => read.document(id, s.id)));
   const last = workbook.submissions?.[0];
   const data: WorkbookExport = {
     info: {
@@ -68,7 +70,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     },
     sheets: docs.map((d) => d.document),
   };
-  return finish(await build(format, data, options), [workbook.code], format, 'vendor_workbook', id);
+  return finish(await build(format, data, options), [workbook.code], format, 'vendor_workbook', id, as === 'admin');
 }
 
 export async function exportComparison(cmp: Comparison, format: ExportFormat, options: ComparisonExportOptions, exportedBy?: string): Promise<string> {

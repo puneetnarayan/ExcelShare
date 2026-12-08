@@ -37,7 +37,6 @@ export function LiveComparisonViewPage() {
   const build = useMemo(() => (comparison ? buildCompareDocs(comparison, count, showClosed) : { docs: [], targets: new Map<string, ReviewTarget>() }), [comparison, count, showClosed]);
   const docs = build.docs;
   const hasReview = !!comparison?.grid.some((g) => g.review);
-  const missingReview = !!comparison?.grid.some((g) => !g.review);
 
   // ---- autosave of the Admin review cells -------------------------------------------------------
   const targets = useRef(build.targets);
@@ -115,19 +114,27 @@ export function LiveComparisonViewPage() {
     }
   }
   const [adding, setAdding] = useState(false);
-  async function addColumn() {
-    const name = window.prompt('Name of the new Admin column (added for every vendor)', 'Admin review');
-    if (name === null) return;
+  const cols = useLoad(() => (workbookId ? adminApi.reviewColumnState(workbookId) : Promise.resolve(null)), [workbookId]);
+  const colState = cols.data;
+  // Adding or undoing a column: the comparison is fetched again right away and shown at once (no page refresh needed).
+  async function changeColumns(action: 'admin' | 'vendor' | 'undo') {
+    let name: string | null = null;
+    if (action !== 'undo') {
+      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor)' : 'Name of the new vendor column (vendors can write in it)', action === 'admin' ? 'Admin review' : 'Vendor comment');
+      if (name === null) return;
+    }
     setAdding(true);
     try {
       await flushRef.current(); // anything typed in a review cell is saved first
-      await adminApi.addReviewColumn(workbookId, name.trim() || undefined);
+      if (action === 'undo') await adminApi.undoReviewColumn(workbookId);
+      else await adminApi.addReviewColumn(workbookId, name?.trim() || undefined, action);
       let latest = await adminApi.compare(workbookId, vendorIds);
-      for (let i = 0; i < 3 && latest.comparison.grid.some((g) => !g.review); i++) {
+      for (let i = 0; i < 3 && action === 'admin' && latest.comparison.grid.some((g) => !g.review); i++) {
         await new Promise((r) => setTimeout(r, 400));
         latest = await adminApi.compare(workbookId, vendorIds);
       }
       setFresh({ base: data, comparison: latest.comparison });
+      cols.reload();
       reload();
     } catch (e) {
       setSave({ phase: 'error', message: errorMessage(e) });
@@ -182,9 +189,19 @@ export function LiveComparisonViewPage() {
                       ))}
                     </select>
                   </label>
-                  {missingReview && (
-                    <Button size="sm" variant="secondary" data-testid="add-review-column" disabled={adding} onClick={() => void addColumn()}>
+                  {colState && !colState.admin && (
+                    <Button size="sm" variant="secondary" data-testid="add-review-column" disabled={adding} onClick={() => void changeColumns('admin')}>
                       {adding ? 'Adding…' : '+ Add Admin column'}
+                    </Button>
+                  )}
+                  {colState && colState.admin && !colState.vendor && (
+                    <Button size="sm" variant="secondary" data-testid="add-vendor-column" disabled={adding} onClick={() => void changeColumns('vendor')}>
+                      {adding ? 'Adding…' : '+ Add vendor column'}
+                    </Button>
+                  )}
+                  {colState?.undo && (
+                    <Button size="sm" variant="secondary" data-testid="undo-column" disabled={adding} title={`Remove the ${colState.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void changeColumns('undo')}>
+                      ↶ Undo {colState.undo === 'admin' ? 'Admin' : 'vendor'} column
                     </Button>
                   )}
                   {(hasReview || save.phase === 'error') && (

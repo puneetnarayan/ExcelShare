@@ -75,6 +75,16 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getCell('B2').dataValidation).toMatchObject({ type: 'whole', operator: 'between', formulae: [1, 100] });
   });
 
+  it('fits every row to its text, wrapping long and multi-line cells', async () => {
+    const sheet: ExportSheet = { name: 'Fit', columns: [col({ header: 'Note', width: 100 })], rows: [row(), row()], cells: [{ r: 0, c: 0, v: 'Vendor comment\ndt:\nthird line' }, { r: 1, c: 0, v: 'word '.repeat(60) }], styles: {}, config: { merges: [], freezeRows: 0, freezeColumns: 0 } } as unknown as ExportSheet;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet] }, { infoSheet: false }));
+    const ws = wb.worksheets[0]!;
+    expect(ws.getCell('A1').alignment?.wrapText).toBe(true);
+    expect(ws.getRow(1).height ?? 0).toBeGreaterThan(30);
+    expect(ws.getRow(2).height ?? 0).toBeGreaterThan(ws.getRow(1).height ?? 0);
+  });
+
   it('adds an info sheet that lists every column with its owner and options', async () => {
     const buf = await buildWorkbookXlsx(data(), { infoSheet: true });
     const wb = new ExcelJS.Workbook();

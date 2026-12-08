@@ -47,6 +47,7 @@ interface StoredOptions {
   currency?: string;
   validation?: unknown;
   adminReview?: boolean;
+  vendorComment?: boolean;
 }
 const readOptions = (raw: unknown): StoredOptions => (raw && typeof raw === 'object' ? (raw as StoredOptions) : {});
 
@@ -55,6 +56,9 @@ function parseSettings(raw: unknown): CellSettings | null {
   const parsed = cellSettingsSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
+
+/** Width that shows the whole header of an added Admin / vendor comment column (11 px text; the compact view shrinks columns to about 72%). */
+export const fittedWidth = (header: string): number => Math.max(220, Math.ceil(9.5 * (header.length + 4) + 20));
 
 export function parseSheetConfig(raw: unknown): SheetConfig {
   const parsed = sheetConfigSchema.safeParse(raw ?? {});
@@ -102,7 +106,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       owner: c.owner,
       isRequired: c.isRequired,
       visibleToVendors: c.visibleToVendors,
-      width: c.width,
+      width: o.adminReview === true || o.vendorComment === true ? Math.max(c.width, fittedWidth(c.header)) : c.width,
       choices: Array.isArray(o.choices) ? o.choices.filter((x): x is string => typeof x === 'string') : [],
       defaultValue: o.defaultValue ?? null,
       currency: typeof o.currency === 'string' ? o.currency : null,
@@ -299,6 +303,7 @@ export async function saveSheetDocument(
       const next = colValues(c, i);
       // The Admin-review flag is server-owned: the editor never sends it, so keep what is stored.
       if ((old.options as { adminReview?: boolean } | null)?.adminReview === true) (next.options as Record<string, unknown>).adminReview = true;
+      if ((old.options as { vendorComment?: boolean } | null)?.vendorComment === true) (next.options as Record<string, unknown>).vendorComment = true;
       const changed =
         old.header !== next.header ||
         old.dataType !== next.dataType ||

@@ -1,5 +1,4 @@
 import { Fragment } from 'react';
-import { useNavigate } from 'react-router-dom';
 import type { FlowFile, FlowPackage } from '../../shared/schemas/reports.js';
 import { emailsOf, pointsOf, trainStates, type Focus, type FlowSelection, type Tone, type TrainStep } from './flow-model';
 
@@ -98,7 +97,8 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
 /** Horizontal "train" diagram: package -> allotted vendors -> working -> submitted -> Admin approval -> final closure, one line per vendor. */
 export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void }) {
   const pick = (kind: Focus['kind'], id: string) => onFocus?.(focus?.kind === kind && focus.id === id ? null : { kind, id });
-  const navigate = useNavigate();
+  // Every button of the diagram opens in a new browser tab, so the Flow page stays where it is.
+  const navigate = (path: string) => void window.open(path, '_blank', 'noopener');
   const rows: Row[] = [];
   const groups: { pkg: FlowPackage; rows: Row[]; top: number; h: number; lines: string[]; pcy: number }[] = [];
   let y = TOP;

@@ -17,6 +17,7 @@ export interface NavItem {
 }
 
 export const ADMIN_NAV: NavItem[] = [
+  { to: '/admin/flow', label: 'Flow', icon: '🧭' },
   { to: '/admin', label: 'Dashboard', end: true, icon: '🏠' },
   { to: '/admin/search', label: 'Search', icon: '🔍' },
   { to: '/admin/departments', label: 'Departments', icon: '🏛️' },
@@ -28,7 +29,6 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/activity', label: 'Vendor activity', icon: '⏱️' },
   { to: '/admin/idle', label: 'Time untouched', icon: '🕒' },
   { to: '/admin/connections', label: 'Package connections', icon: '🔗' },
-  { to: '/admin/flow', label: 'Flow', icon: '🧭' },
   { to: '/admin/storage', label: 'Storage usage (MB)', icon: '💾' },
 ];
 const VENDOR_NAV: NavItem[] = [
