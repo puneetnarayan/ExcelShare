@@ -1,4 +1,7 @@
-import { Badge } from '@/components/ui/Badge';
+import { Badge, statusTone } from '@/components/ui/Badge';
+import { SortTh } from '@/components/ui/SortHeader';
+import { useSort } from '@/lib/use-sort';
+import type { NeonProjectUsage, PackageStorageRow, StorageRow } from '@shared/schemas/reports';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
@@ -12,6 +15,84 @@ export const mb = (bytes: number) => `${(bytes / MB).toFixed(3)} MB`;
 export const sizeText = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : mb(bytes));
 const th = 'px-3 py-1.5 font-semibold';
 const td = 'px-3 py-1.5';
+const thb = 'px-3 py-1.5';
+
+function NeonProjectsTable({ rows }: { rows: NeonProjectUsage[] }) {
+  const { sorted, toggle, ariaSort } = useSort(rows, { name: (p) => p.name, branches: (p) => p.branches, used: (p) => p.usedBytes, limit: (p) => p.limitBytes });
+  return (
+    <table className="w-full text-left text-sm" data-testid="neon-projects">
+      <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
+        <tr>
+          <SortTh label="Neon project" onSort={() => toggle('name')} ariaSort={ariaSort('name')} className={thb} />
+          <SortTh label="Branches" onSort={() => toggle('branches')} ariaSort={ariaSort('branches')} className={thb} />
+          <SortTh label="Used" onSort={() => toggle('used')} ariaSort={ariaSort('used')} className={thb} />
+          <SortTh label="Limit per project" onSort={() => toggle('limit')} ariaSort={ariaSort('limit')} className={thb} />
+          <th className={`${th} w-40`}>Used</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-navy-100">
+        {sorted.map((p) => (
+          <tr key={p.id}>
+            <td className={td}>{p.name}</td><td className={td}>{p.branches}</td><td className={td}>{mb(p.usedBytes)}</td><td className={td}>{sizeText(p.limitBytes)}</td>
+            <td className={td}><Meter used={p.usedBytes} limit={p.limitBytes} label={`${p.name} used`} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function VendorMbTable({ rows }: { rows: StorageRow[] }) {
+  const { sorted, toggle, ariaSort } = useSort(rows, { vendor: (v) => v.name, status: (v) => v.status, mb: (v) => v.bytes });
+  return (
+    <table className="w-full text-left text-sm" data-testid="by-vendor-mb">
+      <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
+        <tr>
+          <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className={thb} />
+          <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} className={thb} />
+          <SortTh label="MB consumed" onSort={() => toggle('mb')} ariaSort={ariaSort('mb')} className={`${thb} text-right`} />
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-navy-100">
+        {sorted.map((v) => (
+          <tr key={v.id}>
+            <td className={td}>{v.name} <span className="font-mono text-xs text-navy-500">{v.code}</span></td>
+            <td className={td}>{v.status ? <Badge tone={statusTone(v.status)}>{v.status}</Badge> : '—'}</td>
+            <td className={`${td} text-right tabular-nums`}>{mb(v.bytes)}</td>
+          </tr>
+        ))}
+        {rows.length === 0 && <tr><td colSpan={3} className="px-3 py-5 text-center text-navy-500">No vendors yet.</td></tr>}
+      </tbody>
+    </table>
+  );
+}
+
+function PackageMbTable({ rows }: { rows: PackageStorageRow[] }) {
+  const { sorted, toggle, ariaSort } = useSort(rows, { package: (p) => p.name, status: (p) => p.status, master: (p) => p.masterBytes, vendors: (p) => p.vendorBytes, mb: (p) => p.bytes });
+  return (
+    <table className="w-full text-left text-sm" data-testid="by-package-mb">
+      <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
+        <tr>
+          <SortTh label="Package" onSort={() => toggle('package')} ariaSort={ariaSort('package')} className={thb} />
+          <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} className={thb} />
+          <SortTh label="Master" onSort={() => toggle('master')} ariaSort={ariaSort('master')} className={`${thb} text-right`} />
+          <SortTh label="Vendors’ data" onSort={() => toggle('vendors')} ariaSort={ariaSort('vendors')} className={`${thb} text-right`} />
+          <SortTh label="MB consumed" onSort={() => toggle('mb')} ariaSort={ariaSort('mb')} className={`${thb} text-right`} />
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-navy-100">
+        {sorted.map((p) => (
+          <tr key={p.id}>
+            <td className={td}>{p.name} <span className="font-mono text-xs text-navy-500">{p.code}</span></td>
+            <td className={td}><Badge tone={statusTone(p.status)}>{p.status}</Badge></td>
+            <td className={`${td} text-right tabular-nums`}>{mb(p.masterBytes)}</td><td className={`${td} text-right tabular-nums`}>{mb(p.vendorBytes)}</td><td className={`${td} text-right tabular-nums`}>{mb(p.bytes)}</td>
+          </tr>
+        ))}
+        {rows.length === 0 && <tr><td colSpan={5} className="px-3 py-5 text-center text-navy-500">No packages yet.</td></tr>}
+      </tbody>
+    </table>
+  );
+}
 
 function Meter({ used, limit, label }: { used: number; limit: number; label: string }) {
   const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
@@ -51,19 +132,7 @@ export function LiveStoragePage() {
                   <div><p className="text-xs uppercase text-navy-500">Of free capacity used</p><p className="text-lg font-semibold">{neon.totalLimitBytes ? ((neon.usedBytes / neon.totalLimitBytes) * 100).toFixed(1) : '0.0'}%</p></div>
                 </div>
                 <Meter used={neon.usedBytes} limit={neon.totalLimitBytes} label="Neon capacity used" />
-                <table className="w-full text-left text-sm" data-testid="neon-projects">
-                  <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
-                    <tr><th className={th}>Neon project</th><th className={th}>Branches</th><th className={th}>Used</th><th className={th}>Limit per project</th><th className={`${th} w-40`}>Used</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-navy-100">
-                    {neon.projects.map((p) => (
-                      <tr key={p.id}>
-                        <td className={td}>{p.name}</td><td className={td}>{p.branches}</td><td className={td}>{mb(p.usedBytes)}</td><td className={td}>{sizeText(p.limitBytes)}</td>
-                        <td className={td}><Meter used={p.usedBytes} limit={p.limitBytes} label={`${p.name} used`} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <NeonProjectsTable rows={neon.projects} />
                 <p className="text-xs text-navy-500">
                   Limits: {sizeText(neon.perProjectLimitBytes)} per project and {sizeText(neon.totalLimitBytes)} in total (Neon Free plan figures from Neon&apos;s plans page; set NEON_PROJECT_LIMIT_GB / NEON_TOTAL_LIMIT_GB if your plan differs). Used = logical size summed over branches. Read {neon.fetchedAt ? formatDateTime(neon.fetchedAt) : '—'}.
                 </p>
@@ -79,22 +148,10 @@ export function LiveStoragePage() {
           </Card>
           <div className="grid gap-3 lg:grid-cols-2">
             <Card title="Vendor-wise: MB consumed">
-              <table className="w-full text-left text-sm" data-testid="by-vendor-mb">
-                <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600"><tr><th className={th}>Vendor</th><th className={`${th} text-right`}>MB consumed</th></tr></thead>
-                <tbody className="divide-y divide-navy-100">
-                  {data.vendors.map((v) => (<tr key={v.id}><td className={td}>{v.name} <span className="font-mono text-xs text-navy-500">{v.code}</span></td><td className={`${td} text-right tabular-nums`}>{mb(v.bytes)}</td></tr>))}
-                  {data.vendors.length === 0 && <tr><td colSpan={2} className="px-3 py-5 text-center text-navy-500">No vendors yet.</td></tr>}
-                </tbody>
-              </table>
+              <VendorMbTable rows={data.vendors} />
             </Card>
             <Card title="Package-wise: MB consumed">
-              <table className="w-full text-left text-sm" data-testid="by-package-mb">
-                <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600"><tr><th className={th}>Package</th><th className={`${th} text-right`}>Master</th><th className={`${th} text-right`}>Vendors’ data</th><th className={`${th} text-right`}>MB consumed</th></tr></thead>
-                <tbody className="divide-y divide-navy-100">
-                  {data.packages.map((p) => (<tr key={p.id}><td className={td}>{p.name} <span className="font-mono text-xs text-navy-500">{p.code}</span></td><td className={`${td} text-right tabular-nums`}>{mb(p.masterBytes)}</td><td className={`${td} text-right tabular-nums`}>{mb(p.vendorBytes)}</td><td className={`${td} text-right tabular-nums`}>{mb(p.bytes)}</td></tr>))}
-                  {data.packages.length === 0 && <tr><td colSpan={4} className="px-3 py-5 text-center text-navy-500">No packages yet.</td></tr>}
-                </tbody>
-              </table>
+              <PackageMbTable rows={data.packages} />
             </Card>
           </div>
         </div>

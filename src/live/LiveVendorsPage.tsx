@@ -72,20 +72,20 @@ export function LiveVendorsPage() {
           rowKey={(v) => v.id}
           empty={loading ? 'Loading…' : applied.q || applied.status ? 'No vendors match your filters.' : 'No vendors yet. Use “Add vendor” to create the first one.'}
           columns={[
-            { header: 'Code', cell: (v) => <span className="font-mono text-xs">{v.code}</span> },
+            { header: 'Code', sort: (v) => v.code, cell: (v) => <span className="font-mono text-xs">{v.code}</span> },
             {
-              header: 'Vendor',
+              header: 'Vendor', sort: (v) => v.name,
               cell: (v) => (
                 <Link to={`/admin/vendors/${v.id}`}>
                   {v.name}
                 </Link>
               ),
             },
-            { header: 'Contact', cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
-            { header: 'Allotted e-mails', cell: (v) => <VendorEmails report={connections} vendorId={v.id} contact={v.contactEmail ?? null} /> },
-            { header: 'Users', cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
+            { header: 'Contact', sort: (v) => v.contactEmail, cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
+            { header: 'Allotted e-mails', sortable: false, cell: (v) => <VendorEmails report={connections} vendorId={v.id} contact={v.contactEmail ?? null} /> },
+            { header: 'Users', sort: (v) => v.activeUserCount, cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
             {
-              header: 'Vendor workbooks',
+              header: 'Vendor workbooks', sort: (v) => v.workbooks?.length ?? 0,
               cell: (v) =>
                 v.workbooks && v.workbooks.length > 0 ? (
                   <ul className="space-y-1">
@@ -105,7 +105,7 @@ export function LiveVendorsPage() {
                   <span className="text-navy-500">None assigned</span>
                 ),
             },
-            { header: 'Status', cell: (v) => <Badge tone={statusTone(v.status)}>{v.status}</Badge> },
+            { header: 'Status', sort: (v) => v.status, cell: (v) => <Badge tone={statusTone(v.status)}>{v.status}</Badge> },
             { header: '', cell: (v) => (v.status !== 'ARCHIVED' ? <TrashButton label={`Delete vendor ${v.code}`} onClick={() => setToDelete({ id: v.id, name: v.name })} /> : null) },
           ]}
         />

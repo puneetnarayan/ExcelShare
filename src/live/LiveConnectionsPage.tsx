@@ -1,3 +1,5 @@
+import { SortTh } from '@/components/ui/SortHeader';
+import { useSort } from '@/lib/use-sort';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
@@ -32,12 +34,13 @@ interface MatrixRow {
 
 /** Rows down the side, columns across the top, a tick where they are connected. The first column stays visible when scrolling. */
 function Matrix({ testId, corner, cols, rows, extraHeader, empty }: { testId: string; corner: string; cols: MatrixCol[]; rows: MatrixRow[]; extraHeader?: string; empty: string }) {
+  const { sorted, toggle, ariaSort } = useSort(rows, { name: (r) => r.key, count: (r) => r.on.size });
   if (rows.length === 0) return <p className="px-3 py-5 text-center text-sm text-navy-500">{empty}</p>;
   return (
     <table className="w-full border-collapse text-left text-sm" data-testid={testId}>
       <thead className="bg-navy-50/60 text-xs text-navy-700">
         <tr>
-          <th className="sticky left-0 z-10 min-w-48 border-b border-navy-100 bg-navy-50 px-3 py-1.5 align-bottom font-semibold uppercase">{corner}</th>
+          <SortTh label={corner} onSort={() => toggle('name')} ariaSort={ariaSort('name')} className="sticky left-0 z-10 min-w-48 border-b border-navy-100 bg-navy-50 px-3 py-1.5 align-bottom" />
           {extraHeader && <th className="border-b border-navy-100 px-3 py-1.5 align-bottom font-semibold uppercase">{extraHeader}</th>}
           {cols.map((c) => (
             <th key={c.key} title={`${c.key}${c.sub ? ` - ${c.sub}` : ''}`} className="min-w-28 max-w-40 border-b border-l border-navy-100 px-2 py-1.5 text-center align-bottom font-medium">
@@ -45,11 +48,11 @@ function Matrix({ testId, corner, cols, rows, extraHeader, empty }: { testId: st
               <span className="mt-0.5 block break-all font-mono text-[10px] font-normal leading-tight text-navy-500">{c.title}</span>
             </th>
           ))}
-          <th className="border-b border-l border-navy-100 px-3 py-1.5 text-center align-bottom font-semibold uppercase">Count</th>
+          <SortTh label="Count" onSort={() => toggle('count')} ariaSort={ariaSort('count')} className="border-b border-l border-navy-100 px-3 py-1.5 text-center align-bottom" />
         </tr>
       </thead>
       <tbody>
-        {rows.map((r) => (
+        {sorted.map((r) => (
           <tr key={r.key} className="group border-b border-navy-100 hover:bg-orange-50/60">
             <td className="sticky left-0 z-10 bg-white px-3 py-1.5 align-middle group-hover:bg-orange-50">{r.label}</td>
             {extraHeader && <td className="px-3 py-1.5 align-middle">{r.extra}</td>}

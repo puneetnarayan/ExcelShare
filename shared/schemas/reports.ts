@@ -30,8 +30,12 @@ export interface StorageRow {
   code: string;
   name: string;
   bytes: number;
+  /** Vendor status (ACTIVE / ...); absent for packages, which carry their own `status`. */
+  status?: string;
 }
 export interface PackageStorageRow extends StorageRow {
+  /** DRAFT / PUBLISHED / ARCHIVED ... as stored on the master workbook. */
+  status: string;
   masterBytes: number;
   vendorBytes: number;
   vendors: number;

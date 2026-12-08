@@ -66,15 +66,15 @@ export function LiveDepartmentsPage() {
             rowKey={(d) => d.id}
             empty="No departments yet."
             columns={[
-              { header: 'Code', cell: (d) => <span className="font-mono text-xs">{d.code}</span> },
-              { header: 'Department', cell: (d) => <RenameCell d={d} onSave={(name) => run(() => adminApi.updateDepartment(d.id, { name }))} /> },
+              { header: 'Code', sort: (d) => d.code, cell: (d) => <span className="font-mono text-xs">{d.code}</span> },
+              { header: 'Department', sort: (d) => d.name, cell: (d) => <RenameCell d={d} onSave={(name) => run(() => adminApi.updateDepartment(d.id, { name }))} /> },
               { header: 'Vendors', cell: (d) => d.vendorCount },
               { header: 'Packages', cell: (d) => d.categoryCount },
               { header: 'Workbooks', cell: (d) => d.workbookCount },
               { header: 'Admins', cell: (d) => d.adminCount },
-              { header: 'Status', cell: (d) => <Badge tone={statusTone(d.status)}>{d.status}</Badge> },
+              { header: 'Status', sort: (d) => d.status, cell: (d) => <Badge tone={statusTone(d.status)}>{d.status}</Badge> },
               {
-                header: 'Actions',
+                header: 'Actions', sortable: false,
                 cell: (d) => (
                   <div className="flex flex-wrap gap-1.5">
                     {d.status === 'ACTIVE' && (
@@ -230,6 +230,7 @@ function AdminsCard({ departmentId, name, onSecret, onError }: { departmentId: s
         columns={[
           {
             header: 'Name',
+            sort: (a: DepartmentAdminRow) => a.displayName,
             cell: (a: DepartmentAdminRow) =>
               editing === a.id ? (
                 <EditAdmin a={a} onCancel={() => setEditing(null)} onSave={(v) => run(async () => { await adminApi.updateDepartmentAdmin(a.id, v); setEditing(null); })} />
@@ -240,10 +241,10 @@ function AdminsCard({ departmentId, name, onSecret, onError }: { departmentId: s
                 </div>
               ),
           },
-          { header: 'Last sign-in', cell: (a) => (a.lastLoginAt ? formatDate(a.lastLoginAt) : a.mustChangePassword ? 'Not yet (temporary password)' : '—') },
-          { header: 'Status', cell: (a) => <Badge tone={a.isActive ? 'success' : 'neutral'}>{a.isActive ? 'Active' : 'Inactive'}</Badge> },
+          { header: 'Last sign-in', sort: (a) => a.lastLoginAt, cell: (a) => (a.lastLoginAt ? formatDate(a.lastLoginAt) : a.mustChangePassword ? 'Not yet (temporary password)' : '—') },
+          { header: 'Status', sort: (a) => (a.isActive ? 'Active' : 'Inactive'), cell: (a) => <Badge tone={a.isActive ? 'success' : 'neutral'}>{a.isActive ? 'Active' : 'Inactive'}</Badge> },
           {
-            header: 'Actions',
+            header: 'Actions', sortable: false,
             cell: (a) => (
               <div className="flex flex-wrap gap-1.5">
                 <Button variant="secondary" onClick={() => setEditing(editing === a.id ? null : a.id)}>Edit</Button>

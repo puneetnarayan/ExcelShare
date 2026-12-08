@@ -4,7 +4,33 @@ import { Link } from '@/components/ui/AppLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/auth/AuthContext';
 import { addRecentSearch, clearRecentSearches, loadRecentSearches } from '@/lib/recent-searches';
+import { SortTh } from '@/components/ui/SortHeader';
+import { useSort } from '@/lib/use-sort';
+import type { SearchHit, ParsedSearch } from '@shared/search-query';
 import { Marked, SearchField, useSearchResults, useSlashFocus } from './search-ui';
+
+function ResultTable({ kind, rows, parsed, onOpen }: { kind: SearchKind; rows: SearchHit[]; parsed: ParsedSearch; onOpen: () => void }) {
+  const cols = SEARCH_COLUMNS[kind];
+  const { sorted, toggle, ariaSort } = useSort(rows, Object.fromEntries(cols.map((c, i) => [c, (h: SearchHit) => h.fields[i]])));
+  return (
+    <table className="w-full text-left text-sm">
+      <thead className="bg-navy-50 text-xs text-navy-700">
+        <tr>{cols.map((c) => <SortTh key={c} label={c} onSort={() => toggle(c)} ariaSort={ariaSort(c)} className="px-3 py-1.5" />)}</tr>
+      </thead>
+      <tbody>
+        {sorted.map((h) => (
+          <tr key={`${h.kind}-${h.id}`} className="border-t border-navy-100 hover:bg-orange-50">
+            {h.fields.map((f, i) => (
+              <td key={i} className="px-3 py-1.5 align-top">
+                {i === 0 ? <Link to={h.to} onClick={onOpen}><Marked text={f} parsed={parsed} /></Link> : <Marked text={f} parsed={parsed} />}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 const ADMIN_KINDS: SearchKind[] = ['vendor', 'package', 'workbook', 'vendor-workbook', 'email'];
 
@@ -60,22 +86,7 @@ export function SearchPage() {
           <section key={kind} className="mt-5" data-testid={`search-${kind}`}>
             <h2 className="mb-1 text-sm font-semibold text-navy-900">{SEARCH_LABEL[kind]} <span className="font-normal text-navy-500">({rows.length})</span></h2>
             <div className="overflow-x-auto rounded-lg border border-navy-200 bg-white">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-navy-50 text-xs text-navy-700">
-                  <tr>{SEARCH_COLUMNS[kind].map((c) => <th key={c} className="px-3 py-1.5 font-semibold">{c}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {rows.map((h) => (
-                    <tr key={`${h.kind}-${h.id}`} className="border-t border-navy-100 hover:bg-orange-50">
-                      {h.fields.map((f, i) => (
-                        <td key={i} className="px-3 py-1.5 align-top">
-                          {i === 0 ? <Link to={h.to} onClick={() => setRecent(addRecentSearch(value))}><Marked text={f} parsed={parsed} /></Link> : <Marked text={f} parsed={parsed} />}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ResultTable kind={kind} rows={rows} parsed={parsed} onOpen={() => setRecent(addRecentSearch(value))} />
             </div>
           </section>
         );

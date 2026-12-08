@@ -94,7 +94,7 @@ function StatusBoard({ sel }: { sel: FlowSelection }) {
       title: 'Package state',
       fill: '#eef2f7',
       items: sel.packages.map((p) => (
-        <Card2 key={p.id} title={p.code} sub={`${p.status} · ${sel.files.filter((f) => f.packageId === p.id).length} vendors`} {...(PKG_COLOUR[p.status] ?? PKG_COLOUR.ARCHIVED!)} />
+        <Card2 key={p.id} href={`/admin/workbooks/${p.id}`} title={p.code} sub={`${p.status} · ${sel.files.filter((f) => f.packageId === p.id).length} vendors`} {...(PKG_COLOUR[p.status] ?? PKG_COLOUR.ARCHIVED!)} />
       )),
     },
     ...STAGES.map((s) => ({
@@ -103,7 +103,7 @@ function StatusBoard({ sel }: { sel: FlowSelection }) {
       fill: '#eef2f7',
       items: sel.files
         .filter((f) => stageOf(f, pointsOf(sel, f)) === s.key)
-        .map((f) => <Card2 key={f.assignmentId} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} {...STAGE_COLOUR[s.key]} />),
+        .map((f) => <Card2 key={f.assignmentId} href={f.vendorWorkbookId ? `/admin/vendor-workbooks/${f.vendorWorkbookId}` : undefined} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} {...STAGE_COLOUR[s.key]} />),
     })),
   ];
   return (
@@ -119,12 +119,21 @@ function StatusBoard({ sel }: { sel: FlowSelection }) {
     </div>
   );
 }
-function Card2({ title, sub, fill, stroke }: { title: string; sub: string; fill: string; stroke: string }) {
-  return (
-    <div className="rounded-lg border-2 px-2 py-1.5" style={{ background: fill, borderColor: stroke }}>
+function Card2({ title, sub, fill, stroke, href }: { title: string; sub: string; fill: string; stroke: string; href?: string }) {
+  const body = (
+    <>
       <p className="text-xs font-extrabold text-navy-900">{title}</p>
       <p className="text-[11px] text-navy-600">{sub}</p>
-    </div>
+    </>
+  );
+  const cls = 'block rounded-lg border-2 px-2 py-1.5';
+  // Opens the underlying workbook in a new tab, so the board stays where it is.
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" title="Open in a new tab" className={`${cls} hover:brightness-95`} style={{ background: fill, borderColor: stroke }}>
+      {body}
+    </a>
+  ) : (
+    <div className={cls} style={{ background: fill, borderColor: stroke }}>{body}</div>
   );
 }
 
@@ -204,12 +213,12 @@ export function LiveFlowPage() {
             </div>
           </Card>
           <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Package, vendors, e-mails and progress</h2>
-            <div data-testid="flow-tree"><PackageTree sel={sel} /></div>
-          </Card>
-          <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
             <div data-testid="flow-board"><StatusBoard sel={sel} /></div>
+          </Card>
+          <Card>
+            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Package, vendors, e-mails and progress</h2>
+            <div data-testid="flow-tree"><PackageTree sel={sel} /></div>
           </Card>
         </div>
       )}

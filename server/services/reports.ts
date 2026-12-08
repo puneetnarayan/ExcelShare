@@ -88,9 +88,9 @@ async function databaseFacts(db: Database): Promise<{ name: string | null; bytes
 export async function storageReport(db: Database, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<StorageReport> {
   const [attributed, vendorList, packageList, facts, neon] = await Promise.all([
     attributedRows(db),
-    db.select({ id: vendors.id, code: vendors.code, name: vendors.name }).from(vendors),
+    db.select({ id: vendors.id, code: vendors.code, name: vendors.name, status: vendors.status }).from(vendors),
     db
-      .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, category: procurementCategories.code })
+      .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, status: masterWorkbooks.status, category: procurementCategories.code })
       .from(masterWorkbooks)
       .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId)),
     databaseFacts(db),
@@ -109,12 +109,12 @@ export async function storageReport(db: Database, env: NodeJS.ProcessEnv = proce
       if (r.vendorId) pkgVendors.set(r.masterId, (pkgVendors.get(r.masterId) ?? new Set()).add(r.vendorId));
     }
   }
-  const vRows: StorageRow[] = vendorList.map((v) => ({ id: v.id, code: v.code, name: v.name, bytes: vendorBytes.get(v.id) ?? 0 })).sort((a, b) => b.bytes - a.bytes);
+  const vRows: StorageRow[] = vendorList.map((v) => ({ id: v.id, code: v.code, name: v.name, status: v.status, bytes: vendorBytes.get(v.id) ?? 0 })).sort((a, b) => b.bytes - a.bytes);
   const pRows: PackageStorageRow[] = packageList
     .map((p) => {
       const m = pkgMaster.get(p.id) ?? 0;
       const v = pkgVendor.get(p.id) ?? 0;
-      return { id: p.id, code: p.code, name: p.name, bytes: m + v, masterBytes: m, vendorBytes: v, vendors: pkgVendors.get(p.id)?.size ?? 0 };
+      return { id: p.id, code: p.code, name: p.name, status: p.status, bytes: m + v, masterBytes: m, vendorBytes: v, vendors: pkgVendors.get(p.id)?.size ?? 0 };
     })
     .sort((a, b) => b.bytes - a.bytes);
   return { databaseBytes: facts.bytes, databaseName: facts.name, vendors: vRows, packages: pRows, attributedBytes: total, neon };

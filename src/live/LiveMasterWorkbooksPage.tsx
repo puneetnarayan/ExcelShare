@@ -121,7 +121,7 @@ export function LiveMasterWorkbooksPage() {
           }
           columns={[
             {
-              header: 'Workbook',
+              header: 'Workbook', sort: (w) => w.name,
               cell: (w) => (
                 <div>
                   <div className="flex items-center gap-1.5">
@@ -147,12 +147,12 @@ export function LiveMasterWorkbooksPage() {
               ),
             },
             { header: 'Package', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
-            { header: 'Allotted e-mails', cell: (w) => <PackageEmails report={connections} packageId={w.id} /> },
+            { header: 'Allotted e-mails', sortable: false, cell: (w) => <PackageEmails report={connections} packageId={w.id} /> },
             { header: 'Sheets', cell: (w) => w.sheetCount },
-            { header: 'Version', cell: (w) => (w.currentVersion === 0 ? 'unpublished' : `v${w.currentVersion}`) },
-            { header: 'Status', cell: (w) => <Badge tone={statusTone(w.status)}>{w.status}</Badge> },
-            { header: 'Created', cell: (w) => <span className="text-xs text-navy-600">{formatDate(w.createdAt)}</span> },
-            { header: 'Last modified', cell: (w) => <span className="text-xs text-navy-600">{formatDate(w.updatedAt)}</span> },
+            { header: 'Version', sort: (w) => w.currentVersion, cell: (w) => (w.currentVersion === 0 ? 'unpublished' : `v${w.currentVersion}`) },
+            { header: 'Status', sort: (w) => w.status, cell: (w) => <Badge tone={statusTone(w.status)}>{w.status}</Badge> },
+            { header: 'Created', sort: (w) => w.createdAt, cell: (w) => <span className="text-xs text-navy-600">{formatDate(w.createdAt)}</span> },
+            { header: 'Last modified', sort: (w) => w.updatedAt, cell: (w) => <span className="text-xs text-navy-600">{formatDate(w.updatedAt)}</span> },
             {
               header: 'Actions',
               cell: (w) => (

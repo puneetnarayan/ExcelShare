@@ -6,6 +6,8 @@ import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import { ErrorNote, formatDate } from './ui';
 import { useState } from 'react';
+import { SortTh } from '@/components/ui/SortHeader';
+import { useSort } from '@/lib/use-sort';
 
 export function LiveAdminDashboard() {
   const { data, error, loading } = useLoad(() => adminApi.dashboard(), []);
@@ -39,6 +41,13 @@ function LogCard() {
   const [all, setAll] = useState(true);
   const [loadsOnly, setLoadsOnly] = useState(true);
   const { data, error, loading } = useLoad(() => adminApi.logs(all ? 'all' : 'vendor', loadsOnly), [all, loadsOnly]);
+  const { sorted, toggle, ariaSort } = useSort(data?.entries ?? [], {
+    when: (a) => new Date(a.createdAt).getTime(),
+    action: (a) => a.action,
+    by: (a) => a.actor ?? 'system',
+    vendor: (a) => a.vendor,
+    file: (a) => a.fileName,
+  });
   return (
     <Card
       title={`Activity log - last 100 ${all ? 'entries (everyone)' : 'vendor entries'}`}
@@ -62,10 +71,16 @@ function LogCard() {
         <div className="max-h-96 overflow-y-auto">
           <table className="w-full text-left text-xs" data-testid="log-table">
             <thead className="sticky top-0 bg-navy-50 text-navy-600">
-              <tr><th className="px-3 py-1">When</th><th className="px-3 py-1">Action</th><th className="px-3 py-1">By</th><th className="px-3 py-1">Vendor</th><th className="px-3 py-1">File / load time</th></tr>
+              <tr>
+                <SortTh label="When" onSort={() => toggle('when')} ariaSort={ariaSort('when')} className="px-3 py-1" />
+                <SortTh label="Action" onSort={() => toggle('action')} ariaSort={ariaSort('action')} className="px-3 py-1" />
+                <SortTh label="By" onSort={() => toggle('by')} ariaSort={ariaSort('by')} className="px-3 py-1" />
+                <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className="px-3 py-1" />
+                <SortTh label="File / load time" onSort={() => toggle('file')} ariaSort={ariaSort('file')} className="px-3 py-1" />
+              </tr>
             </thead>
             <tbody className="divide-y divide-navy-100">
-              {data.entries.map((a) => (
+              {sorted.map((a) => (
                 <tr key={a.id}>
                   <td className="whitespace-nowrap px-3 py-1 text-navy-600">{formatDate(a.createdAt)}</td>
                   <td className="px-3 py-1 font-mono text-navy-800">{a.action}</td>

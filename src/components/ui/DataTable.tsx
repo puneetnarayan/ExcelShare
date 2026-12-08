@@ -1,22 +1,47 @@
 import type { ReactNode } from 'react';
+import { useSort, type SortKey } from '@/lib/use-sort';
+import { SortTh } from './SortHeader';
 
 export interface Column<T> {
   header: string;
   cell: (row: T) => ReactNode;
   className?: string;
+  /** What to sort this column by. Defaults to the cell's own text/number; columns that show buttons only are not sortable. */
+  sort?: (row: T) => SortKey;
+  /** Set to false to switch sorting off for this column (e.g. an Actions column). */
+  sortable?: boolean;
+}
+
+function accessorOf<T>(c: Column<T>, probe: T | undefined): ((row: T) => SortKey) | null {
+  if (c.sortable === false || !c.header) return null;
+  if (c.sort) return c.sort;
+  // Without an explicit accessor only plain text / number columns can be sorted.
+  if (probe === undefined) return null;
+  const sample = c.cell(probe);
+  if (typeof sample !== 'string' && typeof sample !== 'number') return null;
+  return (row) => {
+    const v = c.cell(row);
+    return typeof v === 'string' || typeof v === 'number' ? v : undefined;
+  };
 }
 
 export function DataTable<T>({ columns, rows, rowKey, empty = 'No records' }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; empty?: string }) {
+  const accessors = Object.fromEntries(columns.flatMap((c) => { const a = accessorOf(c, rows[0]); return a ? [[c.header, a] as const] : []; }));
+  const { sorted, toggle, ariaSort } = useSort(rows, accessors);
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase tracking-wide text-navy-600">
           <tr>
-            {columns.map((c) => (
-              <th key={c.header} scope="col" className={`px-3 py-1.5 font-semibold ${c.className ?? ''}`}>
-                {c.header}
-              </th>
-            ))}
+            {columns.map((c) =>
+              accessors[c.header] ? (
+                <SortTh key={c.header} label={c.header} onSort={() => toggle(c.header)} ariaSort={ariaSort(c.header)} className={`px-3 py-1.5 ${c.className ?? ''}`} />
+              ) : (
+                <th key={c.header} scope="col" className={`px-3 py-1.5 font-semibold ${c.className ?? ''}`}>
+                  {c.header}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
         <tbody className="divide-y divide-navy-100">
@@ -27,7 +52,7 @@ export function DataTable<T>({ columns, rows, rowKey, empty = 'No records' }: { 
               </td>
             </tr>
           )}
-          {rows.map((row) => (
+          {sorted.map((row) => (
             <tr key={rowKey(row)} className="hover:bg-navy-50/50">
               {columns.map((c) => (
                 <td key={c.header} className={`px-3 py-1.5 align-middle ${c.className ?? ''}`}>

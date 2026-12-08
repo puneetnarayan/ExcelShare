@@ -62,9 +62,9 @@ export function LiveCategoriesPage() {
           rowKey={(c) => c.id}
           empty={loading ? 'Loading…' : 'No packages yet. Use “Add package” to create the first one.'}
           columns={[
-            { header: 'Code', cell: (c) => <span className="font-mono text-xs">{c.code}</span> },
+            { header: 'Code', sort: (c) => c.code, cell: (c) => <span className="font-mono text-xs">{c.code}</span> },
             {
-              header: 'Package',
+              header: 'Package', sort: (c) => c.name,
               cell: (c) =>
                 editing === c.id ? (
                   <CategoryForm
@@ -87,7 +87,7 @@ export function LiveCategoriesPage() {
                 ),
             },
             {
-              header: 'Master workbooks',
+              header: 'Master workbooks', sort: (c) => c.workbookCount,
               cell: (c) => {
                 const list = (workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id);
                 return (
@@ -108,9 +108,9 @@ export function LiveCategoriesPage() {
                 );
               },
             },
-            { header: 'Status', cell: (c) => <Badge tone={statusTone(c.status)}>{c.status}</Badge> },
+            { header: 'Status', sort: (c) => c.status, cell: (c) => <Badge tone={statusTone(c.status)}>{c.status}</Badge> },
             {
-              header: 'Actions',
+              header: 'Actions', sortable: false,
               cell: (c) => (
                 <div className="flex gap-1.5">
                   <Button variant="secondary" onClick={() => setEditing(editing === c.id ? null : c.id)}>

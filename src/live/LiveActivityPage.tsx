@@ -8,6 +8,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi, type ActivityItem } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ErrorNote, SelectField, formatDate } from './ui';
+import { SortTh } from '@/components/ui/SortHeader';
+import { useSort, type SortKey } from '@/lib/use-sort';
 
 const STATUS_LABEL: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', SUBMITTED: 'Submitted', REOPENED: 'Changes requested', ACCEPTED: 'Approved' };
 
@@ -151,7 +153,19 @@ export function LiveActivityPage() {
     }
   }
 
-  const items = data.data?.items ?? [];
+  const rawItems = data.data?.items ?? [];
+  const time = (iso: string | null) => (iso ? new Date(iso).getTime() : null);
+  const columns: [string, (i: ActivityItem) => SortKey][] = [
+    ['Vendor', (i) => i.vendorName],
+    ['Workbook', (i) => i.code],
+    ['Submission', (i) => i.status],
+    ['Last opened', (i) => time(i.lastOpenedAt)],
+    ['Last closed', (i) => (i.openNow ? Number.MAX_SAFE_INTEGER : time(i.lastClosedAt))],
+    ['Total working time', (i) => i.totalActiveSeconds],
+    ['Sessions', (i) => i.visitCount],
+    ['Remind if not opened', (i) => (i.reminder?.enabled ? i.reminder.days : null)],
+  ];
+  const { sorted: items, toggle, ariaSort } = useSort(rawItems, Object.fromEntries(columns));
   return (
     <div>
       <PageHeader
@@ -195,11 +209,10 @@ export function LiveActivityPage() {
               <table className="w-full text-left text-sm" data-testid="activity-table">
                 <thead className="bg-navy-50 text-xs uppercase text-navy-600">
                   <tr>
-                    {['Vendor', 'Workbook', 'Submission', 'Last opened', 'Last closed', 'Total working time', 'Sessions', 'Remind if not opened', ''].map((h) => (
-                      <th key={h} className="px-3 py-2 font-medium">
-                        {h}
-                      </th>
+                    {columns.map(([h]) => (
+                      <SortTh key={h} label={h} onSort={() => toggle(h)} ariaSort={ariaSort(h)} className="px-3 py-2 font-medium" />
                     ))}
+                    <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-navy-100">

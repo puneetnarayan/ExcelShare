@@ -125,7 +125,7 @@ export function LiveVendorDetailPage() {
           empty="No workbooks assigned yet. Open a master workbook and use “Assign vendors”."
           columns={[
             {
-              header: 'Workbook',
+              header: 'Workbook', sort: (w) => w.fileName,
               cell: (w) => (
                 <Link to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`}>
                   {w.fileName}
@@ -134,7 +134,7 @@ export function LiveVendorDetailPage() {
             },
             { header: 'Package', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
             {
-              header: 'Master workbook',
+              header: 'Master workbook', sort: (w) => w.masterName,
               cell: (w) => (
                 <Link to={`/admin/workbooks/${w.masterWorkbookId}`}>
                   {w.masterName}
@@ -142,12 +142,12 @@ export function LiveVendorDetailPage() {
               ),
             },
             {
-              header: 'Allotted e-mails',
+              header: 'Allotted e-mails', sortable: false,
               cell: (w) => <AssignmentEmails assignment={connections?.assignments.find((a) => a.vendorId === id && a.packageId === w.masterWorkbookId && a.status === 'ACTIVE')} />,
             },
-            { header: 'Status', cell: (w) => <Badge tone={statusTone(w.workbookStatus)}>{w.workbookStatus.replace('_', ' ')}</Badge> },
+            { header: 'Status', sort: (w) => w.workbookStatus, cell: (w) => <Badge tone={statusTone(w.workbookStatus)}>{w.workbookStatus.replace('_', ' ')}</Badge> },
             { header: 'Submission', cell: (w) => (w.submission ? `Round ${w.submission.round} · ${w.submission.status}` : '—') },
-            { header: 'Last activity', cell: (w) => (w.lastActivityAt ? formatDate(w.lastActivityAt) : '—') },
+            { header: 'Last activity', sort: (w) => w.lastActivityAt, cell: (w) => (w.lastActivityAt ? formatDate(w.lastActivityAt) : '—') },
             {
               header: '',
               cell: (w) => (
@@ -189,11 +189,12 @@ export function LiveVendorDetailPage() {
           rowKey={(u) => u.id}
           empty="This vendor has no users yet."
           columns={[
-            { header: 'Name', cell: (u) => <span className="font-medium">{u.displayName}</span> },
-            { header: 'Email', cell: (u) => <span className="text-navy-600">{u.email}</span> },
-            { header: 'Role', cell: (u) => ROLE_LABEL[u.role] },
+            { header: 'Name', sort: (u) => u.displayName, cell: (u) => <span className="font-medium">{u.displayName}</span> },
+            { header: 'Email', sort: (u) => u.email, cell: (u) => <span className="text-navy-600">{u.email}</span> },
+            { header: 'Role', sort: (u) => ROLE_LABEL[u.role], cell: (u) => ROLE_LABEL[u.role] },
             {
               header: 'Status',
+              sort: (u) => (u.isActive ? 'ACTIVE' : 'INACTIVE'),
               cell: (u) => (
                 <div className="flex flex-wrap gap-1">
                   <Badge tone={u.isActive ? 'success' : 'danger'}>{u.isActive ? 'ACTIVE' : 'INACTIVE'}</Badge>
@@ -201,8 +202,8 @@ export function LiveVendorDetailPage() {
                 </div>
               ),
             },
-            { header: 'Last sign-in', cell: (u) => <span className="text-xs text-navy-600">{formatDate(u.lastLoginAt)}</span> },
-            { header: 'Actions', cell: userActions },
+            { header: 'Last sign-in', sort: (u) => u.lastLoginAt, cell: (u) => <span className="text-xs text-navy-600">{formatDate(u.lastLoginAt)}</span> },
+            { header: 'Actions', sortable: false, cell: userActions },
           ]}
         />
       </Card>
