@@ -84,3 +84,44 @@ export interface IdleReport {
   now: string;
   rows: IdleRow[];
 }
+
+/** One package (master workbook) in the flow diagrams. */
+export interface FlowPackage {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  version: number;
+  categoryCode: string;
+  categoryName: string;
+  /** Rows of the worksheets that carry an Admin review column (the "points" to close); 0 when no sheet has one. */
+  points: number;
+}
+/** One vendor file in the flow diagrams. */
+export interface FlowFile {
+  assignmentId: string;
+  vendorWorkbookId: string | null;
+  packageId: string;
+  vendorId: string;
+  vendorCode: string;
+  vendorName: string;
+  assignmentStatus: string;
+  toEmail: string | null;
+  ccEmails: string[];
+  userEmails: string[];
+  /** NOT_STARTED / IN_PROGRESS / SUBMITTED / ACCEPTED / REOPENED ... as stored. */
+  status: string;
+  /** Cells the vendor has filled (the Admin review column is not counted). */
+  answered: number;
+  lastActivityAt: string | null;
+  round: number;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  /** Review-column cells where the Admin wrote "Point closed" / any other comment. */
+  closed: number;
+  commented: number;
+}
+export interface FlowReport {
+  packages: FlowPackage[];
+  files: FlowFile[];
+}

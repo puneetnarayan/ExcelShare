@@ -28,6 +28,7 @@ const ROUTES: [RegExp, Identity][] = [
   [/^\/admin\/activity/, { title: 'Vendor activity', icon: '⏱️' }],
   [/^\/admin\/idle/, { title: 'Time untouched', icon: '🕒' }],
   [/^\/admin\/connections/, { title: 'Package connections', icon: '🔗' }],
+  [/^\/admin\/flow/, { title: 'Flow', icon: '🧭' }],
   [/^\/admin\/storage/, { title: 'Storage usage', icon: '💾' }],
   [/^\/vendor\/workbooks\/[^/]+/, { title: 'Workbook', icon: '📄' }],
   [/^\/vendor/, { title: 'My workbooks', icon: '📂' }],

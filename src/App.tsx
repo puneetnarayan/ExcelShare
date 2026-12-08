@@ -12,6 +12,7 @@ import { ChangePasswordPage } from '@/live/ChangePasswordPage';
 import { LiveAdminDashboard } from '@/live/LiveAdminDashboard';
 import { LiveComparisonPage } from '@/live/LiveComparisonPage';
 import { LiveConnectionsPage } from '@/live/LiveConnectionsPage';
+import { LiveFlowPage } from '@/live/LiveFlowPage';
 import { LiveStoragePage } from '@/live/LiveStoragePage';
 import { LiveIdlePage } from '@/live/LiveIdlePage';
 import { LiveComparisonViewPage } from '@/live/LiveComparisonViewPage';
@@ -68,6 +69,7 @@ export function App() {
           <Route path="/admin/compare/view" element={<LiveComparisonViewPage />} />
           <Route path="/admin/activity" element={<LiveActivityPage />} />
           <Route path="/admin/connections" element={<LiveConnectionsPage />} />
+          <Route path="/admin/flow" element={<LiveFlowPage />} />
           <Route path="/admin/storage" element={<LiveStoragePage />} />
           <Route path="/admin/idle" element={<LiveIdlePage />} />
           <Route path="/admin/categories" element={<LiveCategoriesPage />} />
