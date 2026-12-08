@@ -19,22 +19,38 @@ const PKG_TONE: Record<string, { fill: string; stroke: string; text: string }> =
 const VENDOR = { fill: '#e3f1f7', stroke: '#9cc9dc', text: '#2f5d70' };
 
 const COLS = [
-  { key: 'package', title: 'Package', w: 150 },
+  { key: 'package', title: 'Package', w: 190 },
   { key: 'vendor', title: 'Allotted vendors', w: 175 },
-  { key: 'working', title: 'Working', w: 150 },
-  { key: 'submitted', title: 'Submitted', w: 130 },
-  { key: 'approval', title: 'Admin approval', w: 140 },
+  { key: 'working', title: 'Working', w: 215 },
+  { key: 'submitted', title: 'Submitted', w: 195 },
+  { key: 'approval', title: 'Admin approval', w: 205 },
   { key: 'closure', title: 'Final closure', w: 110 },
 ] as const;
 const GAP = 46;
 const ROW_H = 42;
 const ROW_GAP = 8;
-const GROUP_GAP = 16;
+const GROUP_GAP = 26;
 const TOP = 30;
 const NODE_H = 36;
-const xOf = (i: number) => 8 + COLS.slice(0, i).reduce((t, c) => t + c.w + GAP, 0);
-const WIDTH = xOf(COLS.length - 1) + COLS[COLS.length - 1]!.w + 8;
+const xOf = (i: number) => 18 + COLS.slice(0, i).reduce((t, c) => t + c.w + GAP, 0);
+const WIDTH = xOf(COLS.length - 1) + COLS[COLS.length - 1]!.w + 14;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Breaks a long code or name into lines of at most `max` characters, preferably after _ - . or a space. */
+function wrapText(text: string, max: number): string[] {
+  const lines: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    const slice = rest.slice(0, max);
+    const at = Math.max(slice.lastIndexOf('_'), slice.lastIndexOf(' '), slice.lastIndexOf('-'), slice.lastIndexOf('.'));
+    const cut = at >= Math.floor(max / 2) ? at + 1 : max;
+    lines.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut);
+  }
+  if (rest) lines.push(rest);
+  return lines;
+}
+const PKG_CHARS = 23;
 
 interface Row {
   f: FlowFile | null;
@@ -52,12 +68,16 @@ function ArrowButton({ cx, cy, label, onClick, testId, colour }: { cx: number; c
   );
 }
 
-function StepNode({ x, w, cy, step, children }: { x: number; w: number; cy: number; step: TrainStep; children?: React.ReactNode }) {
+function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; cy: number; step: TrainStep; vendor?: string; children?: React.ReactNode }) {
   const t = TONE[step.tone];
+  const room = Math.floor((w - 20 - (vendor ? 30 : 0)) / 6.3);
   return (
     <g>
       <rect x={x} y={cy - NODE_H / 2} width={w} height={NODE_H} rx={9} fill={t.fill} stroke={t.stroke} strokeWidth={1.6} strokeDasharray={step.tone === 'grey' ? '4 3' : undefined} />
-      <text x={x + 10} y={cy - (step.sub ? 3 : -4)} fontSize={12} fontWeight={700} fill={t.text}>{step.title}</text>
+      <text x={x + 10} y={cy - (step.sub ? 3 : -4)} fontSize={12} fontWeight={700} fill={t.text}>
+        {step.title}
+        {vendor && <tspan fontWeight={500} opacity={0.9}> ({clip(vendor, Math.max(6, room - step.title.length - 3))})</tspan>}
+      </text>
       {step.sub && <text x={x + 10} y={cy + 11} fontSize={10} fill={t.text} opacity={0.85}>{clip(step.sub, 22)}</text>}
       {children}
     </g>
@@ -69,20 +89,26 @@ export function FlowTrain({ sel }: { sel: FlowSelection }) {
   const navigate = useNavigate();
   const [mailOf, setMailOf] = useState<string | null>(null);
   const rows: Row[] = [];
-  const groups: { pkg: FlowPackage; rows: Row[] }[] = [];
+  const groups: { pkg: FlowPackage; rows: Row[]; top: number; h: number; lines: string[]; pcy: number }[] = [];
   let y = TOP;
   for (const pkg of sel.packages) {
     const files = sel.files.filter((f) => f.packageId === pkg.id);
+    const lines = wrapText(pkg.code, PKG_CHARS);
+    const boxH = 14 + lines.length * 15 + 30;
+    const rowsH = (files.length || 1) * (ROW_H + ROW_GAP) - ROW_GAP;
+    const h = Math.max(boxH, rowsH);
+    const top = y;
+    let ry = top + (h - rowsH) / 2;
     const g: Row[] = (files.length ? files : [null]).map((f) => {
-      const r = { f, y, pkg };
-      y += ROW_H + ROW_GAP;
+      const r = { f, y: ry, pkg };
+      ry += ROW_H + ROW_GAP;
       return r;
     });
     rows.push(...g);
-    groups.push({ pkg, rows: g });
-    y += GROUP_GAP - ROW_GAP;
+    groups.push({ pkg, rows: g, top, h, lines, pcy: top + h / 2 });
+    y += h + GROUP_GAP;
   }
-  const height = y + 4;
+  const height = y - GROUP_GAP + 12;
   const cyOf = (r: Row) => r.y + ROW_H / 2;
   const open = rows.find((r) => r.f && r.f.assignmentId === mailOf)?.f ?? null;
   const openRow = rows.find((r) => r.f && r.f.assignmentId === mailOf);
@@ -95,18 +121,23 @@ export function FlowTrain({ sel }: { sel: FlowSelection }) {
           {COLS.map((c, i) => (
             <text key={c.key} x={xOf(i) + c.w / 2} y={16} textAnchor="middle" fontSize={11} fontWeight={800} fill="#64748b" style={{ textTransform: 'uppercase' }}>{c.title}</text>
           ))}
-          {groups.map(({ pkg, rows: g }) => {
+          {groups.map(({ pkg, rows: g, top, h, lines, pcy }, gi) => {
             const pt = PKG_TONE[pkg.status] ?? TONE.grey;
-            const pcy = (cyOf(g[0]!) + cyOf(g[g.length - 1]!)) / 2;
-            const pointCount = pkg.points;
             return (
               <Fragment key={pkg.id}>
-                {/* package node */}
+                {/* a soft band behind everything of this package, with an accent bar, tells packages apart */}
+                <g aria-hidden="true">
+                  <rect x={4} y={top - 7} width={WIDTH - 8} height={h + 14} rx={14} fill={gi % 2 === 0 ? '#f7f8fc' : '#fbf9f3'} stroke={pt.stroke} strokeOpacity={0.55} strokeWidth={1.2} />
+                  <rect x={4} y={top - 7} width={6} height={h + 14} rx={3} fill={pt.stroke} />
+                </g>
+                {/* package node: the full code, wrapped inside the box */}
                 <g data-testid={`train-package-${pkg.code}`}>
-                  <rect x={xOf(0)} y={pcy - 24} width={COLS[0].w} height={48} rx={10} fill={pt.fill} stroke={pt.stroke} strokeWidth={1.8} />
-                  <text x={xOf(0) + 10} y={pcy - 6} fontSize={12} fontWeight={800} fill={pt.text}>{clip(pkg.code, 19)}</text>
-                  <text x={xOf(0) + 10} y={pcy + 8} fontSize={10} fill={pt.text}>{pkg.status}{pkg.version ? ` · v${pkg.version}` : ''}</text>
-                  <text x={xOf(0) + 10} y={pcy + 19} fontSize={9} fill={pt.text} opacity={0.8}>{clip(pkg.categoryCode, 22)}{pointCount ? '' : ''}</text>
+                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 30) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 30} rx={10} fill={pt.fill} stroke={pt.stroke} strokeWidth={1.8} />
+                  {lines.map((l, i) => (
+                    <text key={i} x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 30) / 2 + 20 + i * 15} fontSize={12} fontWeight={800} fill={pt.text}>{l}</text>
+                  ))}
+                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 30) / 2 + 20 + lines.length * 15 + 2} fontSize={10} fill={pt.text}>{pkg.status}{pkg.version ? ` · v${pkg.version}` : ''}</text>
+                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 30) / 2 + 20 + lines.length * 15 + 14} fontSize={9.5} fill={pt.text} opacity={0.85}>Category: {clip(pkg.categoryCode, 18)}</text>
                 </g>
                 {g.map((r) => {
                   const cy = cyOf(r);
@@ -141,7 +172,7 @@ export function FlowTrain({ sel }: { sel: FlowSelection }) {
                         const next = steps[k + 1];
                         return (
                           <Fragment key={i}>
-                            <StepNode x={xOf(i)} w={COLS[i]!.w} cy={cy} step={step}>
+                            <StepNode x={xOf(i)} w={COLS[i]!.w} cy={cy} step={step} {...(i <= 4 ? { vendor: f.vendorName } : {})}>
                               {i === 2 && f.vendorWorkbookId && (
                                 <ArrowButton cx={xOf(2) + COLS[2].w - 15} cy={cy} label={`Open ${f.vendorName}'s workbook`} testId={`train-open-${f.vendorCode}-${pkg.code}`} colour={TONE[step.tone].stroke} onClick={() => navigate(`/admin/vendor-workbooks/${f.vendorWorkbookId}`)} />
                               )}
