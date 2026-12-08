@@ -153,3 +153,14 @@ export const CHART_COLOUR: Record<FileStage, string> = {
   CLOSED: '#86c9a0',
   ACCEPTED: '#5fb585',
 };
+
+/** Unique vendor names per stage, for the legend next to the chart. */
+export function vendorsByStage(sel: FlowSelection): Record<FileStage, string[]> {
+  const out: Record<FileStage, string[]> = { UNTOUCHED: [], WORKING: [], SUBMITTED: [], REOPENED: [], CLOSED: [], ACCEPTED: [] };
+  for (const f of sel.files) {
+    const list = out[stageOf(f, pointsOf(sel, f))];
+    if (!list.includes(f.vendorName)) list.push(f.vendorName);
+  }
+  for (const k of Object.keys(out) as FileStage[]) out[k].sort((a, b) => a.localeCompare(b));
+  return out;
+}

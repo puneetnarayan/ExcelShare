@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
-import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, trainStates } from '../src/live/flow-model.js';
+import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, trainStates, vendorsByStage } from '../src/live/flow-model.js';
 import { addReviewColumn } from '../server/services/review-columns.js';
 import { flowReport } from '../server/services/reports.js';
 import { createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
@@ -96,5 +96,9 @@ describe('statistics for the clicked package or vendor', () => {
     const v1 = summarise(focusSelection(sel as never, { kind: 'vendor', id: 'v1' }));
     expect([v1.files, v1.packages, v1.answers]).toEqual([2, 2, 5]);
     expect(focusSelection(sel as never, null)).toBe(sel);
+    const names = vendorsByStage(sel as never);
+    expect(names.UNTOUCHED).toEqual(['V1']);
+    expect(names.WORKING).toEqual(['V1']); // vendors are named by their own name, once per stage
+    expect(names.CLOSED).toEqual(['V1']);
   });
 });
