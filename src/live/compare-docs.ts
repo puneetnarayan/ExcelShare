@@ -11,7 +11,10 @@ export const FROZEN_BG = '#ffffff';
 export const GREEN_BG = '#dcfce7';
 export const RED_BG = '#fdeeee';
 /** Very light pastel of the vendor comment column (the Admin column is light red / green). */
-export const VENDOR_COL_BG = '#eef2ff';
+export const VENDOR_COL_BG = '#f3e8ff';
+/** Headings of the two added columns: peach for the Admin's, lilac for the vendor's (different from each other and from the yellow of changed cells). */
+export const REVIEW_HEAD_BG = '#fed7aa';
+export const VENDOR_HEAD_BG = '#e9d5ff';
 /** Master content changed after allotment (kept from the workbook views). */
 /** Last cell edited / added after the Admin's last decision (replaces the light red). */
 export const EDITED_BG = '#fff59d';
@@ -145,10 +148,10 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
         if (vc) {
           // The vendor's own date: when this vendor submitted what is written in the column (blank until then).
           const dt = splitHeaderDate(g.comment!.header.replace(/\{\{\s*date\s*\}\}/gi, g.comment!.dates[vi] ?? '').replace(/\s+$/, ''));
-          cells.push({ r: 1, c: F + vi * B + n, v: dt.dateLine ? `${dt.title}\n${dt.dateLine}` : dt.title, s: headStyle('#e0e7ff') });
+          cells.push({ r: 1, c: F + vi * B + n, v: dt.dateLine ? `${dt.title}\n${dt.dateLine}` : dt.title, s: headStyle(VENDOR_HEAD_BG) });
         }
         if (rv) {
-          cells.push({ r: 1, c: F + vi * B + n + vc, v: reviewHead!.dateLine ? `${reviewHead!.title}\n${reviewHead!.dateLine}` : reviewHead!.title, s: headStyle('#fde68a') });
+          cells.push({ r: 1, c: F + vi * B + n + vc, v: reviewHead!.dateLine ? `${reviewHead!.title}\n${reviewHead!.dateLine}` : reviewHead!.title, s: headStyle(REVIEW_HEAD_BG) });
         }
       }
     });
@@ -246,7 +249,10 @@ export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
   }
   // The name of an added column is written in the first rows of the sheet (title, then "dt: date" below it), not in the column bar.
   const headStyle = '__comment_head';
-  styles[headStyle] = { tb: 3, vt: 2, ht: 2, bl: 1, ff: 'Calibri', fs: 9, bg: { rgb: '#fde68a' }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
+  const vendorHeadStyle = '__vendor_comment_head';
+  const headBase = { tb: 3, vt: 2, ht: 2, bl: 1, ff: 'Calibri', fs: 9, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
+  styles[headStyle] = { ...headBase, bg: { rgb: REVIEW_HEAD_BG } };
+  styles[vendorHeadStyle] = { ...headBase, bg: { rgb: VENDOR_HEAD_BG } };
   const out = cells.filter(() => true);
   for (const c of [...idx, ...commentIdx]) {
     const { title, dateLine } = splitHeaderDate(doc.columns[c]!.header);
@@ -254,7 +260,7 @@ export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
     const at = out.findIndex((x) => x.r === 0 && x.c === c);
     const old = at >= 0 ? out[at]! : undefined;
     if (old && old.v !== null && old.v !== undefined && old.v !== '') continue; // real content stays
-    const next = { ...(old ?? { r: 0, c }), v: dateLine ? `${title}\n${dateLine}` : title, s: headStyle };
+    const next = { ...(old ?? { r: 0, c }), v: dateLine ? `${title}\n${dateLine}` : title, s: commentIdx.includes(c) ? vendorHeadStyle : headStyle };
     if (at >= 0) out[at] = next as (typeof out)[number];
     else out.push(next as (typeof out)[number]);
   }
