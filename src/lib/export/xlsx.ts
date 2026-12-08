@@ -255,13 +255,16 @@ function polishSheet(ws: ExcelJSType.Worksheet, fitColumns: boolean): void {
       const size = cell.font?.size ?? 11;
       const text = textOf(cell.value);
       if (!text) continue;
-      const perLine = Math.max(1, Math.floor(widthOf(c) * (11 / size) * 1.05));
+      // Rows fit their text: any text cell wraps (otherwise Excel leaves long or multi-line text on one clipped line).
+      if (typeof cell.value === 'string' && !cell.alignment?.wrapText) cell.alignment = { ...(cell.alignment ?? {}), wrapText: true };
+      const perLine = Math.max(1, Math.floor(widthOf(c) * (11 / size) * 0.95));
       const lines = cell.alignment?.wrapText ? text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0) : 1;
       needed = Math.max(needed, lines * size * 1.4 + 3);
     }
     const row = ws.getRow(r);
     const current = row.height ?? 0;
     if (needed > Math.max(current, 15.5)) row.height = Math.min(409, Math.ceil(needed));
+    else if (!current) row.height = Math.max(15, Math.ceil(needed)); // no height in the view: fit the text
   }
 }
 

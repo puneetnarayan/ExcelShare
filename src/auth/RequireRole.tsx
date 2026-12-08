@@ -3,7 +3,7 @@ import type { UserRole } from '@shared/constants';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from './AuthContext';
 
-export const homePathFor = (role: UserRole) => (role === 'ADMIN' ? '/admin' : '/vendor');
+export const homePathFor = (role: UserRole) => (role === 'ADMIN' ? '/admin/flow' : '/vendor');
 
 /** Route guard for UX (redirects). The API independently enforces every permission. */
 export function RequireRole({ roles }: { roles: readonly UserRole[] }) {

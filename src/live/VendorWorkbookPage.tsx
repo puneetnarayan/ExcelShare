@@ -260,6 +260,9 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                         {submitting ? 'Submitting…' : 'Submit workbook'}
                       </Button>
                     )}
+                    <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
+                      Download Excel / PDF
+                    </Button>
                     <Button data-testid="email-me" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
                       {mailing ? 'Sending…' : 'E-mail me this file'}
                     </Button>
@@ -283,12 +286,12 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           </Suspense>
         )}
       </div>
-      {exporting && admin && (
+      {exporting && (
         <ExportDialog
           kind="workbook"
-          title="Export this vendor workbook"
+          title={admin ? "Export this vendor workbook" : "Download your workbook"}
           hint="Exports the saved version: the master content with this vendor's saved answers. Save your latest changes first."
-          onRun={(format, options) => exportVendorWorkbook(id, format, options)}
+          onRun={(format, options) => exportVendorWorkbook(id, format, options, admin ? 'admin' : 'vendor')}
           onClose={() => setExporting(false)}
         />
       )}
