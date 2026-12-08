@@ -78,6 +78,13 @@
       "when": 1796641376721,
       "tag": "0010_vendor_workbook_users",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796683784400,
+      "tag": "0011_purge_functions",
+      "breakpoints": true
     }
   ]
 }

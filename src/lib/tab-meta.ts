@@ -23,6 +23,7 @@ const ROUTES: [RegExp, Identity][] = [
   [/^\/admin\/workbooks\/[^/]+/, { title: 'Master workbook', icon: '📗' }],
   [/^\/admin\/workbooks/, { title: 'Master workbooks', icon: '📊' }],
   [/^\/admin\/vendor-workbooks\/[^/]+/, { title: 'Vendor workbook', icon: '📄' }],
+  [/^\/admin\/archived/, { title: 'Archived', icon: '🗄️' }],
   [/^\/admin\/compare\/view/, { title: 'Compare view', icon: '🧮' }],
   [/^\/admin\/compare/, { title: 'Compare vendors', icon: '⚖️' }],
   [/^\/admin\/activity/, { title: 'Vendor activity', icon: '⏱️' }],

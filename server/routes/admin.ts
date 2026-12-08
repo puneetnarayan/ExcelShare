@@ -15,6 +15,8 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
 import { notificationLog } from '../db/schema/index.js';
+import { purgeSchema } from '../../shared/schemas/purge.js';
+import { purgeCategory, purgeVendor, purgeWorkbook } from '../services/purge.js';
 import { vendorImportRequestSchema } from '../../shared/schemas/vendor-import.js';
 import { packageImportRequestSchema } from '../../shared/schemas/package-import.js';
 import { importPackages } from '../services/package-import.js';
@@ -188,6 +190,11 @@ const vendorItem = defineRoute({
     body: updateVendorSchema,
     handler: async (c) => ({ vendor: await updateAdminVendor(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
+  DELETE: endpoint({
+    policy: { permission: 'vendors:write' },
+    body: purgeSchema,
+    handler: async (c) => ({ ...(await purgeVendor(c.db, idParam(c.params), c.body.confirm, c.auth.user, meta(c))) }),
+  }),
 }, { resources: { id: 'vendor' } });
 
 const vendorUsers = defineRoute({
@@ -231,6 +238,11 @@ const categoryItem = defineRoute({
     body: updateCategorySchema,
     handler: async (c) => ({ category: await updateCategory(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
+  DELETE: endpoint({
+    policy: { permission: 'categories:write' },
+    body: purgeSchema,
+    handler: async (c) => ({ ...(await purgeCategory(c.db, idParam(c.params), c.body.confirm, c.auth.user, meta(c))) }),
+  }),
 }, { resources: { id: 'category' } });
 
 const masterWorkbooksCollection = defineRoute({
@@ -265,6 +277,11 @@ const masterWorkbookItem = defineRoute({
     policy: { permission: 'masterWorkbooks:write' },
     body: updateWorkbookSchema,
     handler: async (c) => ({ ...(await updateWorkbook(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+  DELETE: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: purgeSchema,
+    handler: async (c) => ({ ...(await purgeWorkbook(c.db, idParam(c.params), c.body.confirm, c.auth.user, meta(c))) }),
   }),
 }, { resources: { id: 'workbook' } });
 
