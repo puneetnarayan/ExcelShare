@@ -1,4 +1,4 @@
-import { CHART_COLOUR, STAGES, summarise, type Focus, type FlowSelection, type FileStage } from './flow-model';
+import { CHART_COLOUR, STAGES, summarise, vendorsByStage, type Focus, type FlowSelection, type FileStage } from './flow-model';
 
 function Donut({ counts, total }: { counts: [FileStage, number][]; total: number }) {
   const R = 52;
@@ -27,6 +27,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(und
 /** Overall performance for the selection, or for the package / vendor clicked in the diagram. */
 export function FlowStats({ scoped, focus, label, onClear }: { scoped: FlowSelection; focus: Focus | null; label: string; onClear: () => void }) {
   const s = summarise(scoped);
+  const names = vendorsByStage(scoped);
   const counts = STAGES.map((st) => [st.key, s.byStage[st.key]] as [FileStage, number]);
   const done = s.byStage.CLOSED + s.byStage.ACCEPTED;
   const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
@@ -53,9 +54,12 @@ export function FlowStats({ scoped, focus, label, onClear }: { scoped: FlowSelec
           <Donut counts={counts} total={s.files} />
           <ul className="mt-1 space-y-0.5 text-xs">
             {STAGES.map((st) => (
-              <li key={st.key} className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: CHART_COLOUR[st.key] }} />
-                <span className="flex-1 text-navy-700">{st.label}</span>
+              <li key={st.key} className="flex items-start gap-2" data-testid={`stats-stage-${st.key}`}>
+                <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: CHART_COLOUR[st.key] }} />
+                <span className="min-w-0 flex-1 text-navy-700">
+                  {st.label}
+                  {names[st.key].length > 0 && <span className="text-navy-500"> ({names[st.key].join(', ')})</span>}
+                </span>
                 <span className="font-bold text-navy-900">{s.byStage[st.key]}</span>
               </li>
             ))}

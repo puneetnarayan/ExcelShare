@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from '@/components/ui/AppLink';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -12,6 +12,7 @@ import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
 
 const NAVY = '#1e2a4a';
+const REFRESH_MS = 10_000;
 const BY: [FlowBy, string][] = [
   ['package', 'Package'],
   ['vendor', 'Vendor'],
@@ -236,7 +237,24 @@ function Card2({ title, sub, fill, stroke }: { title: string; sub: string; fill:
 
 /* ------------------------------------------------------------------ page */
 export function LiveFlowPage() {
-  const { data, error, loading } = useLoad(() => adminApi.flowReport(), []);
+  const { data, error, loading, reload } = useLoad(() => adminApi.flowReport(), []);
+  // Live: the report is read again every few seconds while this tab is visible, and at once when the tab is shown again.
+  // The page keeps showing the last data meanwhile, so nothing flickers and a clicked package or vendor stays selected.
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  useEffect(() => {
+    const tick = () => document.visibilityState === 'visible' && reload();
+    const id = setInterval(tick, REFRESH_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (data) setUpdatedAt(new Date());
+  }, [data]);
   const [by, setBy] = useState<FlowBy>('package');
   const [value, setValue] = useState('');
   const [focus, setFocus] = useState<Focus | null>(null);
@@ -266,6 +284,12 @@ export function LiveFlowPage() {
                   {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </label>
+              <div className="flex items-center gap-2 text-[11px] text-navy-600" data-testid="flow-live" aria-live="polite">
+                <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-red-400' : 'animate-pulse bg-green-500'}`} />
+                {error ? 'Live updates paused' : 'Live'}
+                {updatedAt && <span>· updated {updatedAt.toLocaleTimeString()}</span>}
+                <button type="button" className="btn btn-ghost h-7 px-2 text-xs" data-testid="flow-refresh" onClick={reload} disabled={loading}>Refresh now</button>
+              </div>
               <div className="ml-auto flex flex-wrap gap-1.5 text-[11px]">
                 {STAGES.map((s) => <Chip key={s.key} fill={STAGE_COLOUR[s.key].fill} text={STAGE_COLOUR[s.key].text}>{s.label}</Chip>)}
               </div>
