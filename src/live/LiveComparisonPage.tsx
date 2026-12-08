@@ -1,3 +1,4 @@
+import { HoverSelect } from '@/components/ui/HoverSelect';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
@@ -325,16 +326,10 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
   return (
     <div className="rounded-lg border border-navy-200 bg-white" data-testid="excel-grid">
       <div className="flex flex-wrap items-center gap-4 border-b border-navy-100 px-3 py-1.5 text-xs text-navy-700">
-        <label className="flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5">
           Cells per vendor
-          <select data-testid="cell-count" className="rounded border border-navy-200 bg-white px-1 py-0.5" value={count} onChange={(e) => onCount(Number(e.target.value))}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
+          <HoverSelect label="Cells per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5]} onChange={onCount} />
+        </span>
         <label className="flex items-center gap-1.5">
           <input type="checkbox" data-testid="show-closed" checked={showClosed} onChange={(e) => onShowClosed(e.target.checked)} />
           Show rows that end in green (Point closed)

@@ -1,3 +1,4 @@
+import { HoverSelect } from '@/components/ui/HoverSelect';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GlobalSearch } from './GlobalSearch';
 import { useTabName } from '@/lib/tab-identity';
@@ -186,16 +187,10 @@ export function LiveComparisonViewPage() {
                   <span className="text-sm font-semibold text-navy-900" data-testid="compare-title">
                     Compare · {comparison.master.name}
                   </span>
-                  <label className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-1.5">
                     Cells per vendor
-                    <select data-testid="cell-count" className="rounded border border-navy-200 bg-white px-1 py-0.5" value={count} onChange={(e) => setCount(Number(e.target.value))}>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    <HoverSelect label="Cells per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5]} onChange={setCount} />
+                  </span>
                   {colState && !colState.admin && (
                     <Button size="sm" variant="secondary" data-testid="add-review-column" disabled={adding} onClick={() => void changeColumns('admin')}>
                       {adding ? 'Adding…' : '+ Add Admin column'}

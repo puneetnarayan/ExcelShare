@@ -194,7 +194,7 @@ export function LiveFlowPage() {
           </Card>
           <Card>
             <div className="flex justify-end px-3 pt-2">
-              <button type="button" data-testid="flow-stats-toggle" aria-expanded={statsOpen} onClick={() => setStatsOpen((o) => !o)} className="btn btn-ghost h-7 px-2 text-xs">
+              <button type="button" data-testid="flow-stats-toggle" aria-expanded={statsOpen} onMouseEnter={() => setStatsOpen(true)} onClick={() => setStatsOpen((o) => !o)} className="btn btn-ghost h-7 px-2 text-xs">
                 {statsOpen ? 'Hide statistics ▴' : 'Show statistics ▾'}
               </button>
             </div>
