@@ -59,3 +59,39 @@ export function selectFlow(r: FlowReport, by: FlowBy, value: string): FlowSelect
 }
 
 export const pointsOf = (r: FlowSelection, f: FlowFile): number => r.packages.find((p) => p.id === f.packageId)?.points ?? 0;
+
+export type Tone = 'green' | 'red' | 'blue' | 'amber' | 'grey';
+export interface TrainStep {
+  tone: Tone;
+  title: string;
+  sub: string;
+}
+export interface TrainStates {
+  working: TrainStep;
+  submitted: TrainStep;
+  approval: TrainStep;
+  closure: TrainStep;
+}
+
+/** The four steps after "allotted vendor" for one vendor file: working, submitted, Admin approval, final closure. */
+export function trainStates(f: FlowFile, points: number): TrainStates {
+  const stage = stageOf(f, points);
+  const done = stage === 'CLOSED' || stage === 'ACCEPTED';
+  const progress = points ? `${f.closed}/${points} points closed` : '';
+  const working: TrainStep = stage === 'UNTOUCHED' ? { tone: 'red', title: 'Not working', sub: 'nothing entered yet' } : { tone: 'green', title: 'Working', sub: `${f.answered} answer${f.answered === 1 ? '' : 's'} saved` };
+  const submitted: TrainStep =
+    stage === 'REOPENED'
+      ? { tone: 'amber', title: 'Reopened', sub: `round ${f.round || 1} sent back` }
+      : f.round > 0 || stage === 'SUBMITTED' || done
+        ? { tone: 'green', title: 'Submitted', sub: f.round ? `round ${f.round}` : 'by the vendor' }
+        : { tone: 'grey', title: 'Not submitted', sub: '' };
+  const approval: TrainStep = done
+    ? { tone: 'green', title: 'Approved', sub: stage === 'ACCEPTED' ? 'confirmed by Admin' : progress }
+    : stage === 'SUBMITTED'
+      ? { tone: 'blue', title: f.closed + f.commented > 0 ? 'Under review' : 'Awaiting review', sub: progress || 'with the Admin' }
+      : stage === 'REOPENED'
+        ? { tone: 'amber', title: 'Comments sent', sub: `${f.commented} comment${f.commented === 1 ? '' : 's'}` }
+        : { tone: 'grey', title: 'Not yet', sub: '' };
+  const closure: TrainStep = done ? { tone: 'green', title: 'Closed', sub: 'final' } : { tone: 'grey', title: 'Open', sub: progress };
+  return { working, submitted, approval, closure };
+}

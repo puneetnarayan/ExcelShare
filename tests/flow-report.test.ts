@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
-import { selectFlow, selectionOptions, stageOf } from '../src/live/flow-model.js';
+import { selectFlow, selectionOptions, stageOf, trainStates } from '../src/live/flow-model.js';
 import { addReviewColumn } from '../server/services/review-columns.js';
 import { flowReport } from '../server/services/reports.js';
 import { createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
@@ -63,3 +63,19 @@ describe('flow report', () => {
     expect(selectionOptions(r, 'email')).toContainEqual({ value: 'boss@abb.test', label: 'boss@abb.test' });
   });
 });
+
+describe('train steps', () => {
+  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
+  it('red when not working, green when working, then submitted, approval and closure', () => {
+    expect(trainStates(base, 4).working.tone).toBe('red');
+    const working = trainStates({ ...base, answered: 2, status: 'IN_PROGRESS' }, 4);
+    expect([working.working.tone, working.submitted.tone, working.approval.tone]).toEqual(['green', 'grey', 'grey']);
+    const sent = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, closed: 1 }, 4);
+    expect([sent.submitted.tone, sent.approval.title, sent.approval.sub, sent.closure.title]).toEqual(['green', 'Under review', '1/4 points closed', 'Open']);
+    const back = trainStates({ ...base, answered: 2, status: 'REOPENED', round: 1, commented: 2 }, 4);
+    expect([back.submitted.title, back.approval.tone]).toEqual(['Reopened', 'amber']);
+    const done = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, closed: 4 }, 4);
+    expect([done.approval.title, done.closure.title]).toEqual(['Approved', 'Closed']);
+  });
+});
+
