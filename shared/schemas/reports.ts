@@ -120,6 +120,8 @@ export interface FlowFile {
   firstActivityAt: string | null;
   /** When the Admin last wrote in the review column (null = never). */
   lastReviewAt: string | null;
+  /** When the Admin last sent the file back with changes / comments (null = never). */
+  lastReopenedAt: string | null;
   round: number;
   submittedAt: string | null;
   reviewedAt: string | null;

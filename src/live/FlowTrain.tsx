@@ -9,6 +9,7 @@ const TONE: Record<Tone, { fill: string; stroke: string; text: string }> = {
   red: { fill: '#fbdcdc', stroke: '#e29a9a', text: '#8a3a3a' },
   blue: { fill: '#dbe8fb', stroke: '#93b4e6', text: '#34568f' },
   amber: { fill: '#fdf0d0', stroke: '#e6c377', text: '#7a5a14' },
+  orange: { fill: '#fde3cf', stroke: '#eeaa7a', text: '#8a4a1a' },
   grey: { fill: '#eef1f5', stroke: '#c3ccd8', text: '#5b6676' },
 };
 const PKG_TONE: Record<string, { fill: string; stroke: string; text: string }> = {
@@ -54,13 +55,15 @@ const PKG_CHARS = 23;
 const VENDOR_NAME_CHARS = 24;
 const MAIL_CHARS = 36;
 /** Height of an allotted-vendor row: the name and every e-mail address, wrapped inside the box. */
-const vendorLines = (f: FlowFile) => ({ name: wrapText(f.vendorName, VENDOR_NAME_CHARS), mails: emailsOf(f).flatMap((m) => wrapText(m, MAIL_CHARS)) });
+const allottedOn = (iso: string | null) => (iso ? `Allotted ${new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : '');
+const vendorLines = (f: FlowFile) => ({ name: wrapText(f.vendorName, VENDOR_NAME_CHARS), date: allottedOn(f.assignedAt), mails: emailsOf(f).flatMap((m) => wrapText(m, MAIL_CHARS)) });
 
 interface Row {
   f: FlowFile | null;
   y: number;
   h: number;
   name: string[];
+  date: string;
   mails: string[];
   pkg: FlowPackage;
 }
@@ -104,7 +107,7 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
     const boxH = 14 + lines.length * 15 + 30;
     const items = files.map((f) => {
       const v = vendorLines(f);
-      return { f, ...v, h: Math.max(ROW_H, 14 + v.name.length * 15 + (v.mails.length ? 4 + v.mails.length * 12 : 0)) };
+      return { f, ...v, h: Math.max(ROW_H, 14 + v.name.length * 15 + (v.date ? 13 : 0) + (v.mails.length ? 4 + v.mails.length * 12 : 0)) };
     });
     const rowsH = files.length ? items.reduce((t, i) => t + i.h, 0) + (items.length - 1) * ROW_GAP : ROW_H;
     const h = Math.max(boxH, rowsH);
@@ -112,11 +115,11 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
     let ry = top + (h - rowsH) / 2;
     const g: Row[] = files.length
       ? items.map((i) => {
-          const r: Row = { f: i.f, y: ry, h: i.h, name: i.name, mails: i.mails, pkg };
+          const r: Row = { f: i.f, y: ry, h: i.h, name: i.name, date: i.date, mails: i.mails, pkg };
           ry += i.h + ROW_GAP;
           return r;
         })
-      : [{ f: null, y: ry, h: ROW_H, name: [], mails: [], pkg }];
+      : [{ f: null, y: ry, h: ROW_H, name: [], date: '', mails: [], pkg }];
     rows.push(...g);
     groups.push({ pkg, rows: g, top, h, lines, pcy: top + h / 2 });
     y += h + GROUP_GAP;
@@ -177,8 +180,9 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
                         {r.name.map((l, i) => (
                           <text key={i} x={xOf(1) + 10} y={r.y + 18 + i * 15} fontSize={13} fontWeight={800} fill={VENDOR.text}>{l}</text>
                         ))}
+                        {r.date && <text x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 - 1} fontSize={10} fontWeight={700} fill={VENDOR.text}>{r.date}</text>}
                         {r.mails.map((l, i) => (
-                          <text key={i} x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 + 1 + i * 12} fontSize={10} fill={VENDOR.text} opacity={0.9}>{l}</text>
+                          <text key={i} x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 + (r.date ? 13 : 0) + 1 + i * 12} fontSize={10} fill={VENDOR.text} opacity={0.9}>{l}</text>
                         ))}
                       </g>
                       {/* the chain of steps */}
@@ -205,7 +209,7 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
         </svg>
       </div>
       <p className="mt-1 px-2 text-[11px] text-navy-500">
-        One line per package–vendor pair. Green = reached, red = vendor not working, amber = sent back, blue = with the Admin, grey = not reached. Click a package or vendor to see its statistics. The boxes under Allotted vendors list the e-mail addresses; ▸ in Working opens that vendor&apos;s workbook.
+        One line per package–vendor pair. Green = done, amber = in progress or under review, orange = rework after the Admin asked for changes, red = vendor not working, grey = not reached. Click a package or vendor to see its statistics. The boxes under Allotted vendors list the e-mail addresses; ▸ in Working opens that vendor&apos;s workbook.
       </p>
     </div>
   );
