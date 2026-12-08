@@ -114,6 +114,12 @@ export interface FlowFile {
   /** Cells the vendor has filled (the Admin review column is not counted). */
   answered: number;
   lastActivityAt: string | null;
+  /** When the vendor was allotted this package. */
+  assignedAt: string | null;
+  /** When the vendor first saved an answer (null = never). */
+  firstActivityAt: string | null;
+  /** When the Admin last wrote in the review column (null = never). */
+  lastReviewAt: string | null;
   round: number;
   submittedAt: string | null;
   reviewedAt: string | null;

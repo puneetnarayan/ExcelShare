@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
-import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, trainStates, vendorsByStage } from '../src/live/flow-model.js';
+import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, daysBetween, trainStates, vendorsByStage } from '../src/live/flow-model.js';
 import { addReviewColumn } from '../server/services/review-columns.js';
 import { flowReport } from '../server/services/reports.js';
 import { createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
@@ -65,13 +65,13 @@ describe('flow report', () => {
 });
 
 describe('train steps', () => {
-  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
+  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: null, firstActivityAt: null, lastReviewAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
   it('red when not working, green when working, then submitted, approval and closure', () => {
     expect(trainStates(base, 4).working.tone).toBe('red');
     const working = trainStates({ ...base, answered: 2, status: 'IN_PROGRESS' }, 4);
     expect([working.working.tone, working.submitted.tone, working.approval.tone]).toEqual(['green', 'grey', 'grey']);
     const sent = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, closed: 1 }, 4);
-    expect([sent.submitted.tone, sent.approval.title, sent.approval.sub, sent.closure.title]).toEqual(['green', 'Under review', '1/4 points closed', 'Open']);
+    expect([sent.submitted.tone, sent.approval.title, sent.approval.sub, sent.closure.title]).toEqual(['green', 'Under review', '1/4 closed', 'Open']);
     const back = trainStates({ ...base, answered: 2, status: 'REOPENED', round: 1, commented: 2 }, 4);
     expect([back.submitted.title, back.approval.tone]).toEqual(['Reopened', 'amber']);
     const done = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, closed: 4 }, 4);
@@ -81,7 +81,7 @@ describe('train steps', () => {
 
 
 describe('statistics for the clicked package or vendor', () => {
-  const file = (o: Record<string, unknown>) => ({ assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p1', vendorId: 'v1', vendorCode: 'V1', vendorName: 'V1', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0, ...o });
+  const file = (o: Record<string, unknown>) => ({ assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p1', vendorId: 'v1', vendorCode: 'V1', vendorName: 'V1', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: null, firstActivityAt: null, lastReviewAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0, ...o });
   const pkg = (id: string, points: number) => ({ id, code: id, name: id, status: 'PUBLISHED', version: 1, categoryCode: 'C', categoryName: 'C', points });
   const sel = {
     packages: [pkg('p1', 4), pkg('p2', 2)],
@@ -100,5 +100,22 @@ describe('statistics for the clicked package or vendor', () => {
     expect(names.UNTOUCHED).toEqual(['V1']);
     expect(names.WORKING).toEqual(['V1']); // vendors are named by their own name, once per stage
     expect(names.CLOSED).toEqual(['V1']);
+  });
+});
+
+describe('days in the train', () => {
+  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: '2026-12-01T00:00:00Z', firstActivityAt: null, lastReviewAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  it('counts whole days and writes them in brackets', () => {
+    expect(daysBetween('2026-12-01T00:00:00Z', '2026-12-06T23:00:00Z')).toBe(5);
+    expect(daysBetween(null, now)).toBeNull();
+    expect(trainStates(base, 0, now).working.sub).toBe('none yet (7 days since allotted)');
+    const started = trainStates({ ...base, answered: 2, status: 'IN_PROGRESS', firstActivityAt: '2026-12-06T10:00:00Z' }, 0, now);
+    expect(started.working.sub).toBe('2 answers saved (after 5 days)');
+    expect(trainStates({ ...base, answered: 1, status: 'IN_PROGRESS', firstActivityAt: '2026-12-01T09:00:00Z' }, 0, now).working.sub).toBe('1 answer saved (same day)');
+    const sent = { ...base, answered: 2, status: 'SUBMITTED', round: 1, submittedAt: '2026-12-05T00:00:00Z', firstActivityAt: '2026-12-02T00:00:00Z' };
+    expect(trainStates(sent, 4, now).approval.sub).toBe('0/4 closed · waiting 3 days');
+    const approved = trainStates({ ...sent, closed: 4, lastReviewAt: '2026-12-07T08:00:00Z' }, 4, now);
+    expect(approved.approval.sub).toBe('4/4 closed (after 2 days)');
   });
 });

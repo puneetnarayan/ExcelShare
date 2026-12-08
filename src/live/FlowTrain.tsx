@@ -1,7 +1,7 @@
-import { Fragment, useState } from 'react';
+import { Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { FlowFile, FlowPackage } from '../../shared/schemas/reports.js';
-import { pointsOf, trainStates, type Focus, type FlowSelection, type Tone, type TrainStep } from './flow-model';
+import { emailsOf, pointsOf, trainStates, type Focus, type FlowSelection, type Tone, type TrainStep } from './flow-model';
 
 /** Light pastel palette: fill, line/border, text. */
 const TONE: Record<Tone, { fill: string; stroke: string; text: string }> = {
@@ -20,7 +20,7 @@ const VENDOR = { fill: '#e3f1f7', stroke: '#9cc9dc', text: '#2f5d70' };
 
 const COLS = [
   { key: 'package', title: 'Package', w: 190 },
-  { key: 'vendor', title: 'Allotted vendors', w: 175 },
+  { key: 'vendor', title: 'Allotted vendors', w: 215 },
   { key: 'working', title: 'Working', w: 215 },
   { key: 'submitted', title: 'Submitted', w: 195 },
   { key: 'approval', title: 'Admin approval', w: 205 },
@@ -51,10 +51,17 @@ function wrapText(text: string, max: number): string[] {
   return lines;
 }
 const PKG_CHARS = 23;
+const VENDOR_NAME_CHARS = 24;
+const MAIL_CHARS = 36;
+/** Height of an allotted-vendor row: the name and every e-mail address, wrapped inside the box. */
+const vendorLines = (f: FlowFile) => ({ name: wrapText(f.vendorName, VENDOR_NAME_CHARS), mails: emailsOf(f).flatMap((m) => wrapText(m, MAIL_CHARS)) });
 
 interface Row {
   f: FlowFile | null;
   y: number;
+  h: number;
+  name: string[];
+  mails: string[];
   pkg: FlowPackage;
 }
 
@@ -78,7 +85,7 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
         {step.title}
         {vendor && <tspan fontWeight={500} opacity={0.9}> ({clip(vendor, Math.max(6, room - step.title.length - 3))})</tspan>}
       </text>
-      {step.sub && <text x={x + 10} y={cy + 11} fontSize={10} fill={t.text} opacity={0.85}>{clip(step.sub, 22)}</text>}
+      {step.sub && <text x={x + 10} y={cy + 11} fontSize={10} fill={t.text} opacity={0.85}>{clip(step.sub, Math.floor((w - 16) / 5.4))}</text>}
       {children}
     </g>
   );
@@ -88,7 +95,6 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
 export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void }) {
   const pick = (kind: Focus['kind'], id: string) => onFocus?.(focus?.kind === kind && focus.id === id ? null : { kind, id });
   const navigate = useNavigate();
-  const [mailOf, setMailOf] = useState<string | null>(null);
   const rows: Row[] = [];
   const groups: { pkg: FlowPackage; rows: Row[]; top: number; h: number; lines: string[]; pcy: number }[] = [];
   let y = TOP;
@@ -96,24 +102,27 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
     const files = sel.files.filter((f) => f.packageId === pkg.id);
     const lines = wrapText(pkg.code, PKG_CHARS);
     const boxH = 14 + lines.length * 15 + 30;
-    const rowsH = (files.length || 1) * (ROW_H + ROW_GAP) - ROW_GAP;
+    const items = files.map((f) => {
+      const v = vendorLines(f);
+      return { f, ...v, h: Math.max(ROW_H, 14 + v.name.length * 15 + (v.mails.length ? 4 + v.mails.length * 12 : 0)) };
+    });
+    const rowsH = files.length ? items.reduce((t, i) => t + i.h, 0) + (items.length - 1) * ROW_GAP : ROW_H;
     const h = Math.max(boxH, rowsH);
     const top = y;
     let ry = top + (h - rowsH) / 2;
-    const g: Row[] = (files.length ? files : [null]).map((f) => {
-      const r = { f, y: ry, pkg };
-      ry += ROW_H + ROW_GAP;
-      return r;
-    });
+    const g: Row[] = files.length
+      ? items.map((i) => {
+          const r: Row = { f: i.f, y: ry, h: i.h, name: i.name, mails: i.mails, pkg };
+          ry += i.h + ROW_GAP;
+          return r;
+        })
+      : [{ f: null, y: ry, h: ROW_H, name: [], mails: [], pkg }];
     rows.push(...g);
     groups.push({ pkg, rows: g, top, h, lines, pcy: top + h / 2 });
     y += h + GROUP_GAP;
   }
   const height = y - GROUP_GAP + 12;
-  const cyOf = (r: Row) => r.y + ROW_H / 2;
-  const open = rows.find((r) => r.f && r.f.assignmentId === mailOf)?.f ?? null;
-  const openRow = rows.find((r) => r.f && r.f.assignmentId === mailOf);
-
+  const cyOf = (r: Row) => r.y + r.h / 2;
   if (!sel.packages.length) return <p className="p-4 text-sm text-navy-500">Nothing to show for this selection.</p>;
   return (
     <div className="overflow-x-auto p-2">
@@ -164,11 +173,14 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
                       <path d={`M${xOf(0) + COLS[0].w},${pcy} C${xOf(0) + COLS[0].w + GAP / 2},${pcy} ${xOf(1) - GAP / 2},${cy} ${xOf(1)},${cy}`} fill="none" stroke={pt.stroke} strokeWidth={2} />
                       {/* vendor node */}
                       <g role="button" tabIndex={0} aria-label={`Show statistics for vendor ${f.vendorName}`} aria-pressed={focus?.kind === 'vendor' && focus.id === f.vendorId} data-testid={`train-pick-vendor-${f.vendorCode}-${pkg.code}`} style={{ cursor: 'pointer' }} onClick={() => pick('vendor', f.vendorId)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('vendor', f.vendorId)}>
-                        <rect x={xOf(1)} y={cy - NODE_H / 2} width={COLS[1].w} height={NODE_H} rx={9} fill={VENDOR.fill} stroke={VENDOR.stroke} strokeWidth={focus?.kind === 'vendor' && focus.id === f.vendorId ? 3.5 : 1.6} />
-                        <text x={xOf(1) + 10} y={cy - 3} fontSize={12} fontWeight={700} fill={VENDOR.text}>{clip(f.vendorCode, 15)}</text>
-                        <text x={xOf(1) + 10} y={cy + 11} fontSize={10} fill={VENDOR.text} opacity={0.85}>{clip(f.vendorName, 20)}</text>
+                        <rect x={xOf(1)} y={r.y} width={COLS[1].w} height={r.h} rx={9} fill={VENDOR.fill} stroke={VENDOR.stroke} strokeWidth={focus?.kind === 'vendor' && focus.id === f.vendorId ? 3.5 : 1.6} />
+                        {r.name.map((l, i) => (
+                          <text key={i} x={xOf(1) + 10} y={r.y + 18 + i * 15} fontSize={13} fontWeight={800} fill={VENDOR.text}>{l}</text>
+                        ))}
+                        {r.mails.map((l, i) => (
+                          <text key={i} x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 + 1 + i * 12} fontSize={10} fill={VENDOR.text} opacity={0.9}>{l}</text>
+                        ))}
                       </g>
-                      <ArrowButton cx={xOf(1) + COLS[1].w - 15} cy={cy} label={`Show e-mail addresses of ${f.vendorName}`} testId={`train-mail-${f.vendorCode}-${pkg.code}`} colour={VENDOR.stroke} onClick={() => setMailOf((m) => (m === f.assignmentId ? null : f.assignmentId))} />
                       {/* the chain of steps */}
                       <path d={`M${xOf(1) + COLS[1].w},${cy} L${xOf(2)},${cy}`} stroke={TONE[st.working.tone].stroke} strokeWidth={2} fill="none" />
                       {steps.map(([i, step], k) => {
@@ -191,32 +203,10 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
             );
           })}
         </svg>
-        {open && openRow && (
-          <div className="absolute z-10 w-72 rounded-lg border border-navy-200 bg-white p-3 text-xs shadow-lg" style={{ left: xOf(1), top: cyOf(openRow) + NODE_H / 2 + 4 }} data-testid="train-mail-popover">
-            <div className="mb-1 flex items-center justify-between">
-              <span className="font-bold text-navy-900">{open.vendorName} · e-mails</span>
-              <button type="button" aria-label="Close" className="text-navy-500 hover:text-navy-900" onClick={() => setMailOf(null)}>✕</button>
-            </div>
-            <MailLine label="To" list={open.toEmail ? [open.toEmail] : []} />
-            <MailLine label="Cc" list={open.ccEmails} />
-            <MailLine label="Users" list={open.userEmails} />
-            {!open.toEmail && open.ccEmails.length === 0 && open.userEmails.length === 0 && <p className="text-navy-500">No e-mail set.</p>}
-          </div>
-        )}
       </div>
       <p className="mt-1 px-2 text-[11px] text-navy-500">
-        One line per package–vendor pair. Green = reached, red = vendor not working, amber = sent back, blue = with the Admin, grey = not reached. Click a package or vendor to see its statistics. ▸ beside a vendor shows its users&apos; e-mails; ▸ in Working opens that vendor&apos;s workbook.
+        One line per package–vendor pair. Green = reached, red = vendor not working, amber = sent back, blue = with the Admin, grey = not reached. Click a package or vendor to see its statistics. The boxes under Allotted vendors list the e-mail addresses; ▸ in Working opens that vendor&apos;s workbook.
       </p>
     </div>
-  );
-}
-
-function MailLine({ label, list }: { label: string; list: string[] }) {
-  if (!list.length) return null;
-  return (
-    <p className="mb-0.5 leading-snug">
-      <span className="font-semibold text-navy-600">{label}: </span>
-      <span className="break-all text-navy-800">{list.join(', ')}</span>
-    </p>
   );
 }
