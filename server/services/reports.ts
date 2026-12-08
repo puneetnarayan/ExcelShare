@@ -1,5 +1,6 @@
 import { eq, sql, type SQL } from 'drizzle-orm';
-import type { ConnectionsReport, IdleReport, IdleRow, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
+import { isPointClosed } from '../../shared/compare-status.js';
+import type { ConnectionsReport, FlowFile, FlowPackage, FlowReport, IdleReport, IdleRow, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
 import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendorMembers, vendorWorkbooks, vendors } from '../db/schema/index.js';
@@ -215,4 +216,93 @@ export async function idleReport(db: Database, now: Date = new Date(), departmen
     return { now: now.toISOString(), rows: rows.filter((r) => ids.has(r.vendorId)) };
   }
   return { now: now.toISOString(), rows };
+}
+
+/* ----------------------------------------------------------------- flow */
+
+type RawRow = Record<string, unknown>;
+const rowsOf = (res: unknown): RawRow[] => ((res as { rows?: RawRow[] }).rows ?? (res as RawRow[])) as RawRow[];
+
+/** Everything the flow diagrams need: every package, and one entry per vendor allotment with its progress and review state. */
+export async function flowReport(db: Database, departmentId: string | null = null): Promise<FlowReport> {
+  const conn = await connectionsReport(db, departmentId);
+  const pkgs = await db
+    .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, status: masterWorkbooks.status, version: masterWorkbooks.currentVersion, categoryCode: procurementCategories.code, categoryName: procurementCategories.name })
+    .from(masterWorkbooks)
+    .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId));
+  const pointRows = rowsOf(
+    await db.execute(sql`
+      select ms.master_workbook_id as id, count(*)::int as n
+        from master_rows mr join master_sheets ms on ms.id = mr.sheet_id
+       where mr.archived_at is null and ms.archived_at is null
+         and exists (select 1 from master_columns mc where mc.sheet_id = ms.id and mc.archived_at is null and mc.options->>'adminReview' = 'true')
+       group by 1`),
+  );
+  const points = new Map(pointRows.map((r) => [String(r.id), Number(r.n)]));
+  const wbRows = await db
+    .select({ id: vendorWorkbooks.id, assignmentId: vendorWorkbooks.assignmentId, status: vendorWorkbooks.status, lastActivityAt: vendorWorkbooks.lastActivityAt })
+    .from(vendorWorkbooks);
+  const wbByAssignment = new Map(wbRows.map((w) => [w.assignmentId, w]));
+  const answered = new Map(
+    rowsOf(
+      await db.execute(sql`
+        select vs.vendor_workbook_id as id, count(*)::int as n
+          from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id
+          join master_columns mc on mc.id = r.master_column_id
+         where r.value->>'v' is not null and coalesce(mc.options->>'adminReview', '') <> 'true'
+         group by 1`),
+    ).map((r) => [String(r.id), Number(r.n)]),
+  );
+  const reviewCells = rowsOf(
+    await db.execute(sql`
+      select vs.vendor_workbook_id as id, r.value->>'v' as v
+        from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id
+        join master_columns mc on mc.id = r.master_column_id
+       where mc.options->>'adminReview' = 'true' and r.value->>'v' is not null`),
+  );
+  const closed = new Map<string, number>();
+  const commented = new Map<string, number>();
+  for (const r of reviewCells) {
+    const id = String(r.id);
+    const v = r.v === null || r.v === undefined ? '' : String(r.v).trim();
+    if (!v) continue;
+    const bucket = isPointClosed(v) ? closed : commented;
+    bucket.set(id, (bucket.get(id) ?? 0) + 1);
+  }
+  const subs = rowsOf(
+    await db.execute(sql`
+      select distinct on (vendor_workbook_id) vendor_workbook_id as id, round_number as round, submitted_at, reviewed_at
+        from submissions order by vendor_workbook_id, round_number desc`),
+  );
+  const subBy = new Map(subs.map((s) => [String(s.id), s]));
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+  const files: FlowFile[] = conn.assignments.map((a) => {
+    const wb = wbByAssignment.get(a.assignmentId);
+    const sub = wb ? subBy.get(wb.id) : undefined;
+    return {
+      assignmentId: a.assignmentId,
+      vendorWorkbookId: wb?.id ?? null,
+      packageId: a.packageId,
+      vendorId: a.vendorId,
+      vendorCode: a.vendorCode,
+      vendorName: a.vendorName,
+      assignmentStatus: a.status,
+      toEmail: a.toEmail?.toLowerCase() ?? null,
+      ccEmails: a.ccEmails.map((e) => e.toLowerCase()),
+      userEmails: conn.users.filter((u) => u.vendorId === a.vendorId && u.active).map((u) => u.email.toLowerCase()),
+      status: wb?.status ?? 'NOT_STARTED',
+      answered: wb ? (answered.get(wb.id) ?? 0) : 0,
+      lastActivityAt: iso(wb?.lastActivityAt),
+      round: sub ? Number(sub.round) : 0,
+      submittedAt: iso(sub?.submitted_at),
+      reviewedAt: iso(sub?.reviewed_at),
+      closed: wb ? (closed.get(wb.id) ?? 0) : 0,
+      commented: wb ? (commented.get(wb.id) ?? 0) : 0,
+    };
+  });
+  const visible = new Set(files.map((f) => f.packageId));
+  const list: FlowPackage[] = pkgs
+    .filter((p) => !departmentId || visible.has(p.id))
+    .map((p) => ({ ...p, points: points.get(p.id) ?? 0 }));
+  return { packages: list, files };
 }

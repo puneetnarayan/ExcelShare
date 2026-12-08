@@ -26,6 +26,7 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/activity', label: 'Vendor activity', icon: '⏱️' },
   { to: '/admin/idle', label: 'Time untouched', icon: '🕒' },
   { to: '/admin/connections', label: 'Package connections', icon: '🔗' },
+  { to: '/admin/flow', label: 'Flow', icon: '🧭' },
   { to: '/admin/storage', label: 'Storage usage (MB)', icon: '💾' },
 ];
 const VENDOR_NAV: NavItem[] = [
@@ -35,6 +36,7 @@ const VENDOR_NAV: NavItem[] = [
 
 /** Line icons for the sidebar (replace the emoji in `NavItem.icon`, which other components still read). */
 const ICON_PATHS: Record<string, string> = {
+  '🧭': 'M4 6h6v4H4zM14 4h6v4h-6zM14 14h6v6h-6zM10 8h4M17 8v6M10 8v8h4',
   '🏠': 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
   '🔍': 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-4.3-4.3',
   '🏛️': 'M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18M3 18h18',

@@ -85,7 +85,7 @@ import {
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
-import { connectionsReport, idleReport, storageReport } from '../services/reports.js';
+import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, setAssignmentCc, setAssignmentUsers } from '../services/assignments.js';
 import { addReviewColumn } from '../services/review-columns.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
@@ -386,6 +386,9 @@ const reviewColumnRoute = defineRoute({
 const connectionsRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, departmentId }) => ({ ...(await connectionsReport(db, departmentId)) }) }),
 });
+const flowRoute = defineRoute({
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, departmentId }) => ({ ...(await flowReport(db, departmentId)) }) }),
+});
 const storageRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, auth }) => {
       requireSuperAdmin(auth.user); // database size and Neon capacity are shared by every department
@@ -623,6 +626,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/assignments/:id/cc', route: assignmentCc },
   { pattern: '/api/admin/assignments/:id/users', route: assignmentUsersRoute },
   { pattern: '/api/admin/reports/connections', route: connectionsRoute },
+  { pattern: '/api/admin/reports/flow', route: flowRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },
   { pattern: '/api/admin/reports/idle', route: idleRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
