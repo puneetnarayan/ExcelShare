@@ -95,6 +95,13 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
   const [toolsOpen, setToolsOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
+  // Freeze opens as soon as the pointer is over it and closes shortly after the pointer leaves it and its menu.
+  const freezeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const freezeHover = (on: boolean) => {
+    clearTimeout(freezeTimer.current);
+    if (on) setFreezeOpen(true);
+    else freezeTimer.current = setTimeout(() => setFreezeOpen(false), 200);
+  };
   const [colourOpen, setColourOpen] = useState(false);
   // Compact view is the default everywhere; the button then reads "Uncompact".
   const [compact, setCompact] = useState(true);
@@ -222,11 +229,11 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           {state.phase === 'saved' && state.savedAt ? ` · ${formatDateTime(state.savedAt)}` : ''}
         </span>
         <div className="ml-auto flex gap-1.5">
-          <Button data-testid="tools-toggle" size="sm" variant="secondary" aria-expanded={toolsOpen} onClick={() => setToolsOpen((o) => !o)} disabled={!ready} title="Formatting, insert, formulas, data and view tools">
+          <Button data-testid="tools-toggle" size="sm" variant="secondary" aria-expanded={toolsOpen} onMouseEnter={() => ready && setToolsOpen(true)} onClick={() => setToolsOpen((o) => !o)} disabled={!ready} title="Formatting, insert, formulas, data and view tools">
             Tools <span aria-hidden="true">{toolsOpen ? '▴' : '▾'}</span>
           </Button>
           {mode === 'admin' && !readOnly && (
-            <div className="relative">
+            <div className="relative" onMouseEnter={() => ready && freezeHover(true)} onMouseLeave={() => freezeHover(false)}>
               <Button data-testid="freeze-toggle" size="sm" variant="secondary" aria-expanded={freezeOpen} aria-haspopup="true" disabled={!ready} onClick={() => setFreezeOpen((o) => !o)} title="Freeze rows and columns at the selection">
                 <span aria-hidden="true">❄ </span>Freeze <span aria-hidden="true">▾</span>
               </Button>
