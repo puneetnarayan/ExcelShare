@@ -15,6 +15,7 @@ import { exportVendorWorkbook } from '@/lib/export/run';
 import { formatDate } from './ui';
 import { ErrorNote } from './ui';
 import { PageMenu } from './PageMenu';
+import { CommentColumnButtons } from './CommentColumnButtons';
 import { paintReviewColumns } from './compare-docs';
 import { useWorkbookActivity } from './use-workbook-activity';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
@@ -149,7 +150,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const workbook = wb.data.workbook;
 
   return (
-    <>
+    <div className="flex h-[calc(100vh-0.75rem)] min-h-[520px] flex-col">
       {!admin && workbook.status === 'REOPENED' && (
         <p role="status" data-testid="changes-requested" className="mb-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">
           <strong>Changes requested</strong>
@@ -184,7 +185,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           )}
         </div>
       )}
-      <div className="h-[calc(100vh-0.75rem)] min-h-[520px] overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-navy-200 bg-white" data-testid="editor-frame">
         {loaded.error && !loaded.data && !released ? (
           <div className="p-4">
             <ErrorNote message={loaded.error} />
@@ -248,6 +249,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               toolbarActions={
                 admin ? (
                   <>
+                    {workbook.masterWorkbookId && <CommentColumnButtons masterWorkbookId={workbook.masterWorkbookId} onChanged={reload} />}
                     <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
                     <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
                       Export to Excel / PDF
@@ -295,6 +297,6 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           onClose={() => setExporting(false)}
         />
       )}
-    </>
+    </div>
   );
 }

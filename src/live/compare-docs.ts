@@ -10,6 +10,8 @@ export const VENDOR_TINTS = ['#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#ede9f
 export const FROZEN_BG = '#ffffff';
 export const GREEN_BG = '#dcfce7';
 export const RED_BG = '#fdeeee';
+/** Very light pastel of the vendor comment column (the Admin column is light red / green). */
+export const VENDOR_COL_BG = '#eef2ff';
 /** Master content changed after allotment (kept from the workbook views). */
 /** Last cell edited / added after the Admin's last decision (replaces the light red). */
 export const EDITED_BG = '#fff59d';
@@ -68,7 +70,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
     const rv = g.review ? 1 : 0;
     const vc = g.comment ? 1 : 0;
     const B = n + vc + rv; // columns per vendor block: the last cells, the vendor's comment column, the Admin's review column
-    const H = vc || rv ? 3 : 1; // header rows: vendor name, column title, "dt: date"
+    const H = vc || rv ? 2 : 1; // header rows: vendor name, column title with its "dt: date" on a second line
     const V = c.vendors.length;
     const total = F + V * B;
     const styles: Record<string, Style> = {};
@@ -127,7 +129,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
     const columns: DocColumn[] = Array.from({ length: total }, (_, i) => col(i, i < F ? g.frozenHeaders[i]! : (c.vendors[Math.floor((i - F) / B)]?.vendorName ?? '')));
 
     const cells: LoadedDocument['cells'] = [];
-    const heights: number[] = vc || rv ? [34, 24, 20] : [34];
+    const heights: number[] = vc || rv ? [34, 34] : [34];
     const reviewHead = g.review ? splitHeaderDate(g.review.header) : null;
     const headStyle = (bg: string, left = false) => sty(undefined, { bg: { rgb: bg }, bl: 1, ht: 2, vt: 2, bd: border(left), cl: { rgb: '#1f2937' } });
     g.frozenHeaders.forEach((h, i) => {
@@ -139,16 +141,14 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
       const tint = VENDOR_TINTS[vi % VENDOR_TINTS.length]!;
       for (let k = 0; k < B; k++) cells.push({ r: 0, c: F + vi * B + k, v: k === 0 ? label : null, s: headStyle(tint, k === 0) });
       if (vc || rv) {
-        for (let k = 0; k < n; k++) for (let hr = 1; hr < H; hr++) cells.push({ r: hr, c: F + vi * B + k, v: k === 0 && hr === 1 ? 'Vendor reply' : null, s: headStyle('#ffffff', k === 0) }); // only the vendor's name carries the vendor colour
+        for (let k = 0; k < n; k++) cells.push({ r: 1, c: F + vi * B + k, v: k === 0 ? 'Vendor reply' : null, s: headStyle('#ffffff', k === 0) }); // only the vendor's name carries the vendor colour
         if (vc) {
           // The vendor's own date: when this vendor submitted what is written in the column (blank until then).
           const dt = splitHeaderDate(g.comment!.header.replace(/\{\{\s*date\s*\}\}/gi, g.comment!.dates[vi] ?? '').replace(/\s+$/, ''));
-          cells.push({ r: 1, c: F + vi * B + n, v: dt.title, s: headStyle('#fde68a') });
-          cells.push({ r: 2, c: F + vi * B + n, v: dt.dateLine ?? '', s: headStyle('#fde68a') });
+          cells.push({ r: 1, c: F + vi * B + n, v: dt.dateLine ? `${dt.title}\n${dt.dateLine}` : dt.title, s: headStyle('#e0e7ff') });
         }
         if (rv) {
-          cells.push({ r: 1, c: F + vi * B + n + vc, v: reviewHead!.title, s: headStyle('#fde68a') });
-          cells.push({ r: 2, c: F + vi * B + n + vc, v: reviewHead!.dateLine ?? '', s: headStyle('#fde68a') });
+          cells.push({ r: 1, c: F + vi * B + n + vc, v: reviewHead!.dateLine ? `${reviewHead!.title}\n${reviewHead!.dateLine}` : reviewHead!.title, s: headStyle('#fde68a') });
         }
       }
     });
@@ -188,7 +188,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           const ci = F + vi * B + n;
           const t = text(r.comments?.[vi] ?? null);
           lines = Math.max(lines, linesFor(t, widths[ci]!));
-          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: '#ffffff' }, cl: { rgb: '#000000' }, bl: 1 }) });
+          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: VENDOR_COL_BG }, cl: { rgb: '#000000' }, bl: 1 }) });
         }
         if (rv && r.rowId) {
           const ci = F + vi * B + n + vc;
@@ -207,7 +207,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
     if (B > 1) c.vendors.forEach((_, vi) => merges.push({ r1: 0, r2: 0, c1: F + vi * B, c2: F + vi * B + B - 1 }));
     if (vc || rv) {
       for (let i = 0; i < F; i++) merges.push({ r1: 0, r2: H - 1, c1: i, c2: i });
-      c.vendors.forEach((_, vi) => merges.push({ r1: 1, r2: 2, c1: F + vi * B, c2: F + vi * B + n - 1 }));
+      if (n > 1) c.vendors.forEach((_, vi) => merges.push({ r1: 1, r2: 1, c1: F + vi * B, c2: F + vi * B + n - 1 }));
     }
     return { sheetId: g.sheetId, name: g.sheetName, revision: 0, columns, rows, cells, styles, config: { merges, freezeRows: H, freezeColumns: F }, plainFreeze: true, plainHeaders: true } as LoadedDocument;
   });
@@ -229,7 +229,15 @@ export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
     styles[key] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: closed ? GREEN_BG : RED_BG }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
     return key;
   };
-  const cells = doc.cells.filter((c) => !idx.includes(c.c));
+  const vendorKey = '__vendor_comment';
+  styles[vendorKey] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: VENDOR_COL_BG }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
+  const cells = doc.cells.filter((c) => !idx.includes(c.c) && !commentIdx.includes(c.c));
+  for (const c of commentIdx) {
+    for (let r = 0; r < doc.rows.length; r++) {
+      const old = doc.cells.find((x) => x.r === r && x.c === c);
+      cells.push({ ...(old ?? { r, c, v: null }), s: vendorKey });
+    }
+  }
   for (const c of idx) {
     for (let r = 0; r < doc.rows.length; r++) {
       const old = doc.cells.find((x) => x.r === r && x.c === c);
@@ -242,15 +250,13 @@ export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
   const out = cells.filter(() => true);
   for (const c of [...idx, ...commentIdx]) {
     const { title, dateLine } = splitHeaderDate(doc.columns[c]!.header);
-    [title, dateLine].forEach((text, r) => {
-      if (text === null || r >= doc.rows.length) return;
-      const at = out.findIndex((x) => x.r === r && x.c === c);
-      const old = at >= 0 ? out[at]! : undefined;
-      if (old && old.v !== null && old.v !== undefined && old.v !== '') return; // real content stays
-      const next = { ...(old ?? { r, c }), v: text, s: headStyle };
-      if (at >= 0) out[at] = next as (typeof out)[number];
-      else out.push(next as (typeof out)[number]);
-    });
+    if (!doc.rows.length) continue;
+    const at = out.findIndex((x) => x.r === 0 && x.c === c);
+    const old = at >= 0 ? out[at]! : undefined;
+    if (old && old.v !== null && old.v !== undefined && old.v !== '') continue; // real content stays
+    const next = { ...(old ?? { r: 0, c }), v: dateLine ? `${title}\n${dateLine}` : title, s: headStyle };
+    if (at >= 0) out[at] = next as (typeof out)[number];
+    else out.push(next as (typeof out)[number]);
   }
   return { ...doc, cells: out, styles: styles as LoadedDocument['styles'] };
 }

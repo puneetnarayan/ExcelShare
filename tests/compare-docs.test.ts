@@ -26,7 +26,7 @@ const comparison = (review: boolean): Comparison =>
 
 const vendorCellBg = (c: Comparison) => {
   const d = buildCompareDocs(c, 1, true).docs[0]!;
-  const cell = d.cells.find((x) => x.r === (c.grid[0]!.review ? 3 : 1) && x.c === 1)!;
+  const cell = d.cells.find((x) => x.r === (c.grid[0]!.review ? 2 : 1) && x.c === 1)!;
   return (d.styles[cell.s as string] as { bg?: { rgb: string } }).bg?.rgb;
 };
 
@@ -48,8 +48,8 @@ describe('compare view comment columns', () => {
     const d = buildCompareDocs(c, 1, true).docs[0]!;
     const text = (r: number, col: number) => d.cells.find((x) => x.r === r && x.c === col)?.v;
     // block = [last cell, vendor comment, Admin review] after the frozen column
-    expect([text(1, 2), text(2, 2)]).toEqual(['Vendor comment', 'dt: 08-12-26 15:26']);
-    expect([text(1, 3), text(2, 3)]).toEqual(['JSW comments', 'dt: 08-12-26 09:05']);
-    expect(text(3, 2)).toBe('We agree');
+    expect(text(1, 2)).toBe('Vendor comment\ndt: 08-12-26 15:26');
+    expect(text(1, 3)).toBe('JSW comments\ndt: 08-12-26 09:05');
+    expect(text(2, 2)).toBe('We agree');
   });
 });
