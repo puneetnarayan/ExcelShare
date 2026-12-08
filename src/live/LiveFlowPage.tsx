@@ -7,6 +7,7 @@ import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import type { FlowFile, FlowPackage } from '@shared/schemas/reports';
 import { STAGES, STAGE_COLOUR, emailsOf, pointsOf, selectFlow, selectionOptions, stageOf, type FileStage, type FlowBy, type FlowSelection } from './flow-model';
+import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
 
 const NAVY = '#1e2a4a';
@@ -268,15 +269,19 @@ export function LiveFlowPage() {
             </div>
           </Card>
           <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">1 · End-to-end flow</h2>
+            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">1 · Package to closure, vendor by vendor</h2>
+            <div data-testid="flow-train-section"><FlowTrain sel={sel} /></div>
+          </Card>
+          <Card>
+            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">2 · End-to-end flow</h2>
             <div className="overflow-x-auto p-2" data-testid="flow-process"><ProcessFlow sel={sel} /></div>
           </Card>
           <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">2 · Package, vendors, e-mails and progress</h2>
+            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">3 · Package, vendors, e-mails and progress</h2>
             <div data-testid="flow-tree"><PackageTree sel={sel} /></div>
           </Card>
           <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">3 · Status board</h2>
+            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">4 · Status board</h2>
             <div data-testid="flow-board"><StatusBoard sel={sel} /></div>
           </Card>
         </div>
