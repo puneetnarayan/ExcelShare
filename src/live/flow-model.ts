@@ -95,3 +95,61 @@ export function trainStates(f: FlowFile, points: number): TrainStates {
   const closure: TrainStep = done ? { tone: 'green', title: 'Closed', sub: 'final' } : { tone: 'grey', title: 'Open', sub: progress };
   return { working, submitted, approval, closure };
 }
+
+export interface Focus {
+  kind: 'package' | 'vendor';
+  id: string;
+}
+
+/** The part of a selection that belongs to the clicked package or vendor (null = everything). */
+export function focusSelection(sel: FlowSelection, focus: Focus | null): FlowSelection {
+  if (!focus) return sel;
+  const files = sel.files.filter((f) => (focus.kind === 'package' ? f.packageId === focus.id : f.vendorId === focus.id));
+  const ids = new Set(files.map((f) => f.packageId));
+  return { packages: focus.kind === 'package' ? sel.packages.filter((p) => p.id === focus.id) : sel.packages.filter((p) => ids.has(p.id)), files };
+}
+
+export interface FlowSummary {
+  packages: number;
+  vendors: number;
+  files: number;
+  byStage: Record<FileStage, number>;
+  answers: number;
+  points: number;
+  closed: number;
+  commented: number;
+  rounds: number;
+  lastActivity: string | null;
+}
+
+/** Numbers behind the charts for one selection. A file counts the points of its package. */
+export function summarise(sel: FlowSelection): FlowSummary {
+  const byStage: Record<FileStage, number> = { UNTOUCHED: 0, WORKING: 0, SUBMITTED: 0, REOPENED: 0, CLOSED: 0, ACCEPTED: 0 };
+  let answers = 0;
+  let points = 0;
+  let closed = 0;
+  let commented = 0;
+  let rounds = 0;
+  let last: string | null = null;
+  for (const f of sel.files) {
+    const p = pointsOf(sel, f);
+    byStage[stageOf(f, p)]++;
+    answers += f.answered;
+    points += p;
+    closed += Math.min(f.closed, p || f.closed);
+    commented += f.commented;
+    rounds += f.round;
+    if (f.lastActivityAt && (!last || f.lastActivityAt > last)) last = f.lastActivityAt;
+  }
+  return { packages: sel.packages.length, vendors: new Set(sel.files.map((f) => f.vendorId)).size, files: sel.files.length, byStage, answers, points, closed, commented, rounds, lastActivity: last };
+}
+
+/** Chart colours (pastel, a little deeper than the box fills so slices stay readable). */
+export const CHART_COLOUR: Record<FileStage, string> = {
+  UNTOUCHED: '#d3dae4',
+  WORKING: '#f2d57e',
+  SUBMITTED: '#93b4e6',
+  REOPENED: '#e8a4a4',
+  CLOSED: '#86c9a0',
+  ACCEPTED: '#5fb585',
+};

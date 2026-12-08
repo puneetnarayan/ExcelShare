@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { FlowFile, FlowPackage } from '../../shared/schemas/reports.js';
-import { pointsOf, trainStates, type FlowSelection, type Tone, type TrainStep } from './flow-model';
+import { pointsOf, trainStates, type Focus, type FlowSelection, type Tone, type TrainStep } from './flow-model';
 
 /** Light pastel palette: fill, line/border, text. */
 const TONE: Record<Tone, { fill: string; stroke: string; text: string }> = {
@@ -26,7 +26,7 @@ const COLS = [
   { key: 'approval', title: 'Admin approval', w: 205 },
   { key: 'closure', title: 'Final closure', w: 110 },
 ] as const;
-const GAP = 46;
+const GAP = 38;
 const ROW_H = 42;
 const ROW_GAP = 8;
 const GROUP_GAP = 26;
@@ -85,7 +85,8 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
 }
 
 /** Horizontal "train" diagram: package -> allotted vendors -> working -> submitted -> Admin approval -> final closure, one line per vendor. */
-export function FlowTrain({ sel }: { sel: FlowSelection }) {
+export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void }) {
+  const pick = (kind: Focus['kind'], id: string) => onFocus?.(focus?.kind === kind && focus.id === id ? null : { kind, id });
   const navigate = useNavigate();
   const [mailOf, setMailOf] = useState<string | null>(null);
   const rows: Row[] = [];
@@ -127,12 +128,12 @@ export function FlowTrain({ sel }: { sel: FlowSelection }) {
               <Fragment key={pkg.id}>
                 {/* a soft band behind everything of this package, with an accent bar, tells packages apart */}
                 <g aria-hidden="true">
-                  <rect x={4} y={top - 7} width={WIDTH - 8} height={h + 14} rx={14} fill={gi % 2 === 0 ? '#f7f8fc' : '#fbf9f3'} stroke={pt.stroke} strokeOpacity={0.55} strokeWidth={1.2} />
+                  <rect x={4} y={top - 7} width={WIDTH - 8} height={h + 14} rx={14} fill={gi % 2 === 0 ? '#f7f8fc' : '#fbf9f3'} stroke={pt.stroke} strokeOpacity={focus?.kind === 'package' && focus.id === pkg.id ? 1 : 0.55} strokeWidth={focus?.kind === 'package' && focus.id === pkg.id ? 2.5 : 1.2} />
                   <rect x={4} y={top - 7} width={6} height={h + 14} rx={3} fill={pt.stroke} />
                 </g>
                 {/* package node: the full code, wrapped inside the box */}
-                <g data-testid={`train-package-${pkg.code}`}>
-                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 30) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 30} rx={10} fill={pt.fill} stroke={pt.stroke} strokeWidth={1.8} />
+                <g data-testid={`train-package-${pkg.code}`} role="button" tabIndex={0} aria-label={`Show statistics for package ${pkg.code}`} aria-pressed={focus?.kind === 'package' && focus.id === pkg.id} style={{ cursor: 'pointer' }} onClick={() => pick('package', pkg.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('package', pkg.id)}>
+                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 30) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 30} rx={10} fill={pt.fill} stroke={pt.stroke} strokeWidth={focus?.kind === 'package' && focus.id === pkg.id ? 3.5 : 1.8} />
                   {lines.map((l, i) => (
                     <text key={i} x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 30) / 2 + 20 + i * 15} fontSize={12} fontWeight={800} fill={pt.text}>{l}</text>
                   ))}
@@ -162,9 +163,11 @@ export function FlowTrain({ sel }: { sel: FlowSelection }) {
                       {/* tree line: package -> this vendor */}
                       <path d={`M${xOf(0) + COLS[0].w},${pcy} C${xOf(0) + COLS[0].w + GAP / 2},${pcy} ${xOf(1) - GAP / 2},${cy} ${xOf(1)},${cy}`} fill="none" stroke={pt.stroke} strokeWidth={2} />
                       {/* vendor node */}
-                      <rect x={xOf(1)} y={cy - NODE_H / 2} width={COLS[1].w} height={NODE_H} rx={9} fill={VENDOR.fill} stroke={VENDOR.stroke} strokeWidth={1.6} />
-                      <text x={xOf(1) + 10} y={cy - 3} fontSize={12} fontWeight={700} fill={VENDOR.text}>{clip(f.vendorCode, 15)}</text>
-                      <text x={xOf(1) + 10} y={cy + 11} fontSize={10} fill={VENDOR.text} opacity={0.85}>{clip(f.vendorName, 20)}</text>
+                      <g role="button" tabIndex={0} aria-label={`Show statistics for vendor ${f.vendorName}`} aria-pressed={focus?.kind === 'vendor' && focus.id === f.vendorId} data-testid={`train-pick-vendor-${f.vendorCode}-${pkg.code}`} style={{ cursor: 'pointer' }} onClick={() => pick('vendor', f.vendorId)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('vendor', f.vendorId)}>
+                        <rect x={xOf(1)} y={cy - NODE_H / 2} width={COLS[1].w} height={NODE_H} rx={9} fill={VENDOR.fill} stroke={VENDOR.stroke} strokeWidth={focus?.kind === 'vendor' && focus.id === f.vendorId ? 3.5 : 1.6} />
+                        <text x={xOf(1) + 10} y={cy - 3} fontSize={12} fontWeight={700} fill={VENDOR.text}>{clip(f.vendorCode, 15)}</text>
+                        <text x={xOf(1) + 10} y={cy + 11} fontSize={10} fill={VENDOR.text} opacity={0.85}>{clip(f.vendorName, 20)}</text>
+                      </g>
                       <ArrowButton cx={xOf(1) + COLS[1].w - 15} cy={cy} label={`Show e-mail addresses of ${f.vendorName}`} testId={`train-mail-${f.vendorCode}-${pkg.code}`} colour={VENDOR.stroke} onClick={() => setMailOf((m) => (m === f.assignmentId ? null : f.assignmentId))} />
                       {/* the chain of steps */}
                       <path d={`M${xOf(1) + COLS[1].w},${cy} L${xOf(2)},${cy}`} stroke={TONE[st.working.tone].stroke} strokeWidth={2} fill="none" />
@@ -202,7 +205,7 @@ export function FlowTrain({ sel }: { sel: FlowSelection }) {
         )}
       </div>
       <p className="mt-1 px-2 text-[11px] text-navy-500">
-        One line per package–vendor pair. Green = reached, red = vendor not working, amber = sent back, blue = with the Admin, grey = not reached. ▸ beside a vendor shows its users&apos; e-mails; ▸ in Working opens that vendor&apos;s workbook.
+        One line per package–vendor pair. Green = reached, red = vendor not working, amber = sent back, blue = with the Admin, grey = not reached. Click a package or vendor to see its statistics. ▸ beside a vendor shows its users&apos; e-mails; ▸ in Working opens that vendor&apos;s workbook.
       </p>
     </div>
   );

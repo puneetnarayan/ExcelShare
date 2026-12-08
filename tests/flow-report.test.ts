@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
-import { selectFlow, selectionOptions, stageOf, trainStates } from '../src/live/flow-model.js';
+import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, trainStates } from '../src/live/flow-model.js';
 import { addReviewColumn } from '../server/services/review-columns.js';
 import { flowReport } from '../server/services/reports.js';
 import { createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
@@ -79,3 +79,22 @@ describe('train steps', () => {
   });
 });
 
+
+describe('statistics for the clicked package or vendor', () => {
+  const file = (o: Record<string, unknown>) => ({ assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p1', vendorId: 'v1', vendorCode: 'V1', vendorName: 'V1', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0, ...o });
+  const pkg = (id: string, points: number) => ({ id, code: id, name: id, status: 'PUBLISHED', version: 1, categoryCode: 'C', categoryName: 'C', points });
+  const sel = {
+    packages: [pkg('p1', 4), pkg('p2', 2)],
+    files: [file({ assignmentId: 'a1', vendorId: 'v1' }), file({ assignmentId: 'a2', vendorId: 'v2', answered: 3, status: 'IN_PROGRESS', lastActivityAt: '2026-12-01T00:00:00Z' }), file({ assignmentId: 'a3', packageId: 'p2', vendorId: 'v1', status: 'SUBMITTED', round: 1, closed: 2, answered: 5, lastActivityAt: '2026-12-05T00:00:00Z' })],
+  };
+  it('overall numbers, then only the clicked package or vendor', () => {
+    const all = summarise(sel as never);
+    expect(all).toMatchObject({ packages: 2, vendors: 2, files: 3, answers: 8, points: 10, closed: 2, rounds: 1, lastActivity: '2026-12-05T00:00:00Z' });
+    expect(all.byStage).toMatchObject({ UNTOUCHED: 1, WORKING: 1, CLOSED: 1 });
+    const p1 = summarise(focusSelection(sel as never, { kind: 'package', id: 'p1' }));
+    expect([p1.files, p1.packages, p1.byStage.WORKING]).toEqual([2, 1, 1]);
+    const v1 = summarise(focusSelection(sel as never, { kind: 'vendor', id: 'v1' }));
+    expect([v1.files, v1.packages, v1.answers]).toEqual([2, 2, 5]);
+    expect(focusSelection(sel as never, null)).toBe(sel);
+  });
+});
