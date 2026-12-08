@@ -112,6 +112,8 @@ export const docColumnSchema = z.object({
   vendorLocked: z.boolean().optional(),
   /** Read-only, set by the server: the Admin's review column (per-vendor comments / "Point closed" written from Compare). */
   adminReview: z.boolean().optional(),
+  /** A column the Admin added for the vendors' comments; "{{date}}" in its header shows the vendor's submission date. */
+  vendorComment: z.boolean().optional(),
 });
 export type DocColumn = z.infer<typeof docColumnSchema>;
 

@@ -355,7 +355,7 @@ export class SheetController {
           /* an unreadable cache is ignored; the server copy is shown */
         }
       }
-      const converted = docToUniver(shown, { padded: true, stylePrefix: `${i}_` });
+      const converted = docToUniver(shown, { padded: true, stylePrefix: `${i}_`, tableLook: this.o.mode === 'vendor' });
       Object.assign(styles, converted.styles);
       sheets[server.sheetId] = converted.sheet;
       this.idMap.set(server.sheetId, server.sheetId);
@@ -1962,6 +1962,10 @@ export class SheetController {
         const locked = hint?.cols.has(col.id) ? hint.cols.get(col.id)! : col.owner !== 'VENDOR';
         if (!col.id) {
           columnsCfg[c] = { text: `${colLetters(c)} 🔒` }; // an empty spare column: icon only, no colour
+          continue;
+        }
+        if ((sheet.columnData?.[c]?.custom as { vendorComment?: boolean } | undefined)?.vendorComment && !locked) {
+          columnsCfg[c] = { text: `${colLetters(c)} 🔓 · ${col.header}`, backgroundColor: OPEN_HEADER, fontSize: 11 };
           continue;
         }
         if ((sheet.columnData?.[c]?.custom as { adminReview?: boolean } | undefined)?.adminReview) {

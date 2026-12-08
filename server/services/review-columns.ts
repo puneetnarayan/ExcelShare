@@ -8,8 +8,10 @@ import { asDb, audit, lockSheet, touchWorkbook, workingVersion } from './master-
 import { conflict, notFound } from '../http/errors.js';
 import { masterWorkbooks } from '../db/schema/index.js';
 
-export const DEFAULT_REVIEW_HEADER = 'Admin review';
-export const DEFAULT_VENDOR_HEADER = 'Vendor comment';
+export const DEFAULT_REVIEW_HEADER = 'JSW comments dt {{date}}';
+export const DEFAULT_VENDOR_HEADER = 'Vendor comment dt {{date}}';
+/** dd-mm-yyyy in Indian time, e.g. 07-12-2026. */
+export const dateText = (d: Date = new Date()): string => d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' }).replace(/\//g, '-');
 export type ReviewKind = 'admin' | 'vendor';
 const flagOf = (kind: ReviewKind) => (kind === 'admin' ? 'adminReview' : 'vendorComment');
 export const isVendorCommentColumn = (options: unknown): boolean => !!options && typeof options === 'object' && (options as { vendorComment?: unknown }).vendorComment === true;
@@ -21,7 +23,9 @@ export const isReviewColumn = (options: unknown): boolean => !!options && typeof
  * in that vendor's file only. Worksheet revisions are bumped so a stale master editor cannot archive the new column by saving.
  */
 export async function addReviewColumn(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind = 'admin'): Promise<{ added: number }> {
-  const name = (header ?? '').trim() || (kind === 'admin' ? DEFAULT_REVIEW_HEADER : DEFAULT_VENDOR_HEADER);
+  const typed = (header ?? '').trim() || (kind === 'admin' ? DEFAULT_REVIEW_HEADER : DEFAULT_VENDOR_HEADER);
+  // Admin column: {{date}} becomes today's date now. Vendor column: it stays and each vendor sees their own submission date.
+  const name = kind === 'admin' ? typed.replace(/\{\{\s*date\s*\}\}/gi, dateText()) : typed;
   const has = kind === 'admin' ? isReviewColumn : isVendorCommentColumn;
   return db.transaction(async (tx) => {
     const [wb] = await tx.select({ id: masterWorkbooks.id }).from(masterWorkbooks).where(eq(masterWorkbooks.id, masterWorkbookId)).limit(1);

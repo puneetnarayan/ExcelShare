@@ -120,7 +120,7 @@ export function LiveComparisonViewPage() {
   async function changeColumns(action: 'admin' | 'vendor' | 'undo') {
     let name: string | null = null;
     if (action !== 'undo') {
-      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor)' : 'Name of the new vendor column (vendors can write in it)', action === 'admin' ? 'Admin review' : 'Vendor comment');
+      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor). {{date}} becomes today\'s date.' : 'Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor\'s submission date.', action === 'admin' ? 'JSW comments dt {{date}}' : 'Vendor comment dt {{date}}');
       if (name === null) return;
     }
     setAdding(true);
