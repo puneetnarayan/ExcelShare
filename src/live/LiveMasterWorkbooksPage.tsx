@@ -45,6 +45,19 @@ export function LiveMasterWorkbooksPage() {
     setQ(qInput.trim());
   }
 
+  async function setPublished(w: AdminMasterWorkbook, publish: boolean) {
+    setBusy(true);
+    try {
+      await adminApi.updateWorkbook(w.id, { publish });
+      push('success', publish ? `“${w.name}” published.` : `“${w.name}” unpublished. Its data is kept; publish it again at any time.`);
+      reload();
+    } catch (e) {
+      push('error', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function setArchived(w: AdminMasterWorkbook, archived: boolean) {
     setBusy(true);
     try {
@@ -150,6 +163,17 @@ export function LiveMasterWorkbooksPage() {
                   {w.status !== 'ARCHIVED' && (
                     <Button variant="secondary" data-testid={`edit-access-${w.code}`} title="Edit who can open this workbook: add or remove e-mails" onClick={() => setEditing(w)}>
                       Edit
+                    </Button>
+                  )}
+                  {w.status !== 'ARCHIVED' && (
+                    <Button
+                      variant={w.status === 'PUBLISHED' ? 'secondary' : 'primary'}
+                      disabled={busy}
+                      data-testid={`publish-${w.code}`}
+                      title={w.status === 'PUBLISHED' ? 'Take this workbook back to draft' : 'Publish the current saved content'}
+                      onClick={() => void setPublished(w, w.status !== 'PUBLISHED')}
+                    >
+                      {w.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
                     </Button>
                   )}
                   {w.status === 'ARCHIVED' ? (

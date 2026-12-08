@@ -414,6 +414,10 @@ export async function updateWorkbook(db: Database, id: string, input: UpdateWork
       action = 'master_workbook.published';
       changed.push(`version ${patch.currentVersion}`);
       published = { version: patch.currentVersion, changes: await recordVersion(asDb(tx), id, patch.currentVersion, actor.id) };
+    } else if (input.publish === false) {
+      if (wb.status !== 'PUBLISHED') throw conflict('Only a published workbook can be unpublished.');
+      patch.status = 'DRAFT';
+      action = 'master_workbook.unpublished';
     } else if (input.archived === true && wb.status !== 'ARCHIVED') {
       patch.status = 'ARCHIVED';
       patch.archivedAt = new Date();
