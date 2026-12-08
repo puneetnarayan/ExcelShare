@@ -95,6 +95,8 @@ export function trainStates(f: FlowFile, points: number, now: number = Date.now(
   // The round the vendor is in now: after the Admin sent the file back it is the next one, and it is monitored again from "working".
   const round = reopened ? f.round + 1 : Math.max(1, f.round);
   const rework = round > 1;
+  // Once the vendor has submitted, the work step is finished (green).
+  const submittedNow = stage === 'SUBMITTED' || done;
   const startDays = daysBetween(f.assignedAt, f.firstActivityAt);
   const sinceAllotted = daysBetween(f.assignedAt, now);
   const reworkDays = daysBetween(f.lastReopenedAt, reopened ? now : f.submittedAt);
@@ -102,8 +104,9 @@ export function trainStates(f: FlowFile, points: number, now: number = Date.now(
 
   let working: TrainStep;
   if (reopened) working = { tone: 'orange', title: 'Rework', sub: `round ${round} · asked ${reworkDays === 0 ? 'today' : `${dayWord(reworkDays ?? 0)} ago`}` };
-  else if (rework && stage !== 'UNTOUCHED') working = { tone: 'orange', title: 'Rework', sub: `round ${round} · took ${dayWord(reworkDays ?? 0)}` };
+  else if (rework && stage !== 'UNTOUCHED') working = { tone: submittedNow ? 'green' : 'orange', title: submittedNow ? 'Rework done' : 'Rework', sub: `round ${round} · took ${dayWord(reworkDays ?? 0)}` };
   else if (stage === 'UNTOUCHED') working = { tone: 'red', title: 'Not working', sub: sinceAllotted === null ? 'nothing entered yet' : `none yet (${dayWord(sinceAllotted)} since allotted)` };
+  else if (submittedNow) working = { tone: 'green', title: 'Worked', sub: `${f.answered} answer${f.answered === 1 ? '' : 's'} saved${after(startDays)}` };
   else working = { tone: 'amber', title: 'Working', sub: `${f.answered} answer${f.answered === 1 ? '' : 's'} saved${after(startDays)}` };
 
   let submitted: TrainStep;
@@ -119,7 +122,7 @@ export function trainStates(f: FlowFile, points: number, now: number = Date.now(
   const tag = f.round > 1 ? `round ${f.round} · ` : '';
   let approval: TrainStep;
   if (done) approval = { tone: 'green', title: 'Approved', sub: `${tag}${stage === 'ACCEPTED' ? 'confirmed' : progress || 'all closed'}${after(approveDays)}` };
-  else if (stage === 'SUBMITTED') approval = { tone: 'amber', title: f.closed + f.commented > 0 ? 'Under review' : 'Awaiting review', sub: waiting === null ? `${tag}${progress || 'with the Admin'}` : `${tag}${progress ? `${progress} · ` : ''}waiting ${dayWord(waiting)}` };
+  else if (stage === 'SUBMITTED') approval = { tone: 'red', title: f.closed + f.commented > 0 ? 'Under review' : 'Awaiting review', sub: waiting === null ? `${tag}${progress || 'with the Admin'}` : `${tag}${progress ? `${progress} · ` : ''}waiting ${dayWord(waiting)}` };
   else if (reopened) approval = { tone: 'orange', title: 'Changes requested', sub: `${f.commented} comment${f.commented === 1 ? '' : 's'} · round ${f.round}` };
   else approval = { tone: 'grey', title: 'Not yet', sub: '' };
   const closure: TrainStep = done ? { tone: 'green', title: 'Closed', sub: 'final' } : { tone: 'grey', title: 'Open', sub: progress };
@@ -193,4 +196,14 @@ export function vendorsByStage(sel: FlowSelection): Record<FileStage, string[]> 
   }
   for (const k of Object.keys(out) as FileStage[]) out[k].sort((a, b) => a.localeCompare(b));
   return out;
+}
+
+/** Free-text search over a selection: package code/name, vendor code/name or any e-mail address. Empty text keeps everything. */
+export function searchFlow(sel: FlowSelection, text: string): FlowSelection {
+  const q = text.trim().toLowerCase();
+  if (!q) return sel;
+  const pkgHit = new Set(sel.packages.filter((p) => `${p.code} ${p.name} ${p.categoryCode} ${p.categoryName}`.toLowerCase().includes(q)).map((p) => p.id));
+  const files = sel.files.filter((f) => pkgHit.has(f.packageId) || `${f.vendorCode} ${f.vendorName} ${emailsOf(f).join(' ')}`.toLowerCase().includes(q));
+  const keep = new Set([...pkgHit, ...files.map((f) => f.packageId)]);
+  return { packages: sel.packages.filter((p) => keep.has(p.id)), files };
 }

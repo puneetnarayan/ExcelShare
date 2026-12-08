@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDateTime } from '@shared/format-datetime';
 import { api } from '@/lib/api';
+import { adminApi } from '@/lib/admin-api';
 
 interface DbStatus {
   status: string;
@@ -27,13 +28,15 @@ export function formatBytes(n: number): string {
 }
 
 /**
- * Persistent footer: a real database round-trip, repeated every minute while the tab is visible.
+ * Database status in the side panel (it used to be a bar at the bottom of the page): a real database round-trip, repeated every minute while the tab is visible.
  * Everything shown comes from /api/health/db, which never returns credentials or hosts.
  */
-export function StatusBar() {
+export function StatusBar({ open = true }: { open?: boolean }) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const lastOk = useRef<Date | null>(null);
   const inFlight = useRef(false);
+  const planAsked = useRef(false);
+  const [planBytes, setPlanBytes] = useState<number | null>(null);
 
   const check = useCallback(async () => {
     if (inFlight.current) return;
@@ -42,6 +45,11 @@ export function StatusBar() {
       const data = await api.get<DbStatus>('/api/health/db');
       lastOk.current = data.checkedAt ? new Date(data.checkedAt) : new Date();
       setView({ kind: 'ok', data, lastOk: lastOk.current });
+      // Total storage this database may use (the plan limit per project; NEON_PROJECT_LIMIT_GB overrides it). Admin only.
+      if (!planAsked.current) {
+        planAsked.current = true;
+        void adminApi.storageReport().then((r) => setPlanBytes(r.neon.perProjectLimitBytes)).catch(() => undefined);
+      }
     } catch {
       setView({ kind: 'down', lastOk: lastOk.current });
     } finally {
@@ -80,34 +88,47 @@ export function StatusBar() {
   const data = view.kind === 'ok' ? view.data : null;
   const when = view.kind === 'ok' ? view.lastOk : view.kind === 'down' ? view.lastOk : null;
 
+  const used = data?.storageUsedBytes ?? null;
+  const pct = used != null && planBytes ? Math.min(100, (used / planBytes) * 100) : null;
+
   return (
-    <footer
-      role="contentinfo"
-      aria-label="System status"
-      data-testid="status-bar"
-      data-state={state}
-      className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-navy-200 bg-white px-4 py-1.5 text-xs text-navy-700"
-    >
-      <span className="flex items-center gap-1.5 font-medium" role="status">
-        <span className={`inline-block size-2.5 rounded-full ${dot}`} aria-hidden="true" />
-        {label}
-      </span>
-      {data?.databaseType && (
-        <span data-testid="status-db">
-          {data.databaseType}
-          {data.databaseName ? ` · ${data.databaseName}` : ''}
-        </span>
+    <section role="contentinfo" aria-label="System status" data-testid="status-bar" data-state={state} className="shrink-0 border-t border-white/10 px-2 py-2 text-[11px] leading-tight text-navy-200">
+      <p className="flex items-center gap-1.5 font-medium text-white" role="status" title={label}>
+        <span className={`inline-block size-2.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+        {open && label}
+      </p>
+      {open && (
+        <div className="mt-1.5 space-y-1">
+          {data?.databaseType && (
+            <p data-testid="status-db">
+              {data.databaseType}
+              {data.databaseName ? ` · ${data.databaseName}` : ''}
+            </p>
+          )}
+          {used != null && (
+            <div data-testid="status-storage">
+              <p>Storage used: <span className="font-semibold text-white">{formatBytes(used)}</span></p>
+              {planBytes != null && (
+                <>
+                  <p data-testid="status-total">Total storage: <span className="font-semibold text-white">{formatBytes(planBytes)}</span></p>
+                  <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-white/15" role="img" aria-label={`${pct?.toFixed(1)}% of total storage used`}>
+                    <div className="h-full bg-emerald-400" style={{ width: `${pct}%` }} />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {data && data.storageUsedBytes === null && <p>Storage: not available</p>}
+          <p className="text-navy-400" data-testid="status-checked">
+            {when ? `Checked ${formatDateTime(when)}` : state === 'unavailable' ? 'No successful check yet' : ''}
+          </p>
+          {state === 'unavailable' && (
+            <button type="button" className="underline" onClick={() => void check()}>
+              Retry
+            </button>
+          )}
+        </div>
       )}
-      {data && data.storageUsedBytes != null && <span data-testid="status-storage">Storage used: {formatBytes(data.storageUsedBytes)}</span>}
-      {data && data.storageUsedBytes === null && <span>Storage: not available</span>}
-      <span className="ml-auto text-navy-500" data-testid="status-checked">
-        {when ? `Last successful check: ${formatDateTime(when)}` : state === 'unavailable' ? 'No successful check yet' : ''}
-      </span>
-      {state === 'unavailable' && (
-        <button type="button" className="underline" onClick={() => void check()}>
-          Retry
-        </button>
-      )}
-    </footer>
+    </section>
   );
 }

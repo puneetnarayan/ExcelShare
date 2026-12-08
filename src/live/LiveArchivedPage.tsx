@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -9,7 +10,7 @@ import { errorMessage, useLoad } from '@/lib/use-load';
 import { ToastRegion, useToasts } from './editor/toasts';
 import { ErrorNote } from './ui';
 
-type Kind = 'workbook' | 'vendor' | 'category';
+type Kind = 'workbook' | 'vendor' | 'category' | 'user';
 interface Item {
   kind: Kind;
   id: string;
@@ -17,11 +18,12 @@ interface Item {
   name: string;
   detail: string;
 }
-const KIND_LABEL: Record<Kind, string> = { workbook: 'master workbook', vendor: 'vendor', category: 'package' };
+const KIND_LABEL: Record<Kind, string> = { workbook: 'master workbook', vendor: 'vendor', category: 'package', user: 'user' };
 const WARNING: Record<Kind, string> = {
   workbook: 'This removes the master workbook, every vendor copy of it, everything the vendors entered, the assignments, the access list and the change history.',
   vendor: 'This removes the vendor, its workbooks and everything it entered, its assignments and its user accounts.',
   category: 'This removes the package, every master workbook in it, all vendor copies and everything the vendors entered, and the change history.',
+  user: 'This removes only this user account (the vendor and its workbooks stay). Nothing else is deleted.',
 };
 
 /** Archived items (workbooks, vendors, packages): restore them, or delete them permanently. */
@@ -29,6 +31,10 @@ export function LiveArchivedPage() {
   const workbooks = useLoad(() => adminApi.listMasterWorkbooks({ status: 'ARCHIVED' }), []);
   const vendors = useLoad(() => adminApi.listVendors(undefined, 'ARCHIVED'), []);
   const categories = useLoad(() => adminApi.listCategories(), []);
+  const users = useLoad(() => adminApi.archivedUsers(), []);
+  const [params] = useSearchParams();
+  const type = params.get('type') ?? 'all';
+  const [query, setQuery] = useState('');
   const [purging, setPurging] = useState<Item | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { toasts, push, dismiss } = useToasts();
@@ -37,17 +43,24 @@ export function LiveArchivedPage() {
     workbooks.reload();
     vendors.reload();
     categories.reload();
+    users.reload();
   };
 
   const wb: Item[] = (workbooks.data?.workbooks ?? []).filter((w) => w.status === 'ARCHIVED').map((w) => ({ kind: 'workbook', id: w.id, code: w.code, name: w.name, detail: `${w.categoryName} · ${w.sheetCount} sheet${w.sheetCount === 1 ? '' : 's'}` }));
   const vn: Item[] = (vendors.data?.vendors ?? []).filter((v) => v.status === 'ARCHIVED').map((v) => ({ kind: 'vendor', id: v.id, code: v.code, name: v.name, detail: v.contactEmail ?? '' }));
   const pk: Item[] = (categories.data?.categories ?? []).filter((c) => c.status === 'ARCHIVED').map((c) => ({ kind: 'category', id: c.id, code: c.code, name: c.name, detail: `${c.workbookCount} workbook${c.workbookCount === 1 ? '' : 's'}` }));
 
+  const us: Item[] = (users.data?.users ?? []).map((u) => ({ kind: 'user', id: u.id, code: u.email, name: u.displayName, detail: u.vendorName ? `${u.vendorName} (${u.vendorCode})` : '' }));
+  const q = query.trim().toLowerCase();
+  const pick = (items: Item[]) => (q ? items.filter((i) => `${i.name} ${i.code} ${i.detail}`.toLowerCase().includes(q)) : items);
+  const show = (k: string) => type === 'all' || type === k;
+
   async function restore(i: Item) {
     setError(null);
     try {
       if (i.kind === 'workbook') await adminApi.updateWorkbook(i.id, { archived: false });
       else if (i.kind === 'vendor') await adminApi.updateVendor(i.id, { status: 'ACTIVE' });
+      else if (i.kind === 'user') await adminApi.updateUser(i.id, { isActive: true });
       else await adminApi.updateCategory(i.id, { status: 'ACTIVE' });
       push('success', `“${i.name}” restored.`);
       reloadAll();
@@ -60,9 +73,14 @@ export function LiveArchivedPage() {
     <>
       <PageHeader title="Archived" description="Items you deleted from the lists wait here. Restore them, or delete them permanently." />
       <ErrorNote message={error ?? workbooks.error ?? vendors.error ?? categories.error} />
-      <Section title="Master workbooks" items={wb} loading={workbooks.loading} onRestore={restore} onPurge={setPurging} />
-      <Section title="Vendors" items={vn} loading={vendors.loading} onRestore={restore} onPurge={setPurging} />
-      <Section title="Packages" items={pk} loading={categories.loading} onRestore={restore} onPurge={setPurging} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search archived items" aria-label="Search archived items" data-testid="archived-search" className="h-8 w-64 rounded-md border border-navy-200 px-2 text-sm" />
+        <span className="text-xs text-navy-500">Choose Packages, Vendors, Master workbooks or Users under Archived in the left menu.</span>
+      </div>
+      {show('package') && <Section title="Packages" items={pick(pk)} loading={categories.loading} onRestore={restore} onPurge={setPurging} />}
+      {show('vendor') && <Section title="Vendors" items={pick(vn)} loading={vendors.loading} onRestore={restore} onPurge={setPurging} />}
+      {show('workbook') && <Section title="Master workbooks" items={pick(wb)} loading={workbooks.loading} onRestore={restore} onPurge={setPurging} />}
+      {show('user') && <Section title="Users" items={pick(us)} loading={users.loading} onRestore={restore} onPurge={setPurging} />}
       {purging && (
         <PurgeDialog
           item={purging}
@@ -149,6 +167,7 @@ function PurgeDialog({ item, onCancel, onDone }: { item: Item; onCancel: () => v
     try {
       if (item.kind === 'workbook') await adminApi.purgeWorkbook(item.id, typed);
       else if (item.kind === 'vendor') await adminApi.purgeVendor(item.id, typed);
+      else if (item.kind === 'user') await adminApi.purgeUser(item.id, typed);
       else await adminApi.purgeCategory(item.id, typed);
       onDone();
     } catch (e) {
@@ -164,7 +183,7 @@ function PurgeDialog({ item, onCancel, onDone }: { item: Item; onCancel: () => v
         </h2>
         <p className="mt-2 text-sm text-navy-700">{WARNING[item.kind]} This cannot be undone.</p>
         <label className="mt-3 block text-sm text-navy-700">
-          Type <span className="font-mono font-semibold">{item.code}</span> to confirm
+          Type <span className="font-mono font-semibold">{item.code}</span> ({item.kind === 'user' ? 'the e-mail' : 'the code'}) to confirm
           <input ref={input} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ok && !busy && void go()} data-testid="purge-confirm" className="mt-1 h-8 w-full rounded-md border border-navy-200 px-2 font-mono text-sm" autoComplete="off" />
         </label>
         <ErrorNote message={error} />

@@ -86,6 +86,8 @@ export const adminApi = {
   resetUserPassword: (id: string) =>
     api.post<{ user: AdminUser; temporaryPassword: string }>(`/api/admin/users/${id}/reset-password`),
 
+  archivedUsers: () => api.get<{ users: { id: string; email: string; displayName: string; vendorId: string | null; vendorCode: string | null; vendorName: string | null }[] }>('/api/admin/archived-users'),
+  purgeUser: (id: string, confirm: string) => api.delete<{ deleted: true; code: string; name: string }>(`/api/admin/users/${id}`, { confirm }),
   purgeVendor: (id: string, confirm: string) => api.delete<{ deleted: true; code: string; name: string }>(`/api/admin/vendors/${id}`, { confirm }),
   purgeCategory: (id: string, confirm: string) => api.delete<{ deleted: true; code: string; name: string }>(`/api/admin/categories/${id}`, { confirm }),
   purgeWorkbook: (id: string, confirm: string) => api.delete<{ deleted: true; code: string; name: string }>(`/api/admin/master-workbooks/${id}`, { confirm }),
