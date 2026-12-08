@@ -96,9 +96,8 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [toolsOpen, setToolsOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
   const [colourOpen, setColourOpen] = useState(false);
-  // Compact view is the default for vendors; the button then reads "Uncompact". The Admin editing the master sees the real widths
-  // (what is dragged or typed is what is saved and shown again on the next open).
-  const [compact, setCompact] = useState(mode !== 'admin');
+  // Compact view is the default everywhere; the button then reads "Uncompact".
+  const [compact, setCompact] = useState(true);
   // Width (px) of the columns after the frozen ones: one value per signed-in user, remembered on this device.
   const widthKey = userId ? `bhq.laterColumnWidth.${userId}` : null;
   const [laterWidth, setLaterWidth] = useState<string>(() => {
@@ -149,7 +148,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         if (cancelled) return;
         const stored = Number(laterWidth);
         if (stored > 0) c.setLaterColumnWidth(stored, { apply: false });
-        c.setCompact(mode !== 'admin', { silent: true });
+        c.setCompact(true, { silent: true });
         setPanelController(c);
         const took = secondsSincePress();
         setLoadedIn(took);
