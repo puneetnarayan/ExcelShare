@@ -279,6 +279,9 @@ export async function flowReport(db: Database, departmentId: string | null = nul
         from submissions order by vendor_workbook_id, round_number desc`),
   );
   const subBy = new Map(subs.map((s) => [String(s.id), s]));
+  const reopened = new Map(
+    rowsOf(await db.execute(sql`select vendor_workbook_id as id, max(reopened_at) as at from submissions where reopened_at is not null group by 1`)).map((r) => [String(r.id), r.at ? new Date(r.at as string).toISOString() : null]),
+  );
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
   const files: FlowFile[] = conn.assignments.map((a) => {
     const wb = wbByAssignment.get(a.assignmentId);
@@ -300,6 +303,7 @@ export async function flowReport(db: Database, departmentId: string | null = nul
       firstActivityAt: wb ? (answered.get(wb.id)?.first ?? null) : null,
       lastReviewAt: wb ? (lastReview.get(wb.id) ?? null) : null,
       lastActivityAt: iso(wb?.lastActivityAt),
+      lastReopenedAt: wb ? (reopened.get(wb.id) ?? null) : null,
       round: sub ? Number(sub.round) : 0,
       submittedAt: iso(sub?.submitted_at),
       reviewedAt: iso(sub?.reviewed_at),

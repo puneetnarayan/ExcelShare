@@ -60,7 +60,7 @@ export function selectFlow(r: FlowReport, by: FlowBy, value: string): FlowSelect
 
 export const pointsOf = (r: FlowSelection, f: FlowFile): number => r.packages.find((p) => p.id === f.packageId)?.points ?? 0;
 
-export type Tone = 'green' | 'red' | 'blue' | 'amber' | 'grey';
+export type Tone = 'green' | 'red' | 'blue' | 'amber' | 'orange' | 'grey';
 export interface TrainStep {
   tone: Tone;
   title: string;
@@ -91,28 +91,37 @@ export function trainStates(f: FlowFile, points: number, now: number = Date.now(
   const stage = stageOf(f, points);
   const done = stage === 'CLOSED' || stage === 'ACCEPTED';
   const progress = points ? `${f.closed}/${points} closed` : '';
+  const reopened = stage === 'REOPENED';
+  // The round the vendor is in now: after the Admin sent the file back it is the next one, and it is monitored again from "working".
+  const round = reopened ? f.round + 1 : Math.max(1, f.round);
+  const rework = round > 1;
   const startDays = daysBetween(f.assignedAt, f.firstActivityAt);
   const sinceAllotted = daysBetween(f.assignedAt, now);
-  const working: TrainStep =
-    stage === 'UNTOUCHED'
-      ? { tone: 'red', title: 'Not working', sub: sinceAllotted === null ? 'nothing entered yet' : `none yet (${dayWord(sinceAllotted)} since allotted)` }
-      : { tone: 'green', title: 'Working', sub: `${f.answered} answer${f.answered === 1 ? '' : 's'} saved${after(startDays)}` };
-  const submitted: TrainStep =
-    stage === 'REOPENED'
-      ? { tone: 'amber', title: 'Reopened', sub: `round ${f.round || 1} sent back` }
-      : f.round > 0 || stage === 'SUBMITTED' || done
-        ? { tone: 'green', title: 'Submitted', sub: f.round ? `round ${f.round}` : 'by the vendor' }
-        : { tone: 'grey', title: 'Not submitted', sub: '' };
+  const reworkDays = daysBetween(f.lastReopenedAt, reopened ? now : f.submittedAt);
+  const workDays = daysBetween(f.firstActivityAt, f.submittedAt);
+
+  let working: TrainStep;
+  if (reopened) working = { tone: 'orange', title: 'Rework', sub: `round ${round} · asked ${reworkDays === 0 ? 'today' : `${dayWord(reworkDays ?? 0)} ago`}` };
+  else if (rework && stage !== 'UNTOUCHED') working = { tone: 'orange', title: 'Rework', sub: `round ${round} · took ${dayWord(reworkDays ?? 0)}` };
+  else if (stage === 'UNTOUCHED') working = { tone: 'red', title: 'Not working', sub: sinceAllotted === null ? 'nothing entered yet' : `none yet (${dayWord(sinceAllotted)} since allotted)` };
+  else working = { tone: 'amber', title: 'Working', sub: `${f.answered} answer${f.answered === 1 ? '' : 's'} saved${after(startDays)}` };
+
+  let submitted: TrainStep;
+  if (reopened) submitted = { tone: 'grey', title: 'Not re-submitted', sub: `round ${round} pending` };
+  else if (f.round > 0 || stage === 'SUBMITTED' || done) {
+    const d = f.round > 1 ? reworkDays : workDays;
+    submitted = { tone: 'green', title: 'Submitted', sub: `round ${Math.max(1, f.round)}${d === null ? '' : f.round > 1 ? ` · ${dayWord(d)} of rework` : after(d)}` };
+  } else submitted = { tone: 'grey', title: 'Not submitted', sub: '' };
+
   const approvedAt = stage === 'ACCEPTED' ? (f.reviewedAt ?? f.lastReviewAt) : f.lastReviewAt;
   const approveDays = daysBetween(f.submittedAt, approvedAt);
   const waiting = daysBetween(f.submittedAt, now);
-  const approval: TrainStep = done
-    ? { tone: 'green', title: 'Approved', sub: `${stage === 'ACCEPTED' ? 'confirmed' : progress || 'all closed'}${after(approveDays)}` }
-    : stage === 'SUBMITTED'
-      ? { tone: 'blue', title: f.closed + f.commented > 0 ? 'Under review' : 'Awaiting review', sub: waiting === null ? progress || 'with the Admin' : `${progress ? `${progress} · ` : ''}waiting ${dayWord(waiting)}` }
-      : stage === 'REOPENED'
-        ? { tone: 'amber', title: 'Comments sent', sub: `${f.commented} comment${f.commented === 1 ? '' : 's'}` }
-        : { tone: 'grey', title: 'Not yet', sub: '' };
+  const tag = f.round > 1 ? `round ${f.round} · ` : '';
+  let approval: TrainStep;
+  if (done) approval = { tone: 'green', title: 'Approved', sub: `${tag}${stage === 'ACCEPTED' ? 'confirmed' : progress || 'all closed'}${after(approveDays)}` };
+  else if (stage === 'SUBMITTED') approval = { tone: 'amber', title: f.closed + f.commented > 0 ? 'Under review' : 'Awaiting review', sub: waiting === null ? `${tag}${progress || 'with the Admin'}` : `${tag}${progress ? `${progress} · ` : ''}waiting ${dayWord(waiting)}` };
+  else if (reopened) approval = { tone: 'orange', title: 'Changes requested', sub: `${f.commented} comment${f.commented === 1 ? '' : 's'} · round ${f.round}` };
+  else approval = { tone: 'grey', title: 'Not yet', sub: '' };
   const closure: TrainStep = done ? { tone: 'green', title: 'Closed', sub: 'final' } : { tone: 'grey', title: 'Open', sub: progress };
   return { working, submitted, approval, closure };
 }

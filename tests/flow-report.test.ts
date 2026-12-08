@@ -65,15 +65,15 @@ describe('flow report', () => {
 });
 
 describe('train steps', () => {
-  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: null, firstActivityAt: null, lastReviewAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
-  it('red when not working, green when working, then submitted, approval and closure', () => {
+  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: null, firstActivityAt: null, lastReviewAt: null, lastReopenedAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
+  it('red when not working, amber when working, then submitted, approval and closure', () => {
     expect(trainStates(base, 4).working.tone).toBe('red');
     const working = trainStates({ ...base, answered: 2, status: 'IN_PROGRESS' }, 4);
-    expect([working.working.tone, working.submitted.tone, working.approval.tone]).toEqual(['green', 'grey', 'grey']);
+    expect([working.working.tone, working.submitted.tone, working.approval.tone]).toEqual(['amber', 'grey', 'grey']);
     const sent = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, closed: 1 }, 4);
-    expect([sent.submitted.tone, sent.approval.title, sent.approval.sub, sent.closure.title]).toEqual(['green', 'Under review', '1/4 closed', 'Open']);
+    expect([sent.submitted.tone, sent.approval.tone, sent.approval.title, sent.approval.sub, sent.closure.title]).toEqual(['green', 'amber', 'Under review', '1/4 closed', 'Open']);
     const back = trainStates({ ...base, answered: 2, status: 'REOPENED', round: 1, commented: 2 }, 4);
-    expect([back.submitted.title, back.approval.tone]).toEqual(['Reopened', 'amber']);
+    expect([back.working.title, back.working.tone, back.submitted.title, back.approval.title, back.approval.tone]).toEqual(['Rework', 'orange', 'Not re-submitted', 'Changes requested', 'orange']);
     const done = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, closed: 4 }, 4);
     expect([done.approval.title, done.closure.title]).toEqual(['Approved', 'Closed']);
   });
@@ -81,7 +81,7 @@ describe('train steps', () => {
 
 
 describe('statistics for the clicked package or vendor', () => {
-  const file = (o: Record<string, unknown>) => ({ assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p1', vendorId: 'v1', vendorCode: 'V1', vendorName: 'V1', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: null, firstActivityAt: null, lastReviewAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0, ...o });
+  const file = (o: Record<string, unknown>) => ({ assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p1', vendorId: 'v1', vendorCode: 'V1', vendorName: 'V1', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: null, firstActivityAt: null, lastReviewAt: null, lastReopenedAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0, ...o });
   const pkg = (id: string, points: number) => ({ id, code: id, name: id, status: 'PUBLISHED', version: 1, categoryCode: 'C', categoryName: 'C', points });
   const sel = {
     packages: [pkg('p1', 4), pkg('p2', 2)],
@@ -104,7 +104,7 @@ describe('statistics for the clicked package or vendor', () => {
 });
 
 describe('days in the train', () => {
-  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: '2026-12-01T00:00:00Z', firstActivityAt: null, lastReviewAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
+  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: '2026-12-01T00:00:00Z', firstActivityAt: null, lastReviewAt: null, lastReopenedAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
   const now = Date.parse('2026-12-08T12:00:00Z');
   it('counts whole days and writes them in brackets', () => {
     expect(daysBetween('2026-12-01T00:00:00Z', '2026-12-06T23:00:00Z')).toBe(5);
@@ -117,5 +117,19 @@ describe('days in the train', () => {
     expect(trainStates(sent, 4, now).approval.sub).toBe('0/4 closed · waiting 3 days');
     const approved = trainStates({ ...sent, closed: 4, lastReviewAt: '2026-12-07T08:00:00Z' }, 4, now);
     expect(approved.approval.sub).toBe('4/4 closed (after 2 days)');
+  });
+});
+
+describe('submitted days and rework rounds', () => {
+  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'SUBMITTED', answered: 3, lastActivityAt: null, assignedAt: '2026-12-01T00:00:00Z', firstActivityAt: '2026-12-02T00:00:00Z', lastReviewAt: null, lastReopenedAt: null, round: 1, submittedAt: '2026-12-07T00:00:00Z', reviewedAt: null, closed: 0, commented: 0 };
+  const now = Date.parse('2026-12-10T00:00:00Z');
+  it('submitted shows the days from starting work to submitting', () => {
+    expect(trainStates(base, 4, now).submitted.sub).toBe('round 1 (after 5 days)');
+  });
+  it('after the Admin asks for changes the file is monitored again: Rework, then re-submitted with the rework days', () => {
+    const sentBack = trainStates({ ...base, status: 'REOPENED', commented: 3, lastReopenedAt: '2026-12-08T00:00:00Z' }, 4, now);
+    expect([sentBack.working.title, sentBack.working.sub, sentBack.submitted.title, sentBack.submitted.sub, sentBack.approval.sub]).toEqual(['Rework', 'round 2 · asked 2 days ago', 'Not re-submitted', 'round 2 pending', '3 comments · round 1']);
+    const again = trainStates({ ...base, round: 2, submittedAt: '2026-12-09T00:00:00Z', lastReopenedAt: '2026-12-08T00:00:00Z' }, 4, now);
+    expect([again.working.title, again.working.sub, again.submitted.sub, again.approval.sub]).toEqual(['Rework', 'round 2 · took 1 day', 'round 2 · 1 day of rework', 'round 2 · 0/4 closed · waiting 1 day']);
   });
 });
