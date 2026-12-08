@@ -264,4 +264,6 @@ export interface VendorSheetDocument {
   changed?: { r: number; c: number }[];
   /** Colour (hex) for the cells this vendor changes. */
   changeColour?: string;
+  /** Admin view only: cells the vendor wrote or changed since the Admin's last decision on this file (shown in the vendor's colour). */
+  edited?: { r: number; c: number }[];
 }

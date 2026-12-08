@@ -48,7 +48,8 @@ export function LiveComparisonViewPage() {
     // Versions move on after each save; keep the newest ones, but never forget cells that are queued.
     for (const [k, t] of build.targets) {
       const cur = targets.current.get(k);
-      if (!cur || t.ver >= cur.ver) targets.current.set(k, t);
+      // A column that was undone and added again has a new id: the old target must not survive, or its save fails with "Cell not found".
+      if (!cur || cur.columnId !== t.columnId || cur.rowId !== t.rowId || cur.vendorWorkbookId !== t.vendorWorkbookId || t.ver >= cur.ver) targets.current.set(k, t);
     }
   }, [build.targets]);
   const flushRef = useRef<() => Promise<void>>(() => Promise.resolve());
@@ -71,6 +72,12 @@ export function LiveComparisonViewPage() {
       setSave({ phase: 'saved' });
       reload(); // refreshes the counts in the Review panel
     } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        // The column was removed or replaced (Undo / add again): reload the layout instead of retrying a cell that no longer exists.
+        reload();
+        setSave({ phase: 'error', message: 'That comment column was changed, so the page was refreshed. Please type the comment again.' });
+        return;
+      }
       for (const [k, v] of batch) if (!queued.current.has(k)) queued.current.set(k, v); // keep for a retry
       const conflict = e instanceof ApiError && e.status === 409;
       setSave({ phase: 'error', message: conflict ? 'Changed elsewhere - reload this page to see the latest.' : errorMessage(e) });
@@ -120,7 +127,7 @@ export function LiveComparisonViewPage() {
   async function changeColumns(action: 'admin' | 'vendor' | 'undo') {
     let name: string | null = null;
     if (action !== 'undo') {
-      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor). {{date}} becomes today\'s date.' : 'Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor\'s submission date.', action === 'admin' ? 'JSW comments dt {{date}}' : 'Vendor comment dt {{date}}');
+      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor). {{date}} becomes today\'s date and time (dd-mm-yy hh:mm).' : 'Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor\'s submission date and time.', action === 'admin' ? 'JSW comments dt: {{date}}' : 'Vendor comment dt: {{date}}');
       if (name === null) return;
     }
     setAdding(true);

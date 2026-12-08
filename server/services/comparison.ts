@@ -1,3 +1,4 @@
+import { stampText } from '../../shared/stamp.js';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { isPointClosed } from '../../shared/compare-status.js';
 import type { CellScalar } from '../../shared/cell-values.js';
@@ -161,9 +162,11 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const wbIds = picked.map((r) => r.vendorWorkbookId);
   const latest = new Map<string, ComparisonVendor['submission']>();
   const sheetIdByWbSheet = new Map<string, string>(); // `${vendorWorkbookId}|${masterSheetId}` -> vendor_sheet id
-  const responsesBySheet = new Map<string, Map<string, { value: CellScalar; version: number }>>(); // vendor_sheet id -> `${row}|${col}`
+  const submitTimes = new Map<string, number[]>(); // vendor workbook -> submission times, oldest first
+  const responsesBySheet = new Map<string, Map<string, { value: CellScalar; version: number; at: number }>>(); // vendor_sheet id -> `${row}|${col}`
   if (wbIds.length) {
     const subs = await db.select().from(submissions).where(inArray(submissions.vendorWorkbookId, wbIds)).orderBy(desc(submissions.roundNumber));
+    for (const s of [...subs].reverse()) submitTimes.set(s.vendorWorkbookId, [...(submitTimes.get(s.vendorWorkbookId) ?? []), s.submittedAt.getTime()]);
     for (const s of subs) if (!latest.has(s.vendorWorkbookId)) latest.set(s.vendorWorkbookId, { round: s.roundNumber, status: s.status, submittedAt: s.submittedAt.toISOString() });
     const vsRows = await db
       .select({ id: vendorSheets.id, vendorWorkbookId: vendorSheets.vendorWorkbookId, masterSheetId: vendorSheets.masterSheetId })
@@ -175,7 +178,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       for (const r of resp) {
         let m = responsesBySheet.get(r.vendorSheetId);
         if (!m) responsesBySheet.set(r.vendorSheetId, (m = new Map()));
-        m.set(`${r.masterRowId}|${r.masterColumnId}`, { value: r.value as CellScalar, version: r.version });
+        m.set(`${r.masterRowId}|${r.masterColumnId}`, { value: r.value as CellScalar, version: r.version, at: r.updatedAt.getTime() });
       }
     }
   }
@@ -210,9 +213,19 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     const cellByPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
     // Excel-style view: frozen identifier columns of the master + the last 3 filled cells of each vendor's row.
     const reviewCol = doc.columns.find((c) => c.adminReview);
+    const commentCol = doc.columns.find((c) => c.vendorComment);
+    // A vendor comment column's date is the day (and time) that vendor SUBMITTED what they wrote in it; empty until then.
+    const commentDates = picked.map((p) => {
+      if (!commentCol) return '';
+      const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
+      let work = 0;
+      for (const [k, v] of vsId ? (responsesBySheet.get(vsId) ?? new Map()) : []) if (k.endsWith(`|${commentCol.id}`)) work = Math.max(work, v.at);
+      const at = work ? (submitTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= work) : undefined;
+      return at === undefined ? '' : stampText(new Date(at));
+    });
     const frozenFallback = doc.config.freezeColumns <= 0;
     const frozenCount = Math.min(doc.columns.length, frozenFallback ? 1 : doc.config.freezeColumns);
-    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, review: reviewCol ? { columnId: reviewCol.id, header: reviewCol.header } : null, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
+    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, review: reviewCol ? { columnId: reviewCol.id, header: reviewCol.header } : null, comment: commentCol ? { columnId: commentCol.id, header: commentCol.header, dates: commentDates } : null, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
     const useStyle = (key: string | null | undefined): string | null => {
       if (!key || !doc.styles[key]) return null;
       gridSheet.styles![key] = doc.styles[key] as Record<string, unknown>;
@@ -242,7 +255,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
         const found: ComparisonGridCell[] = [];
         for (let c = doc.columns.length - 1; c >= frozenCount && found.length < GRID_MAX_CELLS; c--) {
           const col = doc.columns[c]!;
-          if (col.adminReview) continue; // shown as its own editable cell
+          if (col.adminReview || col.vendorComment) continue; // shown as their own cells
           const m = cellByPos.get(`${r}|${c}`);
           const access = effectiveCellAccess(col, row, m?.p ?? null);
           if (!access.visible) continue;
@@ -264,6 +277,12 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
         const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${reviewCol.id}`) : undefined;
         return { v: (resp && !isEmpty(resp.value) ? resp.value : null) as CompareValue, ver: resp?.version ?? 0 };
       });
+      const comments = picked.map((p) => {
+        if (!commentCol) return null;
+        const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
+        const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${commentCol.id}`) : undefined;
+        return (resp && !isEmpty(resp.value) ? resp.value : null) as CompareValue;
+      });
       if (needsClosing) {
         perVendor.forEach((cells, vi) => {
           rowStats[vi]!.total++;
@@ -276,12 +295,12 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
           if (last && isPointClosed(last.v) && last.byAdmin) rowStats[vi]!.closed++;
         });
       }
-      if (frozen.every((v) => v === null) && perVendor.every((x) => x.length === 0) && !reviews.some((x) => x && x.v !== null)) continue; // nothing in this row
+      if (frozen.every((v) => v === null) && perVendor.every((x) => x.length === 0) && !reviews.some((x) => x && x.v !== null) && comments.every((x) => x === null)) continue; // nothing in this row
       if (gridSheet.rows.length >= MAX_COMPARISON_LINES) {
         gridSheet.truncated = true;
         continue;
       }
-      gridSheet.rows.push({ rowId: row.id, frozen, frozenStyles, frozenChanged, vendors: perVendor, ...(reviewCol ? { reviews } : {}) });
+      gridSheet.rows.push({ rowId: row.id, frozen, frozenStyles, frozenChanged, vendors: perVendor, ...(reviewCol ? { reviews } : {}), ...(commentCol ? { comments } : {}) });
     }
     grid.push(gridSheet);
     for (let r = 0; r < doc.rows.length; r++) {

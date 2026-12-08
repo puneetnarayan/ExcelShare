@@ -1,12 +1,12 @@
 import { compareWorkbook } from './comparison.js';
 import { overlayWorkDates } from './work-dates.js';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { effectiveCellAccess, type CellSettings, type SaveVendorResponsesInput, type VendorSheetDocument, type VendorCell } from '../../shared/sheet-document.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { AdminVendorWorkbookDetail, ReviewInput, SubmissionHistoryItem } from '../../shared/schemas/review.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
-import { masterWorkbooks, procurementCategories, submissions, users, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
+import { cellChangeHistory, masterWorkbooks, procurementCategories, vendorAssignments, submissions, users, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
 import { conflict, notFound } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
@@ -117,7 +117,28 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
       cells.push(out);
     }
   }
-  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: master.config };
+  // Cells the vendor wrote or changed since the Admin's last decision (or since allotment): last writer of the cell is not the Admin.
+  let since = wb.createdAt;
+  for (const sub of await db.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id))) for (const d of [sub.reviewedAt, sub.reopenedAt]) if (d && d > since) since = d;
+  const rowIdx = new Map(rows.map((r, i) => [r.id, i]));
+  const colIdx = new Map(columns.map((c, i) => [c.id, i]));
+  const last = new Map<string, { vendor: boolean; at: Date }>();
+  const hist = await db
+    .select({ row: cellChangeHistory.rowId, col: cellChangeHistory.columnId, role: cellChangeHistory.changedByRole, at: cellChangeHistory.createdAt })
+    .from(cellChangeHistory)
+    .where(and(eq(cellChangeHistory.scope, 'VENDOR'), eq(cellChangeHistory.vendorWorkbookId, wb.id)))
+    .orderBy(asc(cellChangeHistory.createdAt), asc(cellChangeHistory.id));
+  for (const h of hist) last.set(`${h.row}|${h.col}`, { vendor: h.role !== 'ADMIN', at: h.at });
+  const edited: { r: number; c: number }[] = [];
+  for (const [k, v] of last) {
+    if (!v.vendor || v.at <= since) continue;
+    const [rid, cid] = k.split('|') as [string, string];
+    const r = rowIdx.get(rid);
+    const c = colIdx.get(cid);
+    if (r !== undefined && c !== undefined) edited.push({ r, c });
+  }
+  const [assignment] = await db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1);
+  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: master.config, edited, ...(assignment?.changeColour ? { changeColour: assignment.changeColour } : {}) };
 }
 
 export async function saveAdminVendorResponses(db: Database, admin: SessionUser, vendorWorkbookId: string, masterSheetId: string, input: SaveVendorResponsesInput, meta: AuditMeta) {
