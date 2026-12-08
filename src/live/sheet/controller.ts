@@ -41,6 +41,10 @@ import {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const COMPACT_ROW_HEIGHT = 18; // compact view: one-line and empty rows
+const COMPACT_FACTOR = 0.72;
+const COMPACT_MIN_WIDTH = 96;
+/** The width the compact view shows for a stored width. */
+const compactWidth = (orig: number) => (Math.max(COMPACT_MIN_WIDTH, Math.round(orig * COMPACT_FACTOR)) < orig ? Math.max(COMPACT_MIN_WIDTH, Math.round(orig * COMPACT_FACTOR)) : orig);
 const MERGED_CHAR_PX = 5.8; // average character width of Calibri 9 on screen (merged-cell row fitting)
 const MERGED_LINE_PX = 15;
 const SINGLE_LINE_MAX = 26; // rows up to this height (the default is 24) count as one line
@@ -1018,7 +1022,14 @@ export class SheetController {
     return {
       col: (id, w) => {
         const a = ap.cols.get(id);
-        return a && a.applied === w ? a.orig : w;
+        if (a && a.applied === w) return a.orig;
+        // A width the Admin set by hand while the view is compact: store the width that this view shows as exactly that, so it
+        // comes back unchanged the next time the workbook is opened.
+        if (this.compactOn && w > COMPACT_MIN_WIDTH) {
+          const o = Math.round(w / COMPACT_FACTOR);
+          for (const cand of [o, o - 1, o + 1, o - 2, o + 2]) if (compactWidth(cand) === w) return cand;
+        }
+        return w;
       },
       row: (id, h) => {
         const a = ap.rows.get(id);
@@ -1163,7 +1174,7 @@ export class SheetController {
       const orig = was && was.applied === cur ? was.orig : cur;
       let applied = orig;
       if (this.laterWidth !== null && idx >= frozen) applied = this.laterWidth;
-      else if (this.compactOn) applied = Math.max(96, Math.round(orig * 0.72)) < orig ? Math.max(96, Math.round(orig * 0.72)) : orig;
+      else if (this.compactOn) applied = compactWidth(orig);
       if (applied === orig) ap.cols.delete(id);
       else ap.cols.set(id, { orig, applied });
       if (applied !== cur) fSheet.setColumnWidth(idx, applied);
