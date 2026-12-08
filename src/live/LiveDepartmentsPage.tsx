@@ -1,3 +1,4 @@
+import { blurSave } from '@/lib/blur-save';
 import { useState, type FormEvent } from 'react';
 import type { DepartmentAdminRow, DepartmentRow } from '@shared/schemas/department';
 import { Badge, statusTone } from '@/components/ui/Badge';
@@ -118,6 +119,7 @@ function RenameCell({ d, onSave }: { d: DepartmentRow; onSave: (name: string) =>
   return (
     <form
       className="flex items-center gap-1.5"
+      onBlur={(e) => blurSave(e, { dirty: name.trim() !== d.name, wholeForm: true })}
       onSubmit={(e) => {
         e.preventDefault();
         void onSave(name.trim()).then(() => setEditing(false));
@@ -273,7 +275,7 @@ function EditAdmin({ a, onSave, onCancel }: { a: DepartmentAdminRow; onSave: (v:
   const [displayName, setDisplayName] = useState(a.displayName);
   const [email, setEmail] = useState(a.email);
   return (
-    <form className="flex flex-wrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void onSave({ displayName: displayName.trim(), email: email.trim() }); }}>
+    <form className="flex flex-wrap items-center gap-1.5" onBlur={(e) => blurSave(e, { dirty: displayName.trim() !== a.displayName || email.trim() !== a.email, wholeForm: true })} onSubmit={(e) => { e.preventDefault(); void onSave({ displayName: displayName.trim(), email: email.trim() }); }}>
       <input className="h-8 rounded-md border border-navy-200 px-2 text-sm" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required minLength={2} />
       <input className="h-8 rounded-md border border-navy-200 px-2 text-sm" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
       <Button type="submit" size="sm">Save</Button>

@@ -1,3 +1,4 @@
+import { blurSave } from '@/lib/blur-save';
 import { useState, type FormEvent } from 'react';
 import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
@@ -266,6 +267,7 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [base, setBase] = useState(form);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
     setSaved(false);
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -273,10 +275,12 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
       await adminApi.updateVendor(vendor.id, form);
+      setBase(form);
       setSaved(true);
       onSaved();
     } catch (err) {
@@ -287,7 +291,7 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
   }
   return (
     <Card title="Vendor details">
-      <form onSubmit={submit} className="space-y-2 p-2">
+      <form onSubmit={submit} onBlur={(e) => blurSave(e, { dirty: JSON.stringify(form) !== JSON.stringify(base) })} className="space-y-2 p-2">
         <ErrorNote message={error} />
         <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 [&_input]:h-8 [&_label]:mb-0.5 [&_label]:text-xs">
           <Field label="Code" title="Changing it renames this vendor's workbooks (e.g. BHQ_PLC_ABB)" value={form.code} onChange={(e) => set('code')({ target: { value: e.target.value.toUpperCase() } })} required />
@@ -315,6 +319,7 @@ function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (em
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
