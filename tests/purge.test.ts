@@ -82,6 +82,21 @@ describe('permanent delete', () => {
     expect(await db.select().from(s.vendors).where(eq(s.vendors.id, basics.siemens.id))).toHaveLength(1);
   });
 
+  it('removes only one archived user, with whatever points at it, and leaves the vendor', async () => {
+    const [u] = await db.insert(s.users).values({ email: 'solo@siemens.test', passwordHash: 'x', displayName: 'Solo', role: 'VENDOR_MEMBER', isActive: true }).returning();
+    await db.insert(s.vendorMembers).values({ userId: u!.id, vendorId: basics.siemens.id });
+    await db.insert(s.activityLogs).values({ action: 'z', entityType: 'x', actorUserId: u!.id });
+    expect((await call('DELETE', `/api/admin/users/${u!.id}`, { confirm: 'solo@siemens.test' })).status).toBe(409);
+    await db.update(s.users).set({ isActive: false }).where(eq(s.users.id, u!.id));
+    const list = await call('GET', '/api/admin/archived-users');
+    expect(list.body.users.map((x: { email: string }) => x.email)).toContain('solo@siemens.test');
+    expect((await call('DELETE', `/api/admin/users/${u!.id}`, { confirm: 'wrong' })).status).toBe(422);
+    expect((await call('DELETE', `/api/admin/users/${u!.id}`, { confirm: 'Solo@Siemens.test' })).status).toBe(200);
+    expect(await db.select().from(s.users).where(eq(s.users.id, u!.id))).toHaveLength(0);
+    expect(await db.select().from(s.activityLogs).where(eq(s.activityLogs.actorUserId, u!.id))).toHaveLength(0);
+    expect(await db.select().from(s.vendors).where(eq(s.vendors.id, basics.siemens.id))).toHaveLength(1);
+  });
+
   it('removes an archived package together with its workbooks', async () => {
     const [cat] = await db.insert(s.procurementCategories).values({ departmentId: graph.dept.id, code: 'CCTV', name: 'CCTV', status: 'ARCHIVED', archivedAt: new Date() }).returning();
     await db.insert(s.masterWorkbooks).values({ categoryId: cat!.id, code: 'BHQ_CCTV_Master', name: 'BHQ CCTV Master' });

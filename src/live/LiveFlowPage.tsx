@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import type { FlowFile, FlowPackage } from '@shared/schemas/reports';
-import { STAGES, STAGE_COLOUR, emailsOf, focusSelection, pointsOf, selectFlow, selectionOptions, stageOf, type FileStage, type FlowBy, type FlowSelection, type Focus } from './flow-model';
+import { STAGES, STAGE_COLOUR, emailsOf, focusSelection, pointsOf, searchFlow, selectFlow, selectionOptions, stageOf, type FlowBy, type FlowSelection, type Focus } from './flow-model';
 import { FlowStats } from './FlowStats';
 import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
@@ -23,113 +23,6 @@ const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
   PUBLISHED: { fill: '#dcfce7', stroke: '#15803d' },
   ARCHIVED: { fill: '#f1f5f9', stroke: '#64748b' },
 };
-
-/* ------------------------------------------------------------------ 1. process flow */
-function Node({ x, y, w, h, title, lines = [], fill = '#fff', stroke = NAVY, dash = false, tc = NAVY }: { x: number; y: number; w: number; h: number; title: string; lines?: string[]; fill?: string; stroke?: string; dash?: boolean; tc?: string }) {
-  const top = y + h / 2 - (lines.length * 14) / 2 + (lines.length ? 2 : 7);
-  return (
-    <g>
-      <rect x={x} y={y} width={w} height={h} rx={10} fill={fill} stroke={stroke} strokeWidth={2} strokeDasharray={dash ? '6 4' : undefined} />
-      <text x={x + w / 2} y={top - (lines.length ? 2 : 0)} textAnchor="middle" fontSize={15} fontWeight={700} fill={tc}>{title}</text>
-      {lines.map((l, i) => (
-        <text key={i} x={x + w / 2} y={top + 16 + i * 14} textAnchor="middle" fontSize={11.5} fill="#475569">{l}</text>
-      ))}
-    </g>
-  );
-}
-function Diamond({ cx, cy, w, h, lines }: { cx: number; cy: number; w: number; h: number; lines: string[] }) {
-  return (
-    <g>
-      <polygon points={`${cx},${cy - h / 2} ${cx + w / 2},${cy} ${cx},${cy + h / 2} ${cx - w / 2},${cy}`} fill="#fef3c7" stroke="#b45309" strokeWidth={2} />
-      {lines.map((l, i) => (
-        <text key={i} x={cx} y={cy + (i - (lines.length - 1) / 2) * 15 + 4} textAnchor="middle" fontSize={12.5} fontWeight={700} fill="#78350f">{l}</text>
-      ))}
-    </g>
-  );
-}
-function Arrow({ d, colour = '#475569', dash = false, label, lx = 0, ly = 0 }: { d: string; colour?: string; dash?: boolean; label?: string; lx?: number; ly?: number }) {
-  return (
-    <g>
-      <path d={d} fill="none" stroke={colour} strokeWidth={2.2} strokeDasharray={dash ? '6 4' : undefined} markerEnd={`url(#fa${colour.slice(1)})`} />
-      {label && <text x={lx} y={ly} textAnchor="middle" fontSize={11.5} fontWeight={700} fill={colour}>{label}</text>}
-    </g>
-  );
-}
-
-function ProcessFlow({ sel }: { sel: FlowSelection }) {
-  const count = (s: string) => sel.packages.filter((p) => p.status === s).length;
-  const vendors = new Set(sel.files.map((f) => f.vendorId)).size;
-  const emails = new Set(sel.files.flatMap(emailsOf)).size;
-  const by = new Map<FileStage, number>();
-  for (const f of sel.files) by.set(stageOf(f, pointsOf(sel, f)), (by.get(stageOf(f, pointsOf(sel, f))) ?? 0) + 1);
-  const n = (s: FileStage) => by.get(s) ?? 0;
-  const closed = sel.files.reduce((t, f) => t + f.closed, 0);
-  const commented = sel.files.reduce((t, f) => t + f.commented, 0);
-  const total = sel.files.reduce((t, f) => t + pointsOf(sel, f), 0);
-  const cats = new Set(sel.packages.map((p) => p.categoryCode)).size;
-  const arrowCols = ['475569', '15803d', 'b91c1c', '1d4ed8', '7e22ce', 'b45309'];
-  return (
-    <svg viewBox="0 80 1400 690" className="w-full min-w-[900px]" fontFamily="inherit" role="img" aria-label="End-to-end flow">
-      <defs>
-        {arrowCols.map((c) => (
-          <marker key={c} id={`fa${c}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-            <path d="M0,0 L10,5 L0,10 z" fill={`#${c}`} />
-          </marker>
-        ))}
-      </defs>
-      <Node x={30} y={100} w={170} h={72} title="1  Package made" lines={[`${sel.packages.length} package${sel.packages.length === 1 ? '' : 's'} in this view`, 'sheets and columns']} />
-      <Node x={235} y={100} w={190} h={72} title="2  Status" lines={[`Draft ${count('DRAFT')} · Published ${count('PUBLISHED')}`, `Archived ${count('ARCHIVED')}`]} fill="#fef9c3" stroke="#a16207" />
-      <Node x={455} y={100} w={215} h={72} title="3  Allotted to category" lines={[`${cats} categor${cats === 1 ? 'y' : 'ies'}`, [...new Set(sel.packages.map((p) => p.categoryCode))].slice(0, 2).join(', ')]} />
-      <Node x={700} y={100} w={215} h={72} title="4  Allotted to vendors" lines={[`${vendors} vendor${vendors === 1 ? '' : 's'} · ${sel.files.length} file${sel.files.length === 1 ? '' : 's'}`, [...new Set(sel.files.map((f) => f.vendorCode))].slice(0, 3).join(' · ')]} />
-      <Node x={945} y={100} w={200} h={72} title="5  E-mails" lines={[`${emails} e-mail address${emails === 1 ? '' : 'es'}`, 'To: vendor contact · Cc: extra']} />
-      <Node x={1190} y={100} w={190} h={72} title="Archived" lines={['read-only, data kept;', 'can be restored / deleted']} fill="#f1f5f9" stroke="#64748b" dash tc="#475569" />
-      <Arrow d="M200,136 L235,136" />
-      <Arrow d="M425,136 L455,136" />
-      <Arrow d="M670,136 L700,136" />
-      <Arrow d="M915,136 L945,136" />
-      <Arrow d="M1145,136 L1190,136" colour="#475569" dash />
-      <Arrow d="M1045,172 L1045,215 L125,215 L125,290" label="vendor receives e-mail + file" lx={600} ly={208} />
-      <Node x={30} y={290} w={190} h={78} title="6  Vendor file created" lines={[`${sel.files.length} file${sel.files.length === 1 ? '' : 's'}, one per vendor`, 'opens from the e-mail link']} />
-      <Node x={280} y={250} w={190} h={56} title={`Untouched · ${n('UNTOUCHED')}`} lines={['nothing entered yet']} fill="#f1f5f9" stroke="#64748b" tc="#475569" />
-      <Node x={280} y={330} w={190} h={56} title={`Working · ${n('WORKING')}`} lines={['answers saved, not sent']} fill="#fef9c3" stroke="#a16207" />
-      <Arrow d="M220,318 L280,285" />
-      <Arrow d="M220,340 L280,356" />
-      <Arrow d="M375,306 L375,330" dash />
-      <Node x={530} y={320} w={170} h={76} title="7  Vendor submits" lines={[`${n('SUBMITTED')} waiting for Admin`, `${n('REOPENED')} reopened`]} fill="#dbeafe" stroke="#1d4ed8" />
-      <Arrow d="M470,358 L530,358" colour="#1d4ed8" />
-      <Node x={760} y={320} w={170} h={76} title="8  Admin reviews" lines={['compare view: vendor', 'answers vs master']} fill="#f3e8ff" stroke="#7e22ce" />
-      <Arrow d="M700,358 L760,358" colour="#7e22ce" />
-      <Diamond cx={1050} cy={358} w={170} h={96} lines={['Is the point', 'satisfied?']} />
-      <Arrow d="M930,358 L965,358" colour="#7e22ce" />
-      <Node x={1160} y={250} w={190} h={64} title={`Point Closed · ${closed}`} lines={['review cell turns green']} fill="#dcfce7" stroke="#15803d" tc="#166534" />
-      <Node x={1160} y={402} w={190} h={64} title={`Admin comment · ${commented}`} lines={['written in the review column']} fill="#fee2e2" stroke="#b91c1c" tc="#991b1b" />
-      <Arrow d="M1085,325 L1160,285" colour="#15803d" label="Yes" lx={1100} ly={286} />
-      <Arrow d="M1085,391 L1160,430" colour="#b91c1c" label="No" lx={1100} ly={430} />
-      <Arrow d="M1255,466 L1255,500 L615,500 L615,396" colour="#b91c1c" dash label="file re-opened to the vendor; vendor corrects and submits again (next round)" lx={930} ly={493} />
-      <Arrow d="M1350,282 L1385,282 L1385,600 L1310,600" colour="#15803d" />
-      <Diamond cx={1180} cy={600} w={260} h={100} lines={['All points closed', 'in every sheet?']} />
-      <Node x={560} y={570} w={230} h={60} title={`Closed · ${n('CLOSED')}`} lines={['all points of the file closed']} fill="#dcfce7" stroke="#15803d" tc="#166534" />
-      <Arrow d="M1050,600 L790,600" colour="#15803d" label="Yes" lx={920} ly={592} />
-      <Node x={560} y={660} w={230} h={60} title={`Admin confirms · ${n('ACCEPTED')}`} lines={['accepted by hand,', 'or the sheet stays open']} fill="#fef9c3" stroke="#a16207" />
-      <Arrow d="M1180,650 L1180,690 L790,690" colour="#b45309" label="No / partly" lx={1000} ly={682} />
-      <rect x={30} y={470} width={470} height={250} rx={12} fill="#fff" stroke="#cbd5e1" />
-      <text x={48} y={498} fontSize={14} fontWeight={800} fill={NAVY}>Right now, for this view</text>
-      {[
-        ['Packages', `${sel.packages.length}`],
-        ['Vendor files', `${sel.files.length}`],
-        ['Untouched / working', `${n('UNTOUCHED')} / ${n('WORKING')}`],
-        ['Submitted / reopened', `${n('SUBMITTED')} / ${n('REOPENED')}`],
-        ['Closed / confirmed', `${n('CLOSED')} / ${n('ACCEPTED')}`],
-        ['Points', total ? `${closed} closed · ${commented} with a comment · ${total} in total per vendor file` : 'no Admin review column yet'],
-      ].map(([a, c], i) => (
-        <g key={a}>
-          <text x={48} y={530 + i * 30} fontSize={12} fontWeight={700} fill="#334155">{a}</text>
-          <text x={215} y={530 + i * 30} fontSize={12} fill="#475569">{c}</text>
-        </g>
-      ))}
-    </svg>
-  );
-}
 
 /* ------------------------------------------------------------------ 2. package tree */
 function Chip({ children, fill, text }: { children: ReactNode; fill: string; text: string }) {
@@ -259,11 +152,12 @@ export function LiveFlowPage() {
   const [value, setValue] = useState('');
   const [focus, setFocus] = useState<Focus | null>(null);
   const options = useMemo(() => (data ? selectionOptions(data, by) : []), [data, by]);
-  const sel = useMemo(() => (data ? selectFlow(data, by, value) : null), [data, by, value]);
+  const [search, setSearch] = useState('');
+  const sel = useMemo(() => (data ? searchFlow(selectFlow(data, by, value), search) : null), [data, by, value, search]);
   const focusLabel = !focus || !sel ? '' : focus.kind === 'package' ? (sel.packages.find((p) => p.id === focus.id)?.code ?? '') : (sel.files.find((f) => f.vendorId === focus.id)?.vendorName ?? '');
   return (
     <>
-      <PageHeader title="Flow" description="From package to closure: allotment, vendor work, Admin review and final closure, for a package, a vendor or an e-mail address." />
+      <PageHeader title="Flow" />
       <ErrorNote message={error} />
       {loading && !data && <Spinner label="Loading flow" />}
       {data && sel && (
@@ -284,6 +178,7 @@ export function LiveFlowPage() {
                   {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </label>
+              <input type="search" value={search} onChange={(e) => { setSearch(e.target.value); setFocus(null); }} placeholder="Search package, vendor, e-mail" aria-label="Search the flow" data-testid="flow-search" className="h-8 w-72 rounded border border-navy-200 px-2 text-sm" />
               <div className="flex items-center gap-2 text-[11px] text-navy-600" data-testid="flow-live" aria-live="polite">
                 <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-red-400' : 'animate-pulse bg-green-500'}`} />
                 {error ? 'Live updates paused' : 'Live'}
@@ -296,22 +191,17 @@ export function LiveFlowPage() {
             </div>
           </Card>
           <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">1 · Package to closure, vendor by vendor</h2>
             <div className="flex flex-col gap-3 p-2 min-[1800px]:flex-row" data-testid="flow-train-section">
               <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={setFocus} /></div>
               <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />
             </div>
           </Card>
           <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">2 · End-to-end flow</h2>
-            <div className="overflow-x-auto p-2" data-testid="flow-process"><ProcessFlow sel={sel} /></div>
-          </Card>
-          <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">3 · Package, vendors, e-mails and progress</h2>
+            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Package, vendors, e-mails and progress</h2>
             <div data-testid="flow-tree"><PackageTree sel={sel} /></div>
           </Card>
           <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">4 · Status board</h2>
+            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
             <div data-testid="flow-board"><StatusBoard sel={sel} /></div>
           </Card>
         </div>

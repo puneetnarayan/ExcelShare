@@ -26,6 +26,7 @@ const COLS = [
   { key: 'submitted', title: 'Submitted', w: 195 },
   { key: 'approval', title: 'Admin approval', w: 205 },
   { key: 'closure', title: 'Final closure', w: 110 },
+  { key: 'compare', title: 'Compare', w: 96 },
 ] as const;
 const GAP = 38;
 const ROW_H = 42;
@@ -195,6 +196,9 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
                               {i === 2 && f.vendorWorkbookId && (
                                 <ArrowButton cx={xOf(2) + COLS[2].w - 15} cy={cy} label={`Open ${f.vendorName}'s workbook`} testId={`train-open-${f.vendorCode}-${pkg.code}`} colour={TONE[step.tone].stroke} onClick={() => navigate(`/admin/vendor-workbooks/${f.vendorWorkbookId}`)} />
                               )}
+                              {i === 4 && f.vendorWorkbookId && step.tone !== 'grey' && (
+                                <ArrowButton cx={xOf(4) + COLS[4].w - 15} cy={cy} label={`Open ${f.vendorName}'s submitted workbook`} testId={`train-review-${f.vendorCode}-${pkg.code}`} colour={TONE[step.tone].stroke} onClick={() => navigate(`/admin/vendor-workbooks/${f.vendorWorkbookId}`)} />
+                              )}
                             </StepNode>
                             {next && <path d={`M${xOf(i) + COLS[i]!.w},${cy} L${xOf(next[0])},${cy}`} stroke={TONE[next[1].tone].stroke} strokeWidth={2} fill="none" strokeDasharray={next[1].tone === 'grey' ? '4 3' : undefined} />}
                           </Fragment>
@@ -203,14 +207,24 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
                     </g>
                   );
                 })}
+                {/* one Compare button per package, in the middle of its rows, after final closure */}
+                {g.some((r) => r.f) && (() => {
+                  const cys = g.filter((r) => r.f).map(cyOf);
+                  const bx = xOf(5) + COLS[5].w + 12;
+                  return (
+                    <g data-testid={`train-compare-${pkg.code}`} role="button" tabIndex={0} aria-label={`Compare vendors of ${pkg.code}`} style={{ cursor: 'pointer' }} onClick={() => navigate(`/admin/compare/view?workbook=${pkg.id}`)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate(`/admin/compare/view?workbook=${pkg.id}`)}>
+                      <title>{`Compare the vendors of ${pkg.code}`}</title>
+                      <path d={`M${xOf(5) + COLS[5].w},${Math.min(...cys)} L${bx - 4},${Math.min(...cys)} L${bx - 4},${Math.max(...cys)} L${xOf(5) + COLS[5].w},${Math.max(...cys)} M${bx - 4},${pcy} L${bx + 8},${pcy}`} fill="none" stroke={pt.stroke} strokeWidth={1.6} />
+                      <rect x={bx + 8} y={pcy - 15} width={COLS[6].w - 24} height={30} rx={8} fill="#e8e2f7" stroke="#b6a8e0" strokeWidth={1.6} />
+                      <text x={bx + 8 + (COLS[6].w - 24) / 2} y={pcy + 4} textAnchor="middle" fontSize={11} fontWeight={800} fill="#4a3f7a">⚖ Compare</text>
+                    </g>
+                  );
+                })()}
               </Fragment>
             );
           })}
         </svg>
       </div>
-      <p className="mt-1 px-2 text-[11px] text-navy-500">
-        One line per package–vendor pair. Green = done, amber = in progress or under review, orange = rework after the Admin asked for changes, red = vendor not working, grey = not reached. Click a package or vendor to see its statistics. The boxes under Allotted vendors list the e-mail addresses; ▸ in Working opens that vendor&apos;s workbook.
-      </p>
     </div>
   );
 }

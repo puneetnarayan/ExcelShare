@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
 import { notificationLog } from '../db/schema/index.js';
 import { purgeSchema } from '../../shared/schemas/purge.js';
-import { purgeCategory, purgeVendor, purgeWorkbook } from '../services/purge.js';
+import { listArchivedUsers, purgeCategory, purgeVendor, purgeVendorUser, purgeWorkbook } from '../services/purge.js';
 import { vendorImportRequestSchema } from '../../shared/schemas/vendor-import.js';
 import { packageImportRequestSchema } from '../../shared/schemas/package-import.js';
 import { importPackages } from '../services/package-import.js';
@@ -211,7 +211,19 @@ const userItem = defineRoute({
     body: updateUserSchema,
     handler: async (c) => ({ user: await updateVendorUser(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
+  DELETE: endpoint({
+    policy: { permission: 'users:manage' },
+    body: purgeSchema,
+    handler: async (c) => ({ ...(await purgeVendorUser(c.db, idParam(c.params), c.body.confirm, c.auth.user, meta(c))) }),
+  }),
 }, { resources: { id: 'user' } });
+
+const archivedUsersRoute = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'users:manage' },
+    handler: async ({ db }) => ({ users: await listArchivedUsers(db) }),
+  }),
+});
 
 const userPasswordReset = defineRoute({
   POST: endpoint({
@@ -624,6 +636,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/vendor-directory/import', route: vendorDirectoryImport },
   { pattern: '/api/admin/vendors/:id', route: vendorItem },
   { pattern: '/api/admin/vendors/:id/users', route: vendorUsers },
+  { pattern: '/api/admin/archived-users', route: archivedUsersRoute },
   { pattern: '/api/admin/users/:id', route: userItem },
   { pattern: '/api/admin/users/:id/reset-password', route: userPasswordReset },
   { pattern: '/api/admin/categories', route: categoriesCollection },

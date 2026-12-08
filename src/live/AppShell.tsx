@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StatusBar } from './StatusBar';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AppLink } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
@@ -33,6 +34,14 @@ export const ADMIN_NAV: NavItem[] = [
 const VENDOR_NAV: NavItem[] = [
   { to: '/vendor', label: 'My workbooks', end: true, icon: '📊' },
   { to: '/vendor/search', label: 'Search', icon: '🔍' },
+];
+
+const ARCHIVED_SUB = [
+  { type: 'all', label: 'Everything' },
+  { type: 'package', label: 'Packages' },
+  { type: 'vendor', label: 'Vendors' },
+  { type: 'workbook', label: 'Master workbooks' },
+  { type: 'user', label: 'Users' },
 ];
 
 /** Line icons for the sidebar (replace the emoji in `NavItem.icon`, which other components still read). */
@@ -87,7 +96,7 @@ export function AppShell() {
   // Pin = keep it expanded; unpinned it stays a rail and opens (as an overlay) while the pointer is over it.
   const [prefs, setPrefs] = useState<SidebarPrefs>(loadPrefs);
   const [hover, setHover] = useState(false);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const dept = useDepartment();
   useSearchShortcut();
   const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname) || pathname === '/admin/compare/view';
@@ -130,7 +139,7 @@ export function AppShell() {
         data-pinned={prefs.pinned}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
-        className={`fixed inset-y-0 left-0 z-30 hidden flex-col pb-8 border-r border-navy-900 bg-navy-900 text-white transition-[width] duration-150 md:flex ${open ? 'w-56' : 'w-11'} ${overlay ? 'shadow-xl' : ''}`}
+        className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-navy-900 bg-navy-900 text-white transition-[width] duration-150 md:flex ${open ? 'w-56' : 'w-11'} ${overlay ? 'shadow-xl' : ''}`}
       >
         <div className="flex h-12 items-center gap-1 border-b border-white/10 px-1.5">
           <button
@@ -188,8 +197,8 @@ export function AppShell() {
           {nav.map((item) => {
             const active = item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
             return (
+              <div key={item.to}>
               <AppLink
-                key={item.to}
                 to={item.to}
                 title={item.to.endsWith('/search') ? `${item.label} (${SEARCH_SHORTCUT_LABEL})` : item.label}
                 data-plain
@@ -199,9 +208,23 @@ export function AppShell() {
                 <span className="grid w-5 shrink-0 place-items-center"><NavIcon icon={item.icon} /></span>
                 {open && <span className="truncate">{item.label}</span>}
               </AppLink>
+              {open && item.to === '/admin/archived' && pathname.startsWith('/admin/archived') && (
+                <div className="ml-7 mt-0.5 space-y-0.5 border-l border-white/15 pl-2" data-testid="archived-sub">
+                  {ARCHIVED_SUB.map((sub) => {
+                    const on = (new URLSearchParams(search).get('type') ?? 'all') === sub.type;
+                    return (
+                      <AppLink key={sub.type} to={sub.type === 'all' ? '/admin/archived' : `/admin/archived?type=${sub.type}`} data-plain data-testid={`archived-sub-${sub.type}`} aria-current={on ? 'true' : undefined} className={`block rounded px-2 py-1 text-xs ${on ? 'bg-white/15 text-white' : 'text-navy-300 hover:bg-white/5 hover:text-white'}`}>
+                        {sub.label}
+                      </AppLink>
+                    );
+                  })}
+                </div>
+              )}
+              </div>
             );
           })}
         </nav>
+        <StatusBar open={open} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
