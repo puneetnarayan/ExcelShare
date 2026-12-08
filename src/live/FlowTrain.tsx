@@ -129,9 +129,10 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
   const cyOf = (r: Row) => r.y + r.h / 2;
   if (!sel.packages.length) return <p className="p-4 text-sm text-navy-500">Nothing to show for this selection.</p>;
   return (
-    <div className="overflow-x-auto p-2">
-      <div className="relative" style={{ width: WIDTH, height }} data-testid="flow-train">
-        <svg width={WIDTH} height={height} fontFamily="inherit" role="img" aria-label="Package to vendors to closure">
+    <div className="p-2">
+      {/* the diagram scales down to the width of the page, so all of it is in view without scrolling */}
+      <div className="relative" style={{ maxWidth: WIDTH }} data-testid="flow-train">
+        <svg viewBox={`0 0 ${WIDTH} ${height}`} width="100%" fontFamily="inherit" role="img" aria-label="Package to vendors to closure">
           {COLS.map((c, i) => (
             <text key={c.key} x={xOf(i) + c.w / 2} y={16} textAnchor="middle" fontSize={11} fontWeight={800} fill="#64748b" style={{ textTransform: 'uppercase' }}>{c.title}</text>
           ))}

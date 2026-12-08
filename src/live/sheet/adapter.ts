@@ -122,6 +122,7 @@ const colMeta = (c: DocColumn): UMeta => ({
   currency: c.currency,
   validation: c.validation,
   ...(c.adminReview ? { adminReview: true } : {}),
+  ...(c.vendorComment ? { vendorComment: true } : {}),
 });
 const rowMeta = (r: DocRow): UMeta => ({
   id: r.id,
@@ -133,7 +134,7 @@ const rowMeta = (r: DocRow): UMeta => ({
 
 export function docToUniver(
   doc: LoadedDocument,
-  opts: { padded: boolean; stylePrefix: string },
+  opts: { padded: boolean; stylePrefix: string; tableLook?: boolean },
 ): { sheet: USheet; styles: Record<string, Style> } {
   const styles: Record<string, Style> = {};
   const styleId = (key: string) => `${opts.stylePrefix}${key}`;
@@ -181,6 +182,28 @@ export function docToUniver(
     if (c.p) cell.custom = { p: c.p };
     (cellData[c.r] ??= {})[c.c] = cell;
   }
+
+  // The Admin / vendor comment columns look like the table next to them: each cell takes the border (and, where it has no
+  // fill of its own, the fill and text format) of the cell on its left in the same row. Applies to old files as well.
+  const flagged = (c: DocColumn | undefined) => !!c && (c.adminReview || c.vendorComment);
+  const BLACK_LINE = { s: 1, cl: { rgb: '#000000' } };
+  // (Not in the master editor: its styles are saved back to the master, so they are only drawn, never stored.)
+  doc.columns.forEach((c, fc) => {
+    if (!opts.tableLook || !flagged(c)) return;
+    let nc = fc - 1;
+    while (nc >= 0 && (flagged(doc.columns[nc]) || !doc.columns[nc]?.id)) nc--;
+    for (let r = 0; r < doc.rows.length; r++) {
+      const own = cellData[r]?.[fc];
+      const near = nc >= 0 ? cellData[r]?.[nc] : undefined;
+      const ownStyle: Style = typeof own?.s === 'string' ? { ...(styles[own.s] ?? {}) } : {};
+      const nearStyle: Style = typeof near?.s === 'string' ? { ...(styles[near.s] ?? {}) } : {};
+      const merged: Style = { ...nearStyle, ...ownStyle, bd: ownStyle.bd ?? nearStyle.bd ?? { t: BLACK_LINE, b: BLACK_LINE, l: BLACK_LINE, r: BLACK_LINE } };
+      if (!ownStyle.bg && nearStyle.bg) merged.bg = nearStyle.bg;
+      const key = styleId(`__table_${JSON.stringify(merged)}`);
+      styles[key] = merged;
+      (cellData[r] ??= {})[fc] = { ...(own ?? {}), s: key };
+    }
+  });
 
   const rowCount = opts.padded ? Math.max(doc.rows.length + 50, MIN_ROWS) : Math.max(doc.rows.length, 1);
   const columnCount = opts.padded ? Math.max(doc.columns.length + 6, MIN_COLUMNS) : Math.max(doc.columns.length, 1);

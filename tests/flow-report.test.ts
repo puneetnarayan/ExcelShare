@@ -4,6 +4,8 @@ import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, daysBetween, trainStates, searchFlow, vendorsByStage } from '../src/live/flow-model.js';
 import { addReviewColumn, reviewColumnState, undoReviewColumn } from '../server/services/review-columns.js';
+import { overlayWorkDates } from '../server/services/work-dates.js';
+import { getSheetDocument } from '../server/services/sheet-document.js';
 import { flowReport } from '../server/services/reports.js';
 import { createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
 
@@ -164,9 +166,35 @@ describe('added Admin and vendor columns', () => {
     await new Promise((r) => setTimeout(r, 15));
     await addReviewColumn(db, admin(), id, undefined, { ip: null, userAgent: null } as never, 'vendor');
     const v = (await db.select().from(s.masterColumns)).find((c) => (c.options as { vendorComment?: boolean })?.vendorComment);
-    expect([v?.header, v?.owner]).toEqual(['Vendor comment', 'VENDOR']);
+    expect([v?.header, v?.owner]).toEqual(['Vendor comment dt {{date}}', 'VENDOR']);
     expect(await reviewColumnState(db, id)).toMatchObject({ admin: true, vendor: true, undo: 'vendor' });
     expect((await undoReviewColumn(db, admin(), id, { ip: null, userAgent: null } as never)).kind).toBe('vendor');
     expect(await reviewColumnState(db, id)).toMatchObject({ admin: true, vendor: false, undo: 'admin' });
+  });
+});
+
+describe('{{date}} in the added columns', () => {
+  const meta = { ip: null, userAgent: null } as never;
+  it('Admin column: the date of adding. Vendor column: empty until the vendor submits, then the submission date', async () => {
+    const id = graph.master.id;
+    const actor = { id: basics.admin.id, role: 'ADMIN' } as never;
+    // start clean: remove columns added by earlier tests
+    while ((await undoReviewColumn(db, actor, id, meta)).removed) { /* all gone */ }
+    await addReviewColumn(db, actor, id, 'JSW comments dt {{date}}', meta);
+    await addReviewColumn(db, actor, id, 'Vendor comment dt {{date}}', meta, 'vendor');
+    const doc = await getSheetDocument(db, graph.sheet.id);
+    const adminCol = doc.columns.find((c) => c.adminReview)!;
+    expect(adminCol.header).toMatch(/^JSW comments dt \d{2}-\d{2}-\d{4}$/);
+    const vCol = doc.columns.find((c) => c.vendorComment)!;
+    expect(vCol.header).toBe('Vendor comment dt {{date}}'); // the master keeps the template
+    const wb = graph.workbooks[0]!;
+    const [vs] = await db.select().from(s.vendorSheets).where(eq(s.vendorSheets.vendorWorkbookId, wb.id));
+    const before = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
+    expect(before.columns.find((c) => c.vendorComment)!.header).toBe('Vendor comment dt'); // not submitted yet: no date
+    const row = doc.rows[0]!;
+    await db.insert(s.vendorResponses).values({ vendorSheetId: vs!.id, masterSheetId: graph.sheet.id, masterRowId: row.id, masterColumnId: vCol.id, value: 'ok', updatedBy: basics.abbUser.id });
+    await db.insert(s.submissions).values({ vendorWorkbookId: wb.id, roundNumber: 1, status: 'SUBMITTED', syncedVersion: 1, submittedBy: basics.abbUser.id, submittedAt: new Date(Date.now() + 60_000) });
+    const after = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
+    expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt \d{2}-\d{2}-\d{4}$/);
   });
 });

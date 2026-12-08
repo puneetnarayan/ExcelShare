@@ -151,6 +151,8 @@ export function LiveFlowPage() {
   const [by, setBy] = useState<FlowBy>('package');
   const [value, setValue] = useState('');
   const [focus, setFocus] = useState<Focus | null>(null);
+  // The statistics panel starts closed so the whole diagram is in view; clicking a package or vendor opens it.
+  const [statsOpen, setStatsOpen] = useState(false);
   const options = useMemo(() => (data ? selectionOptions(data, by) : []), [data, by]);
   const [search, setSearch] = useState('');
   const sel = useMemo(() => (data ? searchFlow(selectFlow(data, by, value), search) : null), [data, by, value, search]);
@@ -191,9 +193,14 @@ export function LiveFlowPage() {
             </div>
           </Card>
           <Card>
+            <div className="flex justify-end px-3 pt-2">
+              <button type="button" data-testid="flow-stats-toggle" aria-expanded={statsOpen} onClick={() => setStatsOpen((o) => !o)} className="btn btn-ghost h-7 px-2 text-xs">
+                {statsOpen ? 'Hide statistics ▴' : 'Show statistics ▾'}
+              </button>
+            </div>
             <div className="flex flex-col gap-3 p-2 min-[1800px]:flex-row" data-testid="flow-train-section">
-              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={setFocus} /></div>
-              <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />
+              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} /></div>
+              {statsOpen && <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />}
             </div>
           </Card>
           <Card>

@@ -112,6 +112,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       currency: typeof o.currency === 'string' ? o.currency : null,
       validation: rule.success ? rule.data : null,
       ...(o.adminReview === true ? { adminReview: true } : {}),
+      ...(o.vendorComment === true ? { vendorComment: true } : {}),
       changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
       changedKind: 'changed' as const,
     };
