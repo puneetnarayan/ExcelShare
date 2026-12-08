@@ -6,7 +6,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import type { FlowFile, FlowPackage } from '@shared/schemas/reports';
-import { STAGES, STAGE_COLOUR, emailsOf, pointsOf, selectFlow, selectionOptions, stageOf, type FileStage, type FlowBy, type FlowSelection } from './flow-model';
+import { STAGES, STAGE_COLOUR, emailsOf, focusSelection, pointsOf, selectFlow, selectionOptions, stageOf, type FileStage, type FlowBy, type FlowSelection, type Focus } from './flow-model';
+import { FlowStats } from './FlowStats';
 import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
 
@@ -238,8 +239,10 @@ export function LiveFlowPage() {
   const { data, error, loading } = useLoad(() => adminApi.flowReport(), []);
   const [by, setBy] = useState<FlowBy>('package');
   const [value, setValue] = useState('');
+  const [focus, setFocus] = useState<Focus | null>(null);
   const options = useMemo(() => (data ? selectionOptions(data, by) : []), [data, by]);
   const sel = useMemo(() => (data ? selectFlow(data, by, value) : null), [data, by, value]);
+  const focusLabel = !focus || !sel ? '' : focus.kind === 'package' ? (sel.packages.find((p) => p.id === focus.id)?.code ?? '') : (sel.files.find((f) => f.vendorId === focus.id)?.vendorName ?? '');
   return (
     <>
       <PageHeader title="Flow" description="From package to closure: allotment, vendor work, Admin review and final closure, for a package, a vendor or an e-mail address." />
@@ -251,14 +254,14 @@ export function LiveFlowPage() {
             <div className="flex flex-wrap items-end gap-3 p-3">
               <div role="tablist" aria-label="Show flow for" className="flex gap-1">
                 {BY.map(([k, label]) => (
-                  <button key={k} role="tab" type="button" aria-selected={by === k} data-testid={`flow-by-${k}`} onClick={() => { setBy(k); setValue(''); }} className={`btn h-8 px-3 text-sm ${by === k ? 'btn-primary' : 'btn-ghost'}`}>
+                  <button key={k} role="tab" type="button" aria-selected={by === k} data-testid={`flow-by-${k}`} onClick={() => { setBy(k); setValue(''); setFocus(null); }} className={`btn h-8 px-3 text-sm ${by === k ? 'btn-primary' : 'btn-ghost'}`}>
                     {label}
                   </button>
                 ))}
               </div>
               <label className="text-xs font-semibold text-navy-700">
                 {by === 'package' ? 'Package' : by === 'vendor' ? 'Vendor' : 'E-mail'}
-                <select data-testid="flow-select" value={value} onChange={(e) => setValue(e.target.value)} className="ml-2 h-8 min-w-64 rounded border border-navy-200 px-2 text-sm font-normal">
+                <select data-testid="flow-select" value={value} onChange={(e) => { setValue(e.target.value); setFocus(null); }} className="ml-2 h-8 min-w-64 rounded border border-navy-200 px-2 text-sm font-normal">
                   <option value="">All</option>
                   {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
@@ -270,7 +273,10 @@ export function LiveFlowPage() {
           </Card>
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">1 · Package to closure, vendor by vendor</h2>
-            <div data-testid="flow-train-section"><FlowTrain sel={sel} /></div>
+            <div className="flex flex-col gap-3 p-2 min-[1800px]:flex-row" data-testid="flow-train-section">
+              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={setFocus} /></div>
+              <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />
+            </div>
           </Card>
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">2 · End-to-end flow</h2>
