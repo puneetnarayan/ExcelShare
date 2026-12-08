@@ -98,6 +98,15 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [colourOpen, setColourOpen] = useState(false);
   // Compact view is the default; the button then reads "Uncompact".
   const [compact, setCompact] = useState(true);
+  // Width (px) of the columns after the frozen ones: one value per signed-in user, remembered on this device.
+  const widthKey = userId ? `bhq.laterColumnWidth.${userId}` : null;
+  const [laterWidth, setLaterWidth] = useState<string>(() => {
+    try {
+      return (widthKey && localStorage.getItem(widthKey)) || '';
+    } catch {
+      return '';
+    }
+  });
   const [showChanges, setShowChanges] = useState(true);
   const [panelOpen, setPanelOpen] = useState(readPanelPref);
   const togglePanel = () =>
@@ -137,6 +146,8 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
     c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs, vendorVersions)
       .then(() => {
         if (cancelled) return;
+        const stored = Number(laterWidth);
+        if (stored > 0) c.setLaterColumnWidth(stored, { apply: false });
         c.setCompact(true, { silent: true });
         setPanelController(c);
         const took = secondsSincePress();
@@ -331,6 +342,38 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           >
             <span aria-hidden="true">↕ </span>{compact ? 'Uncompact' : 'Compact'}
           </Button>
+          <label className="flex items-center gap-1 text-xs text-navy-700" title="Width in pixels of every column after the frozen columns. Remembered for you; display only, nothing is saved in the workbook. Empty = automatic.">
+            Col width
+            <input
+              type="number"
+              inputMode="numeric"
+              min={40}
+              max={800}
+              step={10}
+              data-testid="later-col-width"
+              aria-label="Width of the columns after the frozen columns, in pixels"
+              className="h-7 w-16 rounded border border-navy-200 bg-white px-1 text-xs"
+              placeholder="auto"
+              disabled={!ready}
+              value={laterWidth}
+              onChange={(e) => setLaterWidth(e.target.value)}
+              onBlur={() => {
+                const n = Number(laterWidth);
+                const px = laterWidth.trim() === '' || !(n > 0) ? null : n;
+                if (px === null) setLaterWidth('');
+                try {
+                  if (widthKey) {
+                    if (px === null) localStorage.removeItem(widthKey);
+                    else localStorage.setItem(widthKey, String(Math.max(40, Math.min(800, Math.round(px)))));
+                  }
+                } catch {
+                  /* private mode: just not remembered */
+                }
+                controller.current?.setLaterColumnWidth(px);
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            />
+          </label>
           <ShortcutsButton disabled={!ready} />
           <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
             <span aria-hidden="true">🔍 </span>Search

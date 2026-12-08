@@ -879,6 +879,11 @@ export class SheetController {
    * (Univer's own menu only offers the first row / column). Stored with the sheet like any other freeze.
    */
   freezeTo(kind: 'row' | 'column' | 'cell' | 'none' | 'unrows' | 'uncolumns' | 'selrows' | 'selcolumns' | 'unselrows' | 'unselcolumns') {
+    this.freezeToNow(kind);
+    // Which columns count as "after the frozen columns" just changed.
+    if (this.laterWidth !== null) setTimeout(() => !this.destroyed && this.setLaterColumnWidth(this.laterWidth, { silent: true }), 80);
+  }
+  private freezeToNow(kind: 'row' | 'column' | 'cell' | 'none' | 'unrows' | 'uncolumns' | 'selrows' | 'selcolumns' | 'unselrows' | 'unselcolumns') {
     try {
       const fSheet = this.wb.getActiveSheet();
       if (kind === 'selrows' || kind === 'selcolumns' || kind === 'unselrows' || kind === 'unselcolumns') {
@@ -1070,32 +1075,61 @@ export class SheetController {
     return this.compactOn;
   }
 
+  /** Width (px) the user chose for every column after the frozen columns; null = none. Display only, like Compact. */
+  private laterWidth: number | null = null;
+  setLaterColumnWidth(px: number | null, opts: { apply?: boolean; silent?: boolean } = {}) {
+    this.laterWidth = px === null ? null : Math.max(40, Math.min(800, Math.round(px)));
+    if (opts.apply === false) return;
+    try {
+      for (const id of this.states.keys()) {
+        this.applyCompact(id);
+        this.autofitRows(id); // new widths can change how much text wraps
+      }
+      if (!opts.silent) this.o.onNotice(px === null ? 'Column width after the frozen columns: back to automatic.' : `Columns after the frozen columns are now ${this.laterWidth} px wide. This only changes how the sheet is shown; nothing is saved.`);
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('column width failed', err);
+      this.o.onNotice('Could not change the column width.');
+    }
+  }
+
+  /** Display widths: the user's width for the columns after the frozen ones, else the compact width, else the original. */
   private applyCompact(univerId: string) {
     const fSheet = this.fSheet(univerId);
     if (!fSheet) return;
     const data = this.sheetData(univerId);
     let ap = this.compactApplied.get(univerId);
-    if (this.compactOn) {
-      if (!ap) this.compactApplied.set(univerId, (ap = { cols: new Map(), rows: new Map() }));
+    if (!this.compactOn && this.laterWidth === null) {
+      if (!ap) return;
       for (const [i, c] of Object.entries(data.columnData ?? {})) {
         if (!c) continue;
-        const id = c.custom?.id ? String(c.custom.id) : '';
-        if (!id || ap.cols.has(id)) continue;
-        const orig = Math.round(c.w ?? DEFAULT_COLUMN_WIDTH);
-        const applied = Math.max(96, Math.round(orig * 0.72));
-        if (applied >= orig) continue;
-        ap.cols.set(id, { orig, applied });
-        fSheet.setColumnWidth(Number(i), applied);
+        const a = c.custom?.id ? ap.cols.get(String(c.custom.id)) : undefined;
+        if (a && Math.round(c.w ?? DEFAULT_COLUMN_WIDTH) === a.applied) fSheet.setColumnWidth(Number(i), a.orig);
       }
+      this.compactApplied.delete(univerId);
       return;
     }
-    if (!ap) return;
+    if (!ap) this.compactApplied.set(univerId, (ap = { cols: new Map(), rows: new Map() }));
+    const frozen = Math.max(0, data.freeze?.xSplit ?? 0);
     for (const [i, c] of Object.entries(data.columnData ?? {})) {
       if (!c) continue;
-      const a = c.custom?.id ? ap.cols.get(String(c.custom.id)) : undefined;
-      if (a && Math.round(c.w ?? DEFAULT_COLUMN_WIDTH) === a.applied) fSheet.setColumnWidth(Number(i), a.orig);
+      const id = c.custom?.id ? String(c.custom.id) : '';
+      if (!id) continue;
+      const idx = Number(i);
+      const cur = Math.round(c.w ?? DEFAULT_COLUMN_WIDTH);
+      const was = ap.cols.get(id);
+      if (was && was.applied !== cur) {
+        // The user dragged this column since: that width stays, unless the width they set for the later columns applies to it.
+        ap.cols.delete(id);
+        if (!(this.laterWidth !== null && idx >= frozen)) continue;
+      }
+      const orig = was && was.applied === cur ? was.orig : cur;
+      let applied = orig;
+      if (this.laterWidth !== null && idx >= frozen) applied = this.laterWidth;
+      else if (this.compactOn) applied = Math.max(96, Math.round(orig * 0.72)) < orig ? Math.max(96, Math.round(orig * 0.72)) : orig;
+      if (applied === orig) ap.cols.delete(id);
+      else ap.cols.set(id, { orig, applied });
+      if (applied !== cur) fSheet.setColumnWidth(idx, applied);
     }
-    this.compactApplied.delete(univerId);
   }
 
   /**
