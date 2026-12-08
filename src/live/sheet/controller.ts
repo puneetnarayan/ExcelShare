@@ -1,5 +1,5 @@
 import type { ExportSheet } from '../../lib/export/types.js';
-import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
+import { OK_BG, OK_TEXT, isOkShorthand, isOkWord } from '../../../shared/ok-words.js';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import { checkCellValue } from '../../../shared/cell-values.js';
@@ -740,6 +740,13 @@ export class SheetController {
         for (const [ck, cell] of Object.entries(rowData ?? {})) {
           if (!cell || !('v' in cell || cell.p)) continue;
           const range = fs.getRange(Number(rk), Number(ck));
+          // ")P" typed in a cell becomes "Point closed" (then coloured and centred like any other "Point closed").
+          const typed = typeof cell.v === 'string' ? cell.v : typeof cell.p?.body?.dataStream === 'string' ? String(cell.p.body.dataStream).replace(/\r\n$/, '') : undefined;
+          if (isOkShorthand(typed)) {
+            range.setValue(OK_TEXT);
+            cell.v = OK_TEXT;
+            delete cell.p;
+          }
           // Anything typed or pasted is plain text: never bold, italic, underlined or struck through. An edit made in a
           // formatted cell comes back as rich text that carries the old formatting, so it is rewritten as plain text.
           const runs: any[] = cell.p?.body?.textRuns ?? [];
@@ -757,10 +764,15 @@ export class SheetController {
             // The Admin's review column looks as it does in the comparison: green for "Point closed", light red otherwise.
             range.setBackground(isOkWord(cell.v) ? OK_BG : REVIEW_OPEN_BG);
             range.setFontColor(TEXT_ON_FILL);
+            if (isOkWord(cell.v)) {
+              range.setHorizontalAlignment('center');
+              range.setVerticalAlignment('middle');
+            }
           } else if (isOkWord(cell.v)) {
             range.setBackground(OK_BG);
             range.setFontColor(TEXT_ON_FILL);
             range.setHorizontalAlignment('center');
+            range.setVerticalAlignment('middle');
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
         }
       }

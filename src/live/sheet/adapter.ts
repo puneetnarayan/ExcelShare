@@ -76,7 +76,7 @@ export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
     let s = c.s;
     if (isOkWord(c.v)) {
       const key = `${s ?? ''}__ok`;
-      styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, bg: { rgb: OK_BG }, cl: { rgb: '#000000' }, ht: 2 };
+      styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, bg: { rgb: OK_BG }, cl: { rgb: '#000000' }, ht: 2, vt: 2 };
       s = key;
     }
     return s === c.s ? c : { ...c, s };
