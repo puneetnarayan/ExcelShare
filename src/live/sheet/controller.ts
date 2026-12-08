@@ -29,6 +29,8 @@ import {
   rowAt,
   ruleAt,
   DEFAULT_COLUMN_WIDTH,
+  SHEET_FONT,
+  SHEET_FONT_SIZE,
   contentOf,
   type LoadedDocument,
   type SizeFix,
@@ -697,7 +699,10 @@ export class SheetController {
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
     if (this.applyingValidation || this.applyingStyle) return;
-    if (e.id === 'sheet.mutation.set-range-values') this.styleOkWords(e.params);
+    if (e.id === 'sheet.mutation.set-range-values') {
+      this.normaliseFont(e.params);
+      this.styleOkWords(e.params);
+    }
     if (this.o.reviewCells && e.id === 'sheet.mutation.set-range-values') {
       const sid = e.params?.subUnitId ?? this.activeSheetId();
       for (const [rk, rowData] of Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
@@ -729,6 +734,27 @@ export class SheetController {
     }
   }
 
+  /** Anything added or changed (typed, pasted, formatted) is Calibri 9, whatever font or size it arrived with. */
+  private normaliseFont(params: any) {
+    const sid = params?.subUnitId ?? this.activeSheetId();
+    const fs = this.fSheet(sid);
+    if (!fs) return;
+    this.applyingStyle = true;
+    try {
+      for (const [rk, rowData] of Object.entries((params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
+        for (const ck of Object.keys(rowData ?? {})) {
+          const range = fs.getRange(Number(rk), Number(ck));
+          if (range.getFontFamily?.() !== SHEET_FONT) range.setFontFamily(SHEET_FONT);
+          if (range.getFontSize?.() !== SHEET_FONT_SIZE) range.setFontSize(SHEET_FONT_SIZE);
+        }
+      }
+    } catch {
+      /* cosmetic; never block an edit */
+    } finally {
+      this.applyingStyle = false;
+    }
+  }
+
   /** Typed values: "Point closed" turns light green and centred; anything else loses that green again. */
   private styleOkWords(params: any) {
     const sid = params?.subUnitId ?? this.activeSheetId();
@@ -750,7 +776,7 @@ export class SheetController {
           // Anything typed or pasted is plain text: never bold, italic, underlined or struck through. An edit made in a
           // formatted cell comes back as rich text that carries the old formatting, so it is rewritten as plain text.
           const runs: any[] = cell.p?.body?.textRuns ?? [];
-          if (runs.some((tr) => tr?.ts && (tr.ts.bl || tr.ts.it || tr.ts.ul?.s || tr.ts.st?.s))) {
+          if (runs.some((tr) => tr?.ts && ((tr.ts.ff && tr.ts.ff !== SHEET_FONT) || (tr.ts.fs && tr.ts.fs !== SHEET_FONT_SIZE) || tr.ts.bl || tr.ts.it || tr.ts.ul?.s || tr.ts.st?.s))) {
             const text = String(cell.p.body.dataStream ?? '').replace(/\r\n$/, '').replace(/\r\n|\r/g, '\n');
             range.setValue(text);
             cell.v = text;
