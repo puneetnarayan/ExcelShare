@@ -1158,7 +1158,7 @@ export class SheetController {
       if (was && was.applied !== cur) {
         // The user dragged this column since: that width stays, unless the width they set for the later columns applies to it.
         ap.cols.delete(id);
-        if (!(this.laterWidth !== null && idx >= frozen)) continue;
+        if (this.o.mode === 'admin' || !(this.laterWidth !== null && idx >= frozen)) continue;
       }
       const orig = was && was.applied === cur ? was.orig : cur;
       let applied = orig;
