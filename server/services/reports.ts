@@ -242,30 +242,34 @@ export async function flowReport(db: Database, departmentId: string | null = nul
   const wbRows = await db
     .select({ id: vendorWorkbooks.id, assignmentId: vendorWorkbooks.assignmentId, status: vendorWorkbooks.status, lastActivityAt: vendorWorkbooks.lastActivityAt })
     .from(vendorWorkbooks);
+  const assigned = new Map((await db.select({ id: vendorAssignments.id, at: vendorAssignments.assignedAt }).from(vendorAssignments)).map((a) => [a.id, a.at]));
   const wbByAssignment = new Map(wbRows.map((w) => [w.assignmentId, w]));
   const answered = new Map(
     rowsOf(
       await db.execute(sql`
-        select vs.vendor_workbook_id as id, count(*)::int as n
+        select vs.vendor_workbook_id as id, count(*)::int as n, min(r.created_at) as first_at
           from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id
           join master_columns mc on mc.id = r.master_column_id
          where r.value->>'v' is not null and coalesce(mc.options->>'adminReview', '') <> 'true'
          group by 1`),
-    ).map((r) => [String(r.id), Number(r.n)]),
+    ).map((r) => [String(r.id), { n: Number(r.n), first: r.first_at ? new Date(r.first_at as string).toISOString() : null }]),
   );
   const reviewCells = rowsOf(
     await db.execute(sql`
-      select vs.vendor_workbook_id as id, r.value->>'v' as v
+      select vs.vendor_workbook_id as id, r.value->>'v' as v, r.updated_at as at
         from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id
         join master_columns mc on mc.id = r.master_column_id
        where mc.options->>'adminReview' = 'true' and r.value->>'v' is not null`),
   );
   const closed = new Map<string, number>();
   const commented = new Map<string, number>();
+  const lastReview = new Map<string, string>();
   for (const r of reviewCells) {
     const id = String(r.id);
     const v = r.v === null || r.v === undefined ? '' : String(r.v).trim();
     if (!v) continue;
+    const at = r.at ? new Date(r.at as string).toISOString() : null;
+    if (at && (lastReview.get(id) ?? '') < at) lastReview.set(id, at);
     const bucket = isPointClosed(v) ? closed : commented;
     bucket.set(id, (bucket.get(id) ?? 0) + 1);
   }
@@ -291,7 +295,10 @@ export async function flowReport(db: Database, departmentId: string | null = nul
       ccEmails: a.ccEmails.map((e) => e.toLowerCase()),
       userEmails: conn.users.filter((u) => u.vendorId === a.vendorId && u.active).map((u) => u.email.toLowerCase()),
       status: wb?.status ?? 'NOT_STARTED',
-      answered: wb ? (answered.get(wb.id) ?? 0) : 0,
+      answered: wb ? (answered.get(wb.id)?.n ?? 0) : 0,
+      assignedAt: iso(assigned.get(a.assignmentId)),
+      firstActivityAt: wb ? (answered.get(wb.id)?.first ?? null) : null,
+      lastReviewAt: wb ? (lastReview.get(wb.id) ?? null) : null,
       lastActivityAt: iso(wb?.lastActivityAt),
       round: sub ? Number(sub.round) : 0,
       submittedAt: iso(sub?.submitted_at),

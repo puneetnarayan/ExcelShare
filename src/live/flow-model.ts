@@ -73,22 +73,43 @@ export interface TrainStates {
   closure: TrainStep;
 }
 
+const DAY = 86_400_000;
+/** Whole days from one ISO time to another (never negative); null when either is missing. */
+export function daysBetween(from: string | null, to: string | number | null): number | null {
+  if (!from || to === null) return null;
+  const end = typeof to === 'number' ? to : Date.parse(to);
+  const start = Date.parse(from);
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  return Math.max(0, Math.floor((end - start) / DAY));
+}
+const dayWord = (n: number) => (n === 0 ? 'same day' : `${n} day${n === 1 ? '' : 's'}`);
+/** "(after 5 days)" style text; '' when the days are unknown. */
+const after = (n: number | null) => (n === null ? '' : n === 0 ? ' (same day)' : ` (after ${dayWord(n)})`);
+
 /** The four steps after "allotted vendor" for one vendor file: working, submitted, Admin approval, final closure. */
-export function trainStates(f: FlowFile, points: number): TrainStates {
+export function trainStates(f: FlowFile, points: number, now: number = Date.now()): TrainStates {
   const stage = stageOf(f, points);
   const done = stage === 'CLOSED' || stage === 'ACCEPTED';
-  const progress = points ? `${f.closed}/${points} points closed` : '';
-  const working: TrainStep = stage === 'UNTOUCHED' ? { tone: 'red', title: 'Not working', sub: 'nothing entered yet' } : { tone: 'green', title: 'Working', sub: `${f.answered} answer${f.answered === 1 ? '' : 's'} saved` };
+  const progress = points ? `${f.closed}/${points} closed` : '';
+  const startDays = daysBetween(f.assignedAt, f.firstActivityAt);
+  const sinceAllotted = daysBetween(f.assignedAt, now);
+  const working: TrainStep =
+    stage === 'UNTOUCHED'
+      ? { tone: 'red', title: 'Not working', sub: sinceAllotted === null ? 'nothing entered yet' : `none yet (${dayWord(sinceAllotted)} since allotted)` }
+      : { tone: 'green', title: 'Working', sub: `${f.answered} answer${f.answered === 1 ? '' : 's'} saved${after(startDays)}` };
   const submitted: TrainStep =
     stage === 'REOPENED'
       ? { tone: 'amber', title: 'Reopened', sub: `round ${f.round || 1} sent back` }
       : f.round > 0 || stage === 'SUBMITTED' || done
         ? { tone: 'green', title: 'Submitted', sub: f.round ? `round ${f.round}` : 'by the vendor' }
         : { tone: 'grey', title: 'Not submitted', sub: '' };
+  const approvedAt = stage === 'ACCEPTED' ? (f.reviewedAt ?? f.lastReviewAt) : f.lastReviewAt;
+  const approveDays = daysBetween(f.submittedAt, approvedAt);
+  const waiting = daysBetween(f.submittedAt, now);
   const approval: TrainStep = done
-    ? { tone: 'green', title: 'Approved', sub: stage === 'ACCEPTED' ? 'confirmed by Admin' : progress }
+    ? { tone: 'green', title: 'Approved', sub: `${stage === 'ACCEPTED' ? 'confirmed' : progress || 'all closed'}${after(approveDays)}` }
     : stage === 'SUBMITTED'
-      ? { tone: 'blue', title: f.closed + f.commented > 0 ? 'Under review' : 'Awaiting review', sub: progress || 'with the Admin' }
+      ? { tone: 'blue', title: f.closed + f.commented > 0 ? 'Under review' : 'Awaiting review', sub: waiting === null ? progress || 'with the Admin' : `${progress ? `${progress} · ` : ''}waiting ${dayWord(waiting)}` }
       : stage === 'REOPENED'
         ? { tone: 'amber', title: 'Comments sent', sub: `${f.commented} comment${f.commented === 1 ? '' : 's'}` }
         : { tone: 'grey', title: 'Not yet', sub: '' };
