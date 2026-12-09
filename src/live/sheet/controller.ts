@@ -811,7 +811,7 @@ export class SheetController {
             range.setVerticalAlignment('middle');
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
           // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
-          if (!isOkWord(cell.v) && isCenterText(cell.v, this.centerWords)) {
+          if (!isOkWord(cell.v) && isCenterText(typed ?? cell.v, this.centerWords)) {
             range.setHorizontalAlignment('center');
             range.setVerticalAlignment('middle');
           }
