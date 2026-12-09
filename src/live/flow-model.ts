@@ -65,6 +65,8 @@ export interface TrainStep {
   tone: Tone;
   title: string;
   sub: string;
+  /** How long the file has been in this state, counted from the day the state began ("3 days in state"; "" when unknown). */
+  since?: string;
 }
 export interface TrainStates {
   working: TrainStep;
@@ -126,6 +128,18 @@ export function trainStates(f: FlowFile, points: number, now: number = Date.now(
   else if (reopened) approval = { tone: 'orange', title: 'Changes requested', sub: `${f.commented} comment${f.commented === 1 ? '' : 's'} · round ${f.round}` };
   else approval = { tone: 'grey', title: 'Not yet', sub: '' };
   const closure: TrainStep = done ? { tone: 'green', title: 'Closed', sub: 'final' } : { tone: 'grey', title: 'Open', sub: progress };
+
+  // How long each step has been in its current state, counted from when that state BEGAN (not from the latest change).
+  const inState = (from: string | null): string => {
+    const n = daysBetween(from, now);
+    return n === null ? '' : n === 0 ? 'since today' : `${n} day${n === 1 ? '' : 's'} in state`;
+  };
+  const reworking = reopened || (rework && stage !== 'UNTOUCHED');
+  const approvedFrom = f.reviewedAt ?? f.lastReviewAt ?? f.submittedAt;
+  working.since = inState(reworking ? (submittedNow && !reopened ? f.submittedAt : f.lastReopenedAt) : stage === 'UNTOUCHED' ? f.assignedAt : submittedNow ? f.submittedAt : (f.firstActivityAt ?? f.assignedAt));
+  submitted.since = inState(reopened ? f.lastReopenedAt : f.round > 0 || stage === 'SUBMITTED' || done ? f.submittedAt : f.assignedAt);
+  approval.since = inState(done ? approvedFrom : stage === 'SUBMITTED' ? f.submittedAt : reopened ? f.lastReopenedAt : f.assignedAt);
+  closure.since = inState(done ? approvedFrom : (f.submittedAt ?? f.assignedAt));
   return { working, submitted, approval, closure };
 }
 

@@ -28,11 +28,11 @@ const COLS = [
   { key: 'compare', title: 'Compare', w: 96 },
 ] as const;
 const GAP = 38;
-const ROW_H = 42;
+const ROW_H = 54;
 const ROW_GAP = 8;
 const GROUP_GAP = 26;
 const TOP = 30;
-const NODE_H = 36;
+const NODE_H = 48;
 const xOf = (i: number) => 18 + COLS.slice(0, i).reduce((t, c) => t + c.w + GAP, 0);
 const WIDTH = xOf(COLS.length - 1) + COLS[COLS.length - 1]!.w + 14;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -84,11 +84,12 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
   return (
     <g>
       <rect x={x} y={cy - NODE_H / 2} width={w} height={NODE_H} rx={9} fill={t.fill} stroke={t.stroke} strokeWidth={1.6} strokeDasharray={step.tone === 'grey' ? '4 3' : undefined} />
-      <text x={x + 10} y={cy - (step.sub ? 3 : -4)} fontSize={12} fontWeight={700} fill={t.text}>
+      <text x={x + 10} y={cy - (step.sub || step.since ? 10 : -4)} fontSize={12} fontWeight={700} fill={t.text}>
         {step.title}
         {vendor && <tspan fontWeight={500} opacity={0.9}> ({clip(vendor, Math.max(6, room - step.title.length - 3))})</tspan>}
       </text>
-      {step.sub && <text x={x + 10} y={cy + 11} fontSize={10} fill={t.text} opacity={0.85}>{clip(step.sub, Math.floor((w - 16) / 5.4))}</text>}
+      {step.sub && <text x={x + 10} y={cy + 4} fontSize={10} fill={t.text} opacity={0.85}>{clip(step.sub, Math.floor((w - 16) / 5.4))}</text>}
+      {step.since && <text x={x + 10} y={cy + (step.sub ? 17 : 4)} fontSize={10} fontWeight={600} fill={t.text} opacity={0.95} data-testid="train-since">{clip(step.since, Math.floor((w - 16) / 5.4))}</text>}
       {children}
     </g>
   );

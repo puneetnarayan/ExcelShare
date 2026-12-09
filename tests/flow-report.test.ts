@@ -227,3 +227,18 @@ describe('comparison and Admin view of a vendor file', () => {
     expect(adminDoc.edited).toContainEqual({ r: 0, c: ci });
   });
 });
+
+describe('days in each state of the train', () => {
+  const base = { assignmentId: 'a', vendorWorkbookId: 'w', packageId: 'p', vendorId: 'v', vendorCode: 'V', vendorName: 'V', assignmentStatus: 'ACTIVE', toEmail: null, ccEmails: [], userEmails: [], status: 'NOT_STARTED', answered: 0, lastActivityAt: null, assignedAt: '2026-12-01T00:00:00Z', firstActivityAt: null, lastReviewAt: null, lastReopenedAt: null, round: 0, submittedAt: null, reviewedAt: null, closed: 0, commented: 0 };
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  it('counts from the day a state began, not from the latest change; existing text is kept', () => {
+    const w = trainStates({ ...base, answered: 3, status: 'IN_PROGRESS', firstActivityAt: '2026-12-03T10:00:00Z', lastActivityAt: '2026-12-08T09:00:00Z' }, 0, now);
+    expect(w.working.since).toBe('5 days in state'); // started 3 Dec, changed again today: still counted from 3 Dec
+    expect(w.working.sub).toBe('3 answers saved (after 2 days)'); // the existing line is unchanged
+    expect(trainStates(base, 0, now).working.since).toBe('7 days in state'); // not working since it was allotted
+    const sent = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, firstActivityAt: '2026-12-02T00:00:00Z', submittedAt: '2026-12-07T12:00:00Z' }, 4, now);
+    expect([sent.submitted.since, sent.approval.since, sent.working.since]).toEqual(['1 day in state', '1 day in state', '1 day in state']);
+    expect(trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, submittedAt: '2026-12-08T09:00:00Z' }, 4, now).approval.since).toBe('since today');
+  });
+});
+
