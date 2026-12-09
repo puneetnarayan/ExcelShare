@@ -227,7 +227,7 @@ const rowsOf = (res: unknown): RawRow[] => ((res as { rows?: RawRow[] }).rows ??
 export async function flowReport(db: Database, departmentId: string | null = null): Promise<FlowReport> {
   const conn = await connectionsReport(db, departmentId);
   const pkgs = await db
-    .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, status: masterWorkbooks.status, version: masterWorkbooks.currentVersion, categoryCode: procurementCategories.code, categoryName: procurementCategories.name })
+    .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, status: masterWorkbooks.status, version: masterWorkbooks.currentVersion, createdAt: masterWorkbooks.createdAt, updatedAt: masterWorkbooks.updatedAt, archivedAt: masterWorkbooks.archivedAt, categoryCode: procurementCategories.code, categoryName: procurementCategories.name })
     .from(masterWorkbooks)
     .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId));
   const pointRows = rowsOf(
@@ -239,6 +239,8 @@ export async function flowReport(db: Database, departmentId: string | null = nul
        group by 1`),
   );
   const points = new Map(pointRows.map((r) => [String(r.id), Number(r.n)]));
+  // When each package was last published (for "how long has it been PUBLISHED").
+  const publishedAt = new Map(rowsOf(await db.execute(sql`select master_workbook_id as id, max(published_at) as at from schema_versions group by 1`)).map((r) => [String(r.id), r.at ? new Date(r.at as string) : null]));
   const wbRows = await db
     .select({ id: vendorWorkbooks.id, assignmentId: vendorWorkbooks.assignmentId, status: vendorWorkbooks.status, lastActivityAt: vendorWorkbooks.lastActivityAt })
     .from(vendorWorkbooks);
@@ -314,6 +316,10 @@ export async function flowReport(db: Database, departmentId: string | null = nul
   const visible = new Set(files.map((f) => f.packageId));
   const list: FlowPackage[] = pkgs
     .filter((p) => !departmentId || visible.has(p.id))
-    .map((p) => ({ ...p, points: points.get(p.id) ?? 0 }));
+    .map(({ createdAt, updatedAt, archivedAt, ...p }) => {
+      // The day the package entered the status it is in now.
+      const since = p.status === 'ARCHIVED' ? (archivedAt ?? updatedAt) : p.status === 'PUBLISHED' ? (publishedAt.get(p.id) ?? updatedAt) : p.version === 0 ? createdAt : updatedAt;
+      return { ...p, points: points.get(p.id) ?? 0, stateSince: since ? since.toISOString() : null };
+    });
   return { packages: list, files };
 }

@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { FlowFile, FlowPackage } from '../../shared/schemas/reports.js';
-import { emailsOf, pointsOf, trainStates, type Focus, type FlowSelection, type Tone, type TrainStep } from './flow-model';
+import { daysBetween, emailsOf, pointsOf, trainStates, type Focus, type FlowSelection, type Tone, type TrainStep } from './flow-model';
 
 /** Light pastel palette: fill, line/border, text. */
 const TONE: Record<Tone, { fill: string; stroke: string; text: string }> = {
@@ -55,6 +55,15 @@ const PKG_CHARS = 23;
 const VENDOR_NAME_CHARS = 24;
 const MAIL_CHARS = 36;
 /** Height of an allotted-vendor row: the name and every e-mail address, wrapped inside the box. */
+/** Whole days from an ISO time until now, as the little "how long" lines on the chart. */
+const inState = (iso: string): string => {
+  const n = daysBetween(iso, Date.now());
+  return n === null ? '' : n === 0 ? 'since today' : `${n} day${n === 1 ? '' : 's'} in state`;
+};
+const sinceAllotted = (iso: string): string => {
+  const n = daysBetween(iso, Date.now());
+  return n === null ? '' : n === 0 ? 'allotted today' : `${n} day${n === 1 ? '' : 's'} since allotted`;
+};
 const allottedOn = (iso: string | null) => (iso ? `Allotted ${new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : '');
 const vendorLines = (f: FlowFile) => ({ name: wrapText(f.vendorName, VENDOR_NAME_CHARS), date: allottedOn(f.assignedAt), mails: emailsOf(f).flatMap((m) => wrapText(m, MAIL_CHARS)) });
 
@@ -106,10 +115,10 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
   for (const pkg of sel.packages) {
     const files = sel.files.filter((f) => f.packageId === pkg.id);
     const lines = wrapText(pkg.code, PKG_CHARS);
-    const boxH = 14 + lines.length * 15 + 30;
+    const boxH = 14 + lines.length * 15 + 43;
     const items = files.map((f) => {
       const v = vendorLines(f);
-      return { f, ...v, h: Math.max(ROW_H, 14 + v.name.length * 15 + (v.date ? 13 : 0) + (v.mails.length ? 4 + v.mails.length * 12 : 0)) };
+      return { f, ...v, h: Math.max(ROW_H, 14 + v.name.length * 15 + (v.date ? 26 : 0) + (v.mails.length ? 4 + v.mails.length * 12 : 0)) };
     });
     const rowsH = files.length ? items.reduce((t, i) => t + i.h, 0) + (items.length - 1) * ROW_GAP : ROW_H;
     const h = Math.max(boxH, rowsH);
@@ -148,12 +157,13 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
                 </g>
                 {/* package node: the full code, wrapped inside the box */}
                 <g data-testid={`train-package-${pkg.code}`} role="button" tabIndex={0} aria-label={`Show statistics for package ${pkg.code}`} aria-pressed={focus?.kind === 'package' && focus.id === pkg.id} style={{ cursor: 'pointer' }} onClick={() => pick('package', pkg.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('package', pkg.id)}>
-                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 30) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 30} rx={10} fill={pt.fill} stroke={pt.stroke} strokeWidth={focus?.kind === 'package' && focus.id === pkg.id ? 3.5 : 1.8} />
+                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 43) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 43} rx={10} fill={pt.fill} stroke={pt.stroke} strokeWidth={focus?.kind === 'package' && focus.id === pkg.id ? 3.5 : 1.8} />
                   {lines.map((l, i) => (
-                    <text key={i} x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 30) / 2 + 20 + i * 15} fontSize={12} fontWeight={800} fill={pt.text}>{l}</text>
+                    <text key={i} x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + i * 15} fontSize={12} fontWeight={800} fill={pt.text}>{l}</text>
                   ))}
-                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 30) / 2 + 20 + lines.length * 15 + 2} fontSize={10} fill={pt.text}>{pkg.status}{pkg.version ? ` · v${pkg.version}` : ''}</text>
-                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 30) / 2 + 20 + lines.length * 15 + 14} fontSize={9.5} fill={pt.text} opacity={0.85}>Category: {clip(pkg.categoryCode, 18)}</text>
+                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + lines.length * 15 + 2} fontSize={10} fill={pt.text}>{pkg.status}{pkg.version ? ` · v${pkg.version}` : ''}</text>
+                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + lines.length * 15 + 14} fontSize={9.5} fill={pt.text} opacity={0.85}>Category: {clip(pkg.categoryCode, 18)}</text>
+                  {pkg.stateSince && <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + lines.length * 15 + 27} fontSize={9.5} fontWeight={600} fill={pt.text} data-testid={`train-package-since-${pkg.code}`}>{inState(pkg.stateSince)}</text>}
                 </g>
                 {g.map((r) => {
                   const cy = cyOf(r);
@@ -184,8 +194,9 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
                           <text key={i} x={xOf(1) + 10} y={r.y + 18 + i * 15} fontSize={13} fontWeight={800} fill={VENDOR.text}>{l}</text>
                         ))}
                         {r.date && <text x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 - 1} fontSize={10} fontWeight={700} fill={VENDOR.text}>{r.date}</text>}
+                        {r.date && f.assignedAt && <text x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 + 12} fontSize={10} fontWeight={600} fill={VENDOR.text} data-testid={`train-allotted-since-${f.vendorCode}-${pkg.code}`}>{sinceAllotted(f.assignedAt)}</text>}
                         {r.mails.map((l, i) => (
-                          <text key={i} x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 + (r.date ? 13 : 0) + 1 + i * 12} fontSize={10} fill={VENDOR.text} opacity={0.9}>{l}</text>
+                          <text key={i} x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 + (r.date ? 26 : 0) + 1 + i * 12} fontSize={10} fill={VENDOR.text} opacity={0.9}>{l}</text>
                         ))}
                       </g>
                       {/* the chain of steps */}

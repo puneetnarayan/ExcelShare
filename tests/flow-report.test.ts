@@ -32,6 +32,7 @@ describe('flow report', () => {
     const r = await flowReport(db);
     const pkg = r.packages.find((p) => p.id === graph.master.id)!;
     expect(pkg.points).toBe(0); // no Admin review column yet
+    expect(pkg.stateSince).toMatch(/^\d{4}-\d{2}-\d{2}T/); // when it entered its current status (here: created as a draft)
     const f = r.files.find((x) => x.packageId === graph.master.id && x.vendorId === basics.abb.id)!;
     expect(f.answered).toBe(0);
     expect(stageOf(f, pkg.points)).toBe('UNTOUCHED');

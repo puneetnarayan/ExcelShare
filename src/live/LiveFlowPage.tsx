@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import type { FlowFile, FlowPackage } from '@shared/schemas/reports';
-import { STAGES, STAGE_COLOUR, emailsOf, focusSelection, pointsOf, searchFlow, selectFlow, selectionOptions, stageOf, type FlowBy, type FlowSelection, type Focus } from './flow-model';
+import { STAGES, STAGE_COLOUR, emailsOf, focusSelection, inStateText, stageStart, pointsOf, searchFlow, selectFlow, selectionOptions, stageOf, type FlowBy, type FlowSelection, type Focus } from './flow-model';
 import { FlowStats } from './FlowStats';
 import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
@@ -88,27 +88,30 @@ function PackageTree({ sel }: { sel: FlowSelection }) {
 
 /* ------------------------------------------------------------------ 3. status board */
 function StatusBoard({ sel }: { sel: FlowSelection }) {
+  // One column per package state, then one per stage of the vendor files.
   const lanes: { key: string; title: string; items: ReactNode[]; fill: string }[] = [
-    {
-      key: 'package',
-      title: 'Package state',
+    ...(['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const).map((status) => ({
+      key: `package-${status}`,
+      title: `Package · ${status.charAt(0)}${status.slice(1).toLowerCase()}`,
       fill: '#eef2f7',
-      items: sel.packages.map((p) => (
-        <Card2 key={p.id} href={`/admin/workbooks/${p.id}`} title={p.code} sub={`${p.status} · ${sel.files.filter((f) => f.packageId === p.id).length} vendors`} {...(PKG_COLOUR[p.status] ?? PKG_COLOUR.ARCHIVED!)} />
-      )),
-    },
+      items: sel.packages
+        .filter((p) => p.status === status)
+        .map((p) => (
+          <Card2 key={p.id} href={`/admin/workbooks/${p.id}`} title={p.code} sub={`${p.status} · ${sel.files.filter((f) => f.packageId === p.id).length} vendors`} since={inStateText(p.stateSince)} {...(PKG_COLOUR[p.status] ?? PKG_COLOUR.ARCHIVED!)} />
+        )),
+    })),
     ...STAGES.map((s) => ({
       key: s.key,
       title: s.label,
       fill: '#eef2f7',
       items: sel.files
         .filter((f) => stageOf(f, pointsOf(sel, f)) === s.key)
-        .map((f) => <Card2 key={f.assignmentId} href={f.vendorWorkbookId ? `/admin/vendor-workbooks/${f.vendorWorkbookId}` : undefined} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} {...STAGE_COLOUR[s.key]} />),
+        .map((f) => <Card2 key={f.assignmentId} href={f.vendorWorkbookId ? `/admin/vendor-workbooks/${f.vendorWorkbookId}` : undefined} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} since={inStateText(stageStart(f, s.key))} {...STAGE_COLOUR[s.key]} />),
     })),
   ];
   return (
     <div className="overflow-x-auto p-3">
-      <div className="grid min-w-[1100px] grid-cols-7 gap-3">
+      <div className="grid min-w-[1500px] grid-cols-9 gap-3">
         {lanes.map((l) => (
           <div key={l.key} className="rounded-xl p-2" style={{ background: l.fill }}>
             <p className="mb-2 text-center text-xs font-extrabold text-navy-900">{l.title}</p>
@@ -119,11 +122,12 @@ function StatusBoard({ sel }: { sel: FlowSelection }) {
     </div>
   );
 }
-function Card2({ title, sub, fill, stroke, href }: { title: string; sub: string; fill: string; stroke: string; href?: string }) {
+function Card2({ title, sub, since, fill, stroke, href }: { title: string; sub: string; since?: string; fill: string; stroke: string; href?: string }) {
   const body = (
     <>
       <p className="text-xs font-extrabold text-navy-900">{title}</p>
       <p className="text-[11px] text-navy-600">{sub}</p>
+      {since && <p className="text-[11px] font-semibold text-navy-700" data-testid="card-since">{since}</p>}
     </>
   );
   const cls = 'block rounded-lg border-2 px-2 py-1.5';

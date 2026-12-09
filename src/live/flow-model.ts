@@ -31,6 +31,22 @@ export function stageOf(f: FlowFile, points: number): FileStage {
   return 'UNTOUCHED';
 }
 
+/** When a file entered the stage it is in now (null when unknown): the day it began, not the day of its latest change. */
+export function stageStart(f: FlowFile, stage: FileStage): string | null {
+  switch (stage) {
+    case 'UNTOUCHED': return f.assignedAt;
+    case 'WORKING': return f.firstActivityAt ?? f.assignedAt;
+    case 'SUBMITTED': return f.submittedAt ?? f.assignedAt;
+    case 'REOPENED': return f.lastReopenedAt ?? f.submittedAt;
+    default: return f.reviewedAt ?? f.lastReviewAt ?? f.submittedAt;
+  }
+}
+/** "5 days in state", "1 day in state" or "since today" for a time an item entered its state. */
+export function inStateText(from: string | null | undefined, now: number = Date.now()): string {
+  const n = from ? daysBetween(from, now) : null;
+  return n === null ? '' : n === 0 ? 'since today' : `${n} day${n === 1 ? '' : 's'} in state`;
+}
+
 export const emailsOf = (f: FlowFile): string[] => [...new Set([...(f.toEmail ? [f.toEmail] : []), ...f.ccEmails, ...f.userEmails])];
 
 export function selectionOptions(r: FlowReport, by: FlowBy): { value: string; label: string }[] {

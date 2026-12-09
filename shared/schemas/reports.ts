@@ -100,6 +100,8 @@ export interface FlowPackage {
   categoryName: string;
   /** Rows of the worksheets that carry an Admin review column (the "points" to close); 0 when no sheet has one. */
   points: number;
+  /** When the package entered its current status (published / created as a draft / archived); null when unknown. */
+  stateSince?: string | null;
 }
 /** One vendor file in the flow diagrams. */
 export interface FlowFile {
