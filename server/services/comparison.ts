@@ -1,3 +1,4 @@
+import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { stampText } from '../../shared/stamp.js';
 import { getSettings } from './settings.js';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -182,6 +183,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     if (vsRows.length) {
       const resp = await db.select().from(vendorResponses).where(inArray(vendorResponses.vendorSheetId, vsRows.map((v) => v.id)));
       for (const r of resp) {
+        if (isHeadingEcho(r.value)) continue; // a column title saved as an answer by an older version
         let m = responsesBySheet.get(r.vendorSheetId);
         if (!m) responsesBySheet.set(r.vendorSheetId, (m = new Map()));
         m.set(`${r.masterRowId}|${r.masterColumnId}`, { value: r.value as CellScalar, version: r.version, at: r.updatedAt.getTime() });

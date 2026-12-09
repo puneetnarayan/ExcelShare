@@ -1,3 +1,4 @@
+import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { ensureReviewColumn } from './review-columns.js';
 import { compareWorkbook } from './comparison.js';
 import { overlayWorkDates } from './work-dates.js';
@@ -83,7 +84,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
   const wb = await loadWorkbook(db, vendorWorkbookId);
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
   const master = await getSheetDocument(db, masterSheetId);
-  const responses = await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id));
+  const responses = (await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))).filter((r) => !isHeadingEcho(r.value)); // a saved column title is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 

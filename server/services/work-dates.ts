@@ -1,9 +1,12 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { stampText } from '../../shared/stamp.js';
 import { getSettings } from './settings.js';
 import type { DocColumn, DocRow } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
 import { submissions, vendorResponses } from '../db/schema/index.js';
+
+/** A saved column title (older versions stored the drawn heading as an answer) is not work: it must not move any date. */
+const notHeadingEcho = sql`coalesce(${vendorResponses.value}->>'v', '') !~ E'^[^\\n]{1,80}\\ndt:'`;
 
 type Dated = { changedAt?: string | null; changedKind?: 'changed' | 'submitted' | null };
 
@@ -25,12 +28,12 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
     db
       .select({ id: vendorResponses.masterColumnId, at: sql<string>`max(${vendorResponses.updatedAt})` })
       .from(vendorResponses)
-      .where(eq(vendorResponses.vendorSheetId, vendorSheetId))
+      .where(and(eq(vendorResponses.vendorSheetId, vendorSheetId), notHeadingEcho))
       .groupBy(vendorResponses.masterColumnId),
     db
       .select({ id: vendorResponses.masterRowId, at: sql<string>`max(${vendorResponses.updatedAt})` })
       .from(vendorResponses)
-      .where(eq(vendorResponses.vendorSheetId, vendorSheetId))
+      .where(and(eq(vendorResponses.vendorSheetId, vendorSheetId), notHeadingEcho))
       .groupBy(vendorResponses.masterRowId),
     db.select({ at: submissions.submittedAt, reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, vendorWorkbookId)).orderBy(asc(submissions.submittedAt)),
   ]);

@@ -1,3 +1,4 @@
+import { getVendorSheetDocument } from '../server/services/vendor-sheets.js';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
@@ -208,6 +209,14 @@ describe('{{date}} in the added columns', () => {
     const again = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
     expect(again.columns.find((c) => c.adminReview)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     expect(again.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
+    // A column title that an older version saved as an answer is not work: it neither shows nor moves the date.
+    await db.update(s.vendorResponses).set({ value: 'Vendor comment\ndt:', updatedAt: new Date(Date.now() + 7_200_000) }).where(eq(s.vendorResponses.masterColumnId, vCol.id));
+    const echoed = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
+    expect(echoed.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
+    const vdoc = await getVendorSheetDocument(db, { id: basics.abbUser.id, email: basics.abbUser.email, displayName: 'x', role: 'VENDOR_MEMBER', vendor: { id: basics.abb.id } } as never, wb.id, graph.sheet.id);
+    const vIdx = vdoc.columns.findIndex((c) => c.id === vCol.id);
+    expect(vdoc.cells.some((c) => c.c === vIdx && typeof c.v === 'string' && c.v.includes('dt:'))).toBe(false);
+    await db.update(s.vendorResponses).set({ value: 'ok' }).where(eq(s.vendorResponses.masterColumnId, vCol.id));
     await db.update(s.submissions).set({ reviewedAt: null, reopenedAt: null }).where(eq(s.submissions.vendorWorkbookId, wb.id)); // leave the data as the next test expects it
     expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
   });

@@ -1,3 +1,4 @@
+import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { ensureReviewColumn, forVendorsOf } from './review-columns.js';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
@@ -180,7 +181,8 @@ export async function getVendorSheetDocument(
   );
   changesP.catch(() => undefined);
   assignmentP.catch(() => undefined);
-  const [master, responses] = await Promise.all([getSheetDocument(db, masterSheetId), db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
+  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId), db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
+  const responses = allResponses.filter((r) => !isHeadingEcho(r.value)); // a column title that an older version saved as an answer is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown
   // (read-only) here. A vendor's own earlier answer in a cell that was locked afterwards is NOT shown: the master value is.
@@ -375,6 +377,7 @@ export async function writeVendorResponses(
     const vendorCols = sheetCols.filter((c) => (c.options as { vendorComment?: boolean } | null)?.vendorComment === true && (forVendorsOf(c.options) === null || forVendorsOf(c.options)!.includes(wb.vendorId))).sort((a, b) => a.position - b.position);
     const lockedComment = new Set(vendorCols.slice(0, -1).map((c) => c.id));
     for (const [i, edit] of input.edits.entries()) {
+      if (isHeadingEcho(edit.value)) continue; // the drawn column title is never saved as an answer
       const key = `${edit.rowId}|${edit.columnId}`;
       const at = `edits.${i}`;
       if (seen.has(key)) throw validationFailed([{ path: at, message: 'The same cell is listed twice' }]);
