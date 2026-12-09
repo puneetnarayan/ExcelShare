@@ -63,7 +63,7 @@ export function ResetPasswordDialog({ vendor, onClose }: { vendor: { id: string;
   async function submit() {
     if (!user) return;
     setError(null);
-    if (password && password.length < 12) return setError('A password needs at least 12 characters (or leave it empty to generate one).');
+    if (password && password.length < 8) return setError('A password needs at least 8 characters (or leave it empty to generate one).');
     setBusy(true);
     try {
       const r = await adminApi.setUserPassword(user.id, { ...(password ? { password } : {}), sendEmail: sendEmail && emailOn });
@@ -123,7 +123,7 @@ export function ResetPasswordDialog({ vendor, onClose }: { vendor: { id: string;
                   </div>
                   <div className="mt-1.5 flex items-center gap-3">
                     <Button type="button" size="sm" variant="secondary" data-testid="reset-pwd-generate" onClick={() => setPassword(generatePassword())}>Generate</Button>
-                    <span className="text-xs text-navy-500">At least 12 characters. Left empty, one is generated for you.</span>
+                    <span className="text-xs text-navy-500">At least 8 characters. Left empty, one is generated for you.</span>
                   </div>
                 </div>
                 <label className={`flex items-center gap-2 text-sm ${emailOn ? '' : 'text-navy-400'}`}>

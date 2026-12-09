@@ -48,5 +48,5 @@ export type ChangeScope = (typeof CHANGE_SCOPES)[number];
 export const CHANGE_SOURCES = ['UI', 'IMPORT', 'SYNC', 'API', 'SYSTEM'] as const;
 export type ChangeSource = (typeof CHANGE_SOURCES)[number];
 
-export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;

@@ -6,7 +6,7 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
 /**
  * One-time temporary password for an Admin-created or Admin-reset account.
  * 20 chars from a 54-symbol alphabet (~115 bits) generated with crypto.randomInt, in
- * dash-separated groups of 5 for readability. It meets the 12-character policy and is
+ * dash-separated groups of 5 for readability. It meets the 8-character policy and is
  * only ever shown to the Admin once; the user must replace it at first login.
  */
 export function generateTemporaryPassword(): string {

@@ -79,7 +79,7 @@ export default function SetupPage() {
         <Field label="Setup secret" type="password" autoComplete="off" hint="The ADMIN_SETUP_SECRET value from the Vercel Preview environment" value={form.setupSecret} onChange={set('setupSecret')} disabled={busy} />
         <Field label="Admin name" autoComplete="name" value={form.displayName} onChange={set('displayName')} disabled={busy} />
         <Field label="Admin email" type="email" autoComplete="username" value={form.email} onChange={set('email')} disabled={busy} />
-        <Field label="Password" type="password" autoComplete="new-password" hint="At least 12 characters" value={form.password} onChange={set('password')} disabled={busy} />
+        <Field label="Password" type="password" autoComplete="new-password" hint="At least 8 characters" value={form.password} onChange={set('password')} disabled={busy} />
         <Field label="Confirm password" type="password" autoComplete="new-password" value={form.confirmPassword} onChange={set('confirmPassword')} disabled={busy} />
         <Button type="submit" className="w-full" disabled={busy}>
           {busy ? 'Creating…' : 'Create Admin account'}

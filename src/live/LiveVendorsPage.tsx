@@ -148,7 +148,7 @@ function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; p
       const wantsLogin = form.userEmail.trim() !== '' || form.userPassword !== '' || form.userName.trim() !== '';
       if (wantsLogin) {
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.userEmail.trim())) throw new Error('Enter a valid user email, or clear the login fields. Nothing was created.');
-        if (form.userPassword !== '' && form.userPassword.length < 12) throw new Error('The password must be at least 12 characters, or leave it blank to generate one. Nothing was created.');
+        if (form.userPassword !== '' && form.userPassword.length < 8) throw new Error('The password must be at least 8 characters, or leave it blank to generate one. Nothing was created.');
       }
       const made = await adminApi.createVendor({
         code: form.code,
@@ -183,7 +183,7 @@ function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; p
         <FormRow>
           <Field label="User name" hint="Full name of the person who will sign in" value={form.userName} onChange={set('userName')} />
           <Field label="User email (the sign-in name)" type="email" value={form.userEmail} onChange={set('userEmail')} />
-          <Field label="Password" hint="At least 12 characters, or leave blank to generate one. Shown once; the user must change it at first sign-in. One login sees all of this vendor's workbooks." autoComplete="off" value={form.userPassword} onChange={set('userPassword')} />
+          <Field label="Password" hint="At least 8 characters, or leave blank to generate one. Shown once; the user must change it at first sign-in. One login sees all of this vendor's workbooks." autoComplete="off" value={form.userPassword} onChange={set('userPassword')} />
         </FormRow>
         <Button type="submit" disabled={busy}>
           {busy ? 'Creating…' : 'Create vendor'}

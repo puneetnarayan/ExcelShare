@@ -66,7 +66,7 @@ export function ChangePasswordPage() {
         <form onSubmit={submit} noValidate className="space-y-2.5 rounded-lg border border-navy-100 bg-white p-6 shadow-sm">
           <ErrorNote message={error} />
           <Field label={user.mustChangePassword ? 'Password you signed in with' : 'Current password'} type="password" autoComplete="current-password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} disabled={busy} />
-          <Field label="New password" type="password" autoComplete="new-password" hint="At least 12 characters" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} disabled={busy} />
+          <Field label="New password" type="password" autoComplete="new-password" hint="At least 8 characters" value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} disabled={busy} />
           <Field label="Confirm new password" type="password" autoComplete="new-password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} disabled={busy} />
           <Button type="submit" className="w-full" disabled={busy}>
             {busy ? 'Saving…' : 'Change password'}
