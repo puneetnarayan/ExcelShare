@@ -1,4 +1,3 @@
-import { blurSave } from '@/lib/blur-save';
 import { useState, type FormEvent } from 'react';
 import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
@@ -219,7 +218,7 @@ export function LiveVendorDetailPage() {
             }}
           >
             <h2 className="text-base font-semibold text-navy-900">Edit user</h2>
-            <Field label="Name" value={editing.displayName} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} required />
+            <Field label="Name" disabled={!editing} value={editing.displayName} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} required />
             <Field label="E-mail" type="email" value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} hint="If the e-mail changes, the user is signed out and signs in again with the new address." required />
             <SelectField label="Role" value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as 'VENDOR_ADMIN' | 'VENDOR_MEMBER' })}>
               <option value="VENDOR_ADMIN">Vendor administrator</option>
@@ -257,18 +256,19 @@ export function LiveVendorDetailPage() {
 }
 
 function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: string; name: string; legalName: string | null; contactEmail: string | null; phone: string | null; notes: string | null }; onSaved: () => void }) {
-  const [form, setForm] = useState({
+  const initial = {
     code: vendor.code,
     name: vendor.name,
     legalName: vendor.legalName ?? '',
     contactEmail: vendor.contactEmail ?? '',
     phone: vendor.phone ?? '',
     notes: vendor.notes ?? '',
-  });
+  };
+  const [form, setForm] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [base, setBase] = useState(form);
+  const [editing, setEditing] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => {
     setSaved(false);
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -281,8 +281,8 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
     setError(null);
     try {
       await adminApi.updateVendor(vendor.id, form);
-      setBase(form);
       setSaved(true);
+      setEditing(false);
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -292,21 +292,32 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
   }
   return (
     <Card title="Vendor details">
-      <form onSubmit={submit} onBlur={(e) => blurSave(e, { dirty: JSON.stringify(form) !== JSON.stringify(base) })} className="space-y-2 p-2">
+      <form onSubmit={submit} className="space-y-2 p-2">
         <ErrorNote message={error} />
         <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 [&_input]:h-8 [&_label]:mb-0.5 [&_label]:text-xs">
-          <Field label="Code" title="Changing it renames this vendor's workbooks (e.g. BHQ_PLC_ABB)" value={form.code} onChange={(e) => set('code')({ target: { value: e.target.value.toUpperCase() } })} required />
+          <Field label="Code" disabled={!editing} title="Changing it renames this vendor's workbooks (e.g. BHQ_PLC_ABB)" value={form.code} onChange={(e) => set('code')({ target: { value: e.target.value.toUpperCase() } })} required />
           <Field label="Name" value={form.name} onChange={set('name')} required />
-          <Field label="Legal name" value={form.legalName} onChange={set('legalName')} />
-          <Field label="Contact email" type="email" value={form.contactEmail} onChange={set('contactEmail')} />
-          <Field label="Phone" value={form.phone} onChange={set('phone')} />
-          <Field label="Notes" value={form.notes} onChange={set('notes')} />
+          <Field label="Legal name" disabled={!editing} value={form.legalName} onChange={set('legalName')} />
+          <Field label="Contact email" disabled={!editing} type="email" value={form.contactEmail} onChange={set('contactEmail')} />
+          <Field label="Phone" disabled={!editing} value={form.phone} onChange={set('phone')} />
+          <Field label="Notes" disabled={!editing} value={form.notes} onChange={set('notes')} />
         </div>
         <div className="flex items-center gap-3">
-          <Button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save changes'}
-          </Button>
-          {saved && <span className="text-sm text-emerald-700">Saved</span>}
+          {editing ? (
+            <>
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Saving…' : 'Save changes'}
+              </Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => { setForm(initial); setError(null); setEditing(false); }}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button type="button" data-testid="edit-vendor-details" onClick={() => { setSaved(false); setEditing(true); }}>
+              Edit
+            </Button>
+          )}
+          {saved && !editing && <span className="text-sm text-emerald-700">Saved</span>}
         </div>
       </form>
     </Card>
