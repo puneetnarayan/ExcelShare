@@ -88,13 +88,16 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
   // The Admin edits everything, but the header icons still show what is locked FOR THE VENDOR (vendorLocked).
-  const flatCols = master.columns.map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true, vendorLocked: c.owner !== 'VENDOR' || !c.visibleToVendors }));
+  // Columns added for one other vendor are not part of this vendor's file.
+  const keep = master.columns.map((c, i) => (!c.forVendor || c.forVendor === wb.vendorId ? i : -1)).filter((i) => i >= 0);
+  const newIdx = new Map(keep.map((old, n) => [old, n] as const));
+  const flatCols = keep.map((i) => master.columns[i]!).map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true, vendorLocked: c.owner !== 'VENDOR' || !c.visibleToVendors }));
   const flatRows = master.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: true, vendorLocked: r.isLocked }));
   const { columns, rows } = await overlayWorkDates(db, wb.id, vs.id, flatCols, flatRows);
   const cells: VendorCell[] = [];
   for (let r = 0; r < rows.length; r++) {
-    for (let c = 0; c < columns.length; c++) {
-      const m = byPos.get(`${r}|${c}`);
+    for (const [oldC, c] of newIdx) {
+      const m = byPos.get(`${r}|${oldC}`);
       const resp = respByKey.get(`${rows[r]!.id}|${columns[c]!.id}`);
       // The permission flags are the vendor's concern; the Admin edits everything, so they are not sent.
       let p: CellSettings | undefined;
@@ -105,8 +108,8 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
         if (Object.keys(rest).length) p = rest;
         // keep the flags out of the access check but remember the cell can still carry rules
       }
-      const eff = effectiveCellAccess(master.columns[c]!, master.rows[r]!, m?.p ?? null);
-      const fallback = eff.visible && eff.editable ? (m?.p?.defaultValue ?? master.columns[c]!.defaultValue ?? m?.v ?? null) : (m?.v ?? null);
+      const eff = effectiveCellAccess(master.columns[oldC]!, master.rows[r]!, m?.p ?? null);
+      const fallback = eff.visible && eff.editable ? (m?.p?.defaultValue ?? master.columns[oldC]!.defaultValue ?? m?.v ?? null) : (m?.v ?? null);
       const value = resp ? resp.value : fallback;
       const formula = resp ? resp.formula : m?.f;
       if (value === null && !formula && !m?.s && !p && !resp) continue;
@@ -139,7 +142,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
     if (r !== undefined && c !== undefined) edited.push({ r, c });
   }
   const [assignment] = await db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1);
-  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: master.config, edited, ...(assignment?.changeColour ? { changeColour: assignment.changeColour } : {}) };
+  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: { ...master.config, merges: master.config.merges.filter((m) => { for (let c = m.c1; c <= m.c2; c++) if (!newIdx.has(c)) return false; return true; }).map((m) => ({ ...m, c1: newIdx.get(m.c1)!, c2: newIdx.get(m.c2)! })), freezeColumns: keep.filter((i) => i < master.config.freezeColumns).length }, edited, ...(assignment?.changeColour ? { changeColour: assignment.changeColour } : {}) };
 }
 
 export async function saveAdminVendorResponses(db: Database, admin: SessionUser, vendorWorkbookId: string, masterSheetId: string, input: SaveVendorResponsesInput, meta: AuditMeta) {
@@ -193,7 +196,7 @@ export async function reviewVendorWorkbook(db: Database, admin: SessionUser, ven
   // Sending the file back for changes: the vendor's own column is there for the reply (added once; never blocks the review).
   if (input.action !== 'approve') {
     try {
-      await ensureReviewColumn(db, admin, pre.masterWorkbookId, meta, 'vendor', 'after-other');
+      await ensureReviewColumn(db, admin, pre.masterWorkbookId, meta, 'vendor', 'after-other', pre.vendorId);
     } catch {
       /* the Admin can still add the column with the button */
     }

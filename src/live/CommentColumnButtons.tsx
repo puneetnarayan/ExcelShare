@@ -9,20 +9,20 @@ import { AddColumnDialog, type ColumnKind } from './AddColumnDialog';
  * "+ Add Admin column" -> "+ Add vendor column" -> "Undo ..." for the Admin, as on the comparison page. The columns are added to the
  * master workbook (so every vendor gets them); `onChanged` reloads the page the buttons are on.
  */
-export function CommentColumnButtons({ masterWorkbookId, onChanged }: { masterWorkbookId: string; onChanged: () => void }) {
+export function CommentColumnButtons({ masterWorkbookId, onChanged, vendor }: { masterWorkbookId: string; onChanged: () => void; /** The vendor whose file this is: the dialog offers "this vendor only" (selected) or all vendors. */ vendor?: { id: string; name: string; code: string } }) {
   const { adminLabel } = useAppSettings();
   const state = useLoad(() => adminApi.reviewColumnState(masterWorkbookId), [masterWorkbookId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const s = state.data;
   const [dialog, setDialog] = useState<ColumnKind | null>(null);
-  async function run(action: 'admin' | 'vendor' | 'undo', name?: string, mode: 'new' | 'copy' = 'new') {
+  async function run(action: 'admin' | 'vendor' | 'undo', name?: string, mode: 'new' | 'copy' = 'new', vendorId?: string | null) {
     setDialog(null);
     setBusy(true);
     setError(null);
     try {
       if (action === 'undo') await adminApi.undoReviewColumn(masterWorkbookId);
-      else await adminApi.addReviewColumn(masterWorkbookId, name?.trim() || undefined, action, mode);
+      else await adminApi.addReviewColumn(masterWorkbookId, name?.trim() || undefined, action, mode, vendorId ?? undefined);
       state.reload();
       onChanged();
     } catch (e) {
@@ -64,13 +64,13 @@ export function CommentColumnButtons({ masterWorkbookId, onChanged }: { masterWo
           <option value="">Delete column…</option>
           {s.columns.map((c) => (
             <option key={c.ordinal} value={c.ordinal}>
-              {c.kind === 'admin' ? 'Admin' : 'Vendor'}: {c.header.replace(/\s+/g, ' ').slice(0, 40)}
+              {c.kind === 'admin' ? 'Admin' : 'Vendor'}{c.forVendorName ? ` (${c.forVendorName})` : ''}: {c.header.replace(/\s+/g, ' ').slice(0, 40)}
             </option>
           ))}
         </select>
       )}
       {error && <span className="text-xs text-red-700">{error}</span>}
-      {dialog && <AddColumnDialog kind={dialog} hasPrevious={dialog === 'admin' && s.admin} defaultName={dialog === 'admin' ? `${adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}'} onCancel={() => setDialog(null)} onConfirm={(name, mode) => void run(dialog, name, mode)} />}
+      {dialog && <AddColumnDialog kind={dialog} hasPrevious={dialog === 'admin' && s.admin} defaultName={dialog === 'admin' ? `${adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}'} onCancel={() => setDialog(null)} vendors={vendor ? [vendor] : []} defaultVendorId={vendor?.id ?? null} onConfirm={(name, mode, vendorId) => void run(dialog, name, mode, vendorId)} />}
     </>
   );
 }

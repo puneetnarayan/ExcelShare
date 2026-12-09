@@ -48,6 +48,7 @@ interface StoredOptions {
   validation?: unknown;
   adminReview?: boolean;
   vendorComment?: boolean;
+  forVendor?: string;
 }
 const readOptions = (raw: unknown): StoredOptions => (raw && typeof raw === 'object' ? (raw as StoredOptions) : {});
 
@@ -113,6 +114,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       validation: rule.success ? rule.data : null,
       ...(o.adminReview === true ? { adminReview: true } : {}),
       ...(o.vendorComment === true ? { vendorComment: true } : {}),
+      ...(typeof o.forVendor === 'string' ? { forVendor: o.forVendor } : {}),
       changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
       changedKind: 'changed' as const,
     };
@@ -305,6 +307,8 @@ export async function saveSheetDocument(
       // The Admin-review flag is server-owned: the editor never sends it, so keep what is stored.
       if ((old.options as { adminReview?: boolean } | null)?.adminReview === true) (next.options as Record<string, unknown>).adminReview = true;
       if ((old.options as { vendorComment?: boolean } | null)?.vendorComment === true) (next.options as Record<string, unknown>).vendorComment = true;
+      const forVendor = (old.options as { forVendor?: unknown } | null)?.forVendor;
+      if (typeof forVendor === 'string') (next.options as Record<string, unknown>).forVendor = forVendor;
       const changed =
         old.header !== next.header ||
         old.dataType !== next.dataType ||

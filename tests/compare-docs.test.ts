@@ -16,7 +16,8 @@ const comparison = (review: boolean): Comparison =>
         frozenHeaders: ['Item'],
         frozenFallback: false,
         review: review ? { columnId: 'rev', header: 'Review' } : null,
-        rows: [{ rowId: 'r1', reviews: [{ v: 'Please recheck', ver: 1 }], frozen: ['Cable'], vendors: [[{ v: 'Price 10', header: 'Price', edited: true }]] }],
+        added: review ? [{ columnId: 'rev', kind: 'admin', header: 'Review', forVendor: null, dates: [''] }] : [],
+        rows: [{ rowId: 'r1', reviews: [{ v: 'Please recheck', ver: 1 }], ...(review ? { added: [[{ v: 'Please recheck', ver: 1 }]] } : {}), frozen: ['Cable'], vendors: [[{ v: 'Price 10', header: 'Price', edited: true }]] }],
         truncated: false,
       },
     ],
@@ -42,14 +43,35 @@ describe('compare view colours', () => {
 describe('compare view comment columns', () => {
   it('shows each vendor comment column with its own title and "dt:" date line below it', () => {
     const c = comparison(true);
-    c.grid[0]!.comment = { columnId: 'vc', header: 'Vendor comment dt: {{date}}', dates: ['08-12-26 15:26'] };
-    c.grid[0]!.review = { columnId: 'rev', header: 'JSW comments dt 08-12-26 09:05' };
-    c.grid[0]!.rows[0]!.comments = ['We agree'];
+    c.grid[0]!.added = [
+      { columnId: 'vc', kind: 'vendor', header: 'Vendor comment dt: {{date}}', forVendor: null, dates: ['08-12-26 15:26'] },
+      { columnId: 'rev', kind: 'admin', header: 'JSW comments dt 08-12-26 09:05', forVendor: null, dates: [''] },
+    ];
+    c.grid[0]!.rows[0]!.added = [[{ v: 'We agree', ver: 0 }], [{ v: 'Please recheck', ver: 1 }]];
     const d = buildCompareDocs(c, 1, true).docs[0]!;
     const text = (r: number, col: number) => d.cells.find((x) => x.r === r && x.c === col)?.v;
     // block = [last cell, vendor comment, Admin review] after the frozen column
     expect(text(1, 2)).toBe('Vendor comment\ndt: 08-12-26 15:26');
     expect(text(1, 3)).toBe('JSW comments\ndt: 08-12-26 09:05');
     expect(text(2, 2)).toBe('We agree');
+  });
+});
+
+describe('compare view shows every added column', () => {
+  it('draws all Admin and vendor columns of each vendor in order, with the other vendor\'s column left empty', () => {
+    const c = comparison(true);
+    c.grid[0]!.added = [
+      { columnId: 'a1', kind: 'admin', header: 'Round 1 dt: {{date}}', forVendor: null, dates: ['01-01-2026 10:00'] },
+      { columnId: 'a2', kind: 'admin', header: 'Round 2', forVendor: null, dates: [''] },
+      { columnId: 'a3', kind: 'admin', header: 'Only for V9', forVendor: 'v9', dates: [''] },
+    ];
+    c.grid[0]!.rows[0]!.added = [[{ v: 'one', ver: 1 }], [{ v: 'two', ver: 1 }], [null]];
+    const { docs, targets } = buildCompareDocs(c, 1, true);
+    const d = docs[0]!;
+    const text = (r: number, col: number) => d.cells.find((x) => x.r === r && x.c === col)?.v;
+    expect([text(2, 2), text(2, 3), text(2, 4)]).toEqual(['one', 'two', null]);
+    expect(text(1, 2)).toBe('Round 1\ndt: 01-01-2026 10:00');
+    expect(d.columns).toHaveLength(5); // Item, last cell, three added columns
+    expect(targets.size).toBe(2); // both applicable Admin columns can be written in; the one for another vendor cannot
   });
 });

@@ -114,6 +114,8 @@ export const docColumnSchema = z.object({
   adminReview: z.boolean().optional(),
   /** A column the Admin added for the vendors' comments; "{{date}}" in its header shows the vendor's submission date. */
   vendorComment: z.boolean().optional(),
+  /** An added Admin / vendor column that belongs to one vendor only (that vendor's id); absent = every vendor. */
+  forVendor: z.string().optional(),
 });
 export type DocColumn = z.infer<typeof docColumnSchema>;
 

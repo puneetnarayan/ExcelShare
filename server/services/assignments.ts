@@ -297,7 +297,7 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
   }
   // The vendors' own column is ready as soon as the workbook is assigned (added once; never blocks the assignment).
   try {
-    await ensureReviewColumn(db, actor, masterId, meta, 'vendor');
+    for (const vendorId of vendorIds) await ensureReviewColumn(db, actor, masterId, meta, 'vendor', 'missing', vendorId);
   } catch {
     /* the Admin can still add the column with the button */
   }

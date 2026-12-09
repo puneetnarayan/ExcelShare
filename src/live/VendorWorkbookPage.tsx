@@ -256,7 +256,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               toolbarActions={
                 admin ? (
                   <>
-                    {workbook.masterWorkbookId && <CommentColumnButtons masterWorkbookId={workbook.masterWorkbookId} onChanged={reload} />}
+                    {workbook.masterWorkbookId && <CommentColumnButtons masterWorkbookId={workbook.masterWorkbookId} onChanged={reload} vendor={(workbook as { vendorId?: string }).vendorId ? { id: (workbook as { vendorId?: string }).vendorId!, name: workbook.vendorName ?? '', code: workbook.vendorCode ?? '' } : undefined} />}
                     <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
                     <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
                       Export to Excel / PDF

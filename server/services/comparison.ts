@@ -221,27 +221,32 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     // Excel-style view: frozen identifier columns of the master + the last 3 filled cells of each vendor's row.
     const reviewCol = doc.columns.findLast((c) => c.adminReview); // the latest Admin column (any number can be added)
     const commentCol = doc.columns.findLast((c) => c.vendorComment);
-    // A vendor comment column's date is the day (and time) that vendor SUBMITTED what they wrote in it; empty until then.
-    const commentDates = picked.map((p) => {
-      if (!commentCol) return '';
+    // An added column can belong to one vendor only (`forVendor`); every other vendor does not see it.
+    const applies = (col: { forVendor?: string }, p: { vendorId: string }) => !col.forVendor || col.forVendor === p.vendorId;
+    // A vendor column's date is the day (and time) that vendor SUBMITTED what they wrote in it, or the first submission after the column was added.
+    const vendorDate = (col: (typeof doc.columns)[number], p: (typeof picked)[number]): string => {
       const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
       let work = 0;
-      for (const [k, v] of vsId ? (responsesBySheet.get(vsId) ?? new Map()) : []) if (k.endsWith(`|${commentCol.id}`)) work = Math.max(work, v.at);
-      // Nothing written in the column yet: the date is the first submission after the column was added.
-      const from = work || (commentCol.changedAt ? new Date(commentCol.changedAt).getTime() : 0);
+      for (const [k, v] of vsId ? (responsesBySheet.get(vsId) ?? new Map()) : []) if (k.endsWith(`|${col.id}`)) work = Math.max(work, v.at);
+      const from = work || (col.changedAt ? new Date(col.changedAt).getTime() : 0);
       const at = (submitTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= from);
       return at === undefined ? '' : stampText(new Date(at), settings);
-    });
+    };
     // An Admin column's date is when the Admin approved / asked for changes on that vendor's submission (empty until then).
-    const reviewDates = picked.map((p) => {
-      if (!reviewCol) return '';
-      const from = reviewCol.changedAt ? new Date(reviewCol.changedAt).getTime() : 0;
+    const adminDate = (col: (typeof doc.columns)[number], p: (typeof picked)[number]): string => {
+      const from = col.changedAt ? new Date(col.changedAt).getTime() : 0;
       const at = (reviewTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= from);
       return at === undefined ? '' : stampText(new Date(at), settings);
-    });
+    };
+    const commentDates = picked.map((p) => (commentCol ? vendorDate(commentCol, p) : ''));
+    const reviewDates = picked.map((p) => (reviewCol ? adminDate(reviewCol, p) : ''));
+    const addedCols = doc.columns.filter((c) => c.adminReview || c.vendorComment);
+    const addedMeta = addedCols.map((c) => ({ columnId: c.id, kind: (c.adminReview ? 'admin' : 'vendor') as 'admin' | 'vendor', header: c.header, forVendor: c.forVendor ?? null, dates: picked.map((p) => (!applies(c, p) ? '' : c.adminReview ? adminDate(c, p) : vendorDate(c, p))) }));
+    // The latest Admin column that applies to each vendor decides whether its rows are closed.
+    const reviewColOf = picked.map((p) => doc.columns.findLast((c) => c.adminReview && applies(c, p)));
     const frozenFallback = doc.config.freezeColumns <= 0;
     const frozenCount = Math.min(doc.columns.length, frozenFallback ? 1 : doc.config.freezeColumns);
-    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, review: reviewCol ? { columnId: reviewCol.id, header: reviewCol.header, dates: reviewDates } : null, comment: commentCol ? { columnId: commentCol.id, header: commentCol.header, dates: commentDates } : null, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
+    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, review: reviewCol ? { columnId: reviewCol.id, header: reviewCol.header, dates: reviewDates } : null, added: addedMeta, comment: commentCol ? { columnId: commentCol.id, header: commentCol.header, dates: commentDates } : null, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
     const useStyle = (key: string | null | undefined): string | null => {
       if (!key || !doc.styles[key]) return null;
       gridSheet.styles![key] = doc.styles[key] as Record<string, unknown>;
@@ -287,10 +292,11 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
         }
         return found.reverse();
       });
-      const reviews = picked.map((p) => {
-        if (!reviewCol) return null;
+      const reviews = picked.map((p, vi) => {
+        const rc = reviewColOf[vi];
+        if (!rc) return null;
         const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
-        const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${reviewCol.id}`) : undefined;
+        const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${rc.id}`) : undefined;
         return { v: (resp && !isEmpty(resp.value) ? resp.value : null) as CompareValue, ver: resp?.version ?? 0 };
       });
       const comments = picked.map((p) => {
@@ -303,7 +309,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
         perVendor.forEach((cells, vi) => {
           rowStats[vi]!.total++;
           // With an Admin review column, the row is complete when the Admin wrote "Point closed" there.
-          if (reviewCol) {
+          if (reviewColOf[vi]) {
             if (isPointClosed(reviews[vi]!.v)) rowStats[vi]!.closed++;
             return;
           }
@@ -311,12 +317,21 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
           if (last && isPointClosed(last.v) && last.byAdmin) rowStats[vi]!.closed++;
         });
       }
-      if (frozen.every((v) => v === null) && perVendor.every((x) => x.length === 0) && !reviews.some((x) => x && x.v !== null) && comments.every((x) => x === null)) continue; // nothing in this row
+      // Every added column, vendor by vendor: addedValues[column][vendor] (null where the column does not apply to that vendor).
+      const addedValues = addedCols.map((col) =>
+        picked.map((p) => {
+          if (!applies(col, p)) return null;
+          const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
+          const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${col.id}`) : undefined;
+          return { v: (resp && !isEmpty(resp.value) ? resp.value : null) as CompareValue, ver: resp?.version ?? 0 };
+        }),
+      );
+      if (frozen.every((v) => v === null) && perVendor.every((x) => x.length === 0) && !addedValues.some((c) => c.some((x) => x && x.v !== null))) continue; // nothing in this row
       if (gridSheet.rows.length >= MAX_COMPARISON_LINES) {
         gridSheet.truncated = true;
         continue;
       }
-      gridSheet.rows.push({ rowId: row.id, frozen, frozenStyles, frozenChanged, vendors: perVendor, ...(reviewCol ? { reviews } : {}), ...(commentCol ? { comments } : {}) });
+      gridSheet.rows.push({ rowId: row.id, frozen, frozenStyles, frozenChanged, vendors: perVendor, ...(reviewCol ? { reviews } : {}), ...(commentCol ? { comments } : {}), ...(addedCols.length ? { added: addedValues } : {}) });
     }
     grid.push(gridSheet);
     for (let r = 0; r < doc.rows.length; r++) {

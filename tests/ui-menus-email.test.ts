@@ -390,3 +390,30 @@ describe('rounds: columns, locks and positions', () => {
     while ((await undoReviewColumn(db, admin, graph.master.id, meta)).removed) { /* leave it clean */ }
   });
 });
+
+describe('columns for one vendor, and every added column in Compare', () => {
+  it('a column added for one vendor is only in that vendor\'s file; Compare lists every added column in order', async () => {
+    const { compareWorkbook } = await import('../server/services/comparison.js');
+    const { getAdminVendorSheetDocument } = await import('../server/services/vendor-review.js');
+    const { addReviewColumn, undoReviewColumn } = await import('../server/services/review-columns.js');
+    const admin = { id: basics.admin.id, role: 'ADMIN' } as never;
+    const meta = { ip: null, userAgent: null, requestId: 'r' } as never;
+    while ((await undoReviewColumn(db, admin, graph.master.id, meta)).removed) { /* start clean */ }
+    const wb = graph.workbooks[0]!;
+    const stranger = '11111111-1111-4111-8111-111111111111';
+    await addReviewColumn(db, admin, graph.master.id, 'For everyone', meta, 'admin', 'new');
+    await addReviewColumn(db, admin, graph.master.id, 'For ABB only', meta, 'admin', 'new', basics.abb.id);
+    await addReviewColumn(db, admin, graph.master.id, 'For someone else', meta, 'admin', 'new', stranger);
+    await addReviewColumn(db, admin, graph.master.id, 'Vendor note', meta, 'vendor', 'new');
+    const doc = await getAdminVendorSheetDocument(db, wb.id, graph.sheet.id);
+    const names = doc.columns.filter((c) => c.adminReview || c.vendorComment).map((c) => c.header);
+    expect(names).toEqual(['For everyone', 'For ABB only', 'Vendor note']); // the other vendor's column is not in this file
+    const cmp = await compareWorkbook(db, graph.master.id, {});
+    const g = cmp.grid[0]!;
+    expect(g.added?.map((a) => a.header)).toEqual(['For everyone', 'For ABB only', 'For someone else', 'Vendor note']); // none hidden
+    expect(g.added?.map((a) => a.forVendor)).toEqual([null, basics.abb.id, stranger, null]);
+    const row = g.rows.find((r) => r.added)!;
+    expect(row.added!.map((col) => col[0] === null)).toEqual([false, false, true, false]); // not applicable to ABB: empty cell
+    while ((await undoReviewColumn(db, admin, graph.master.id, meta)).removed) { /* leave it clean */ }
+  });
+});
