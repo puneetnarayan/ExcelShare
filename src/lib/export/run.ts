@@ -1,3 +1,5 @@
+import { paintReviewColumns } from '@/live/compare-docs';
+import { ensureSettings } from '@/lib/app-settings';
 import { formatDateTime } from '../../../shared/format-datetime.js';
 import type { Comparison } from '../../../shared/schemas/comparison.js';
 import { adminApi } from '../admin-api';
@@ -54,6 +56,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
   const { workbook } = await read.get(id);
   const docs = await Promise.all(workbook.sheets.map((s) => read.document(id, s.id)));
   const last = workbook.submissions?.[0];
+  const settings = await ensureSettings();
   const data: WorkbookExport = {
     info: {
       title: `${workbook.fileName.replace(/\.xlsx$/i, '')} (vendor workbook)`,
@@ -68,7 +71,11 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
         ['Exported', stamp()],
       ],
     },
-    sheets: docs.map((d) => d.document),
+    // The added Admin / vendor columns are painted exactly as on screen (Config colours, table lines), so the file looks the same.
+    sheets: docs.map((d) => {
+      const x = d.document;
+      return paintReviewColumns({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, { vendor: settings.vendorColour, admin: settings.adminColour }) as never;
+    }),
   };
   return finish(await build(format, data, options), [workbook.code], format, 'vendor_workbook', id, as === 'admin');
 }

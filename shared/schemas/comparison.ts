@@ -114,7 +114,7 @@ export interface ComparisonGridSheet {
   /** True when the master has no frozen columns, so the first column is used to identify rows. */
   frozenFallback: boolean;
   /** The Admin's review column of this worksheet, when one has been added. */
-  review?: { columnId: string; header: string } | null;
+  review?: { columnId: string; header: string; /** Each vendor's date: when the Admin approved / asked for changes on that vendor's submission (empty until then). */ dates?: string[] } | null;
   /** The vendor comment column of this worksheet, when one has been added; `dates` = each vendor's submission date (dd-mm-yy hh:mm, empty until submitted). */
   comment?: { columnId: string; header: string; dates: string[] } | null;
   /** The master's cell styles used by this worksheet, by key. */

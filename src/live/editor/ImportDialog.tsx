@@ -7,7 +7,7 @@ import { errorMessage } from '@/lib/use-load';
 import { ErrorNote, SelectField } from '../ui';
 import type { ImportResult } from '../sheet/xlsx-import';
 
-type Step = { kind: 'choose' } | { kind: 'reading'; fileName: string } | { kind: 'preview'; result: ImportResult } | { kind: 'saving'; done: number; total: number };
+type Step = { kind: 'choose' } | { kind: 'reading'; fileName: string; detail?: string } | { kind: 'preview'; result: ImportResult } | { kind: 'saving'; done: number; total: number; sheetName?: string };
 
 /**
  * Upload an .xlsx, review exactly what was understood (and what was not), then create the workbook.
@@ -33,7 +33,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
     setStep({ kind: 'reading', fileName: file.name });
     try {
       const { parseWorkbook } = await import('../sheet/xlsx-import');
-      const result = await parseWorkbook(await file.arrayBuffer(), file.name);
+      const result = await parseWorkbook(await file.arrayBuffer(), file.name, undefined, (detail) => setStep({ kind: 'reading', fileName: file.name, detail }));
       setName((n) => n || file.name.replace(/\.xlsx$/i, '').slice(0, 200));
       setExcluded(new Set(result.sheets.flatMap((s, i) => (s.errors.length ? [i] : []))));
       setStep({ kind: 'preview', result });
@@ -83,9 +83,10 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
         } else {
           sheetId = (await adminApi.createSheet(workbookId, s.name)).sheetId;
         }
+        setStep({ kind: 'saving', done: i, total: chosen.length, sheetName: s.name });
         const d = s.doc;
         await adminApi.saveSheetDocument(sheetId, { baseRevision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config }, { importing: true });
-        setStep({ kind: 'saving', done: i + 1, total: chosen.length });
+        setStep({ kind: 'saving', done: i + 1, total: chosen.length, sheetName: s.name });
       }
       onDone(workbookId);
     } catch (e) {
@@ -126,6 +127,11 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
             {step.kind === 'reading' ? (
               <p className="text-sm text-navy-700" role="status">
                 Reading {step.fileName}…
+                {step.detail && (
+                  <span className="mt-1 block text-xs text-navy-500" data-testid="import-reading-detail">
+                    {step.detail}
+                  </span>
+                )}
               </p>
             ) : (
               <>
@@ -266,7 +272,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
 
         {step.kind === 'saving' && (
           <p role="status" className="text-sm text-navy-700">
-            Importing worksheet {Math.min(step.done + 1, step.total)} of {step.total}…
+            Importing worksheet {Math.min(step.done + 1, step.total)} of {step.total}{step.sheetName ? `: ${step.sheetName}` : ''}…
           </p>
         )}
 

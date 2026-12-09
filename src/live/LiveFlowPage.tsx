@@ -125,12 +125,12 @@ function StatusBoard({ sel }: { sel: FlowSelection }) {
 function Card2({ title, sub, since, fill, stroke, href }: { title: string; sub: string; since?: string; fill: string; stroke: string; href?: string }) {
   const body = (
     <>
-      <p className="text-xs font-extrabold text-navy-900">{title}</p>
-      <p className="text-[11px] text-navy-600">{sub}</p>
-      {since && <p className="text-[11px] font-semibold text-navy-700" data-testid="card-since">{since}</p>}
+      <p className="break-words text-xs font-extrabold text-navy-900 [overflow-wrap:anywhere]">{title}</p>
+      <p className="break-words text-[11px] text-navy-600 [overflow-wrap:anywhere]">{sub}</p>
+      {since && <p className="break-words text-[11px] font-semibold text-navy-700 [overflow-wrap:anywhere]" data-testid="card-since">{since}</p>}
     </>
   );
-  const cls = 'block rounded-lg border-2 px-2 py-1.5';
+  const cls = 'block min-w-0 rounded-lg border-2 px-2 py-1.5';
   // Opens the underlying workbook in a new tab, so the board stays where it is.
   return href ? (
     <a href={href} target="_blank" rel="noopener noreferrer" title="Open in a new tab" className={`${cls} hover:brightness-95`} style={{ background: fill, borderColor: stroke }}>

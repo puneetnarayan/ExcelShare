@@ -362,3 +362,31 @@ describe('worksheet display rules', () => {
     expect(doc.styles[doc.cells[3]!.s!]).toMatchObject({ ff: 'Calibri', fs: 9 }); // frozen column: Calibri 9 too
   });
 });
+
+describe('rounds: columns, locks and positions', () => {
+  it('adds the new column right after the last filled column, one pair of columns per round, and locks earlier vendor columns for the vendor', async () => {
+    const { and, eq, isNull } = await import('drizzle-orm');
+    const { getSheetDocument } = await import('../server/services/sheet-document.js');
+    const { addReviewColumn, ensureReviewColumn, undoReviewColumn } = await import('../server/services/review-columns.js');
+    const admin = { id: basics.admin.id, role: 'ADMIN' } as never;
+    const meta = { ip: null, userAgent: null, requestId: 'r' } as never;
+    while ((await undoReviewColumn(db, admin, graph.master.id, meta)).removed) { /* start clean */ }
+    // two empty columns at the end, as in a worksheet with blank spare columns
+    const cols0 = await db.select().from(s.masterColumns).where(and(eq(s.masterColumns.sheetId, graph.sheet.id), isNull(s.masterColumns.archivedAt)));
+    const last = cols0.reduce((m, c) => Math.max(m, c.position), -1);
+    for (let i = 1; i <= 2; i++) await db.insert(s.masterColumns).values({ sheetId: graph.sheet.id, header: '', position: last + i, dataType: 'TEXT', owner: 'MASTER', isRequired: false, width: 100, visibleToVendors: true, options: {}, introducedVersion: 1 } as never);
+    expect((await addReviewColumn(db, admin, graph.master.id, 'V1', meta, 'vendor')).added).toBe(1);
+    const doc = await getSheetDocument(db, graph.sheet.id);
+    const v1 = doc.columns.findIndex((c) => c.vendorComment);
+    expect(doc.columns[v1 - 1]!.header.trim()).not.toBe(''); // right after a column that has content
+    expect(doc.columns.slice(v1 + 1).every((c) => c.header.trim() === '' && !c.vendorComment)).toBe(true); // the empty ones come after it
+    // round rules: a second vendor column only after an Admin column
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'vendor', 'after-other')).added).toBe(0); // no Admin column yet
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'admin', 'missing')).added).toBe(1);
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'vendor', 'after-other')).added).toBe(1);
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'vendor', 'after-other')).added).toBe(0); // not twice in a row
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'admin', 'after-other')).added).toBe(1);
+    expect((await getSheetDocument(db, graph.sheet.id)).columns.filter((c) => c.vendorComment)).toHaveLength(2);
+    while ((await undoReviewColumn(db, admin, graph.master.id, meta)).removed) { /* leave it clean */ }
+  });
+});

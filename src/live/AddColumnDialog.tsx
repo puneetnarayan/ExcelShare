@@ -35,7 +35,7 @@ export function AddColumnDialog({ kind, hasPrevious, defaultName, onCancel, onCo
           </fieldset>
         )}
         <label className="block text-sm">
-          <span className="text-xs text-navy-500">{kind === 'admin' ? "Column name. {{date}} becomes today's date and time." : "Column name. {{date}} becomes each vendor's submission date and time."}</span>
+          <span className="text-xs text-navy-500">{kind === 'admin' ? "Column name. {{date}} becomes each vendor's date: when the Admin approved or asked for changes." : "Column name. {{date}} becomes each vendor's submission date and time."}</span>
           <input data-testid="add-column-name" className="mt-1 w-full rounded-md border border-navy-200 px-2 py-1.5 text-sm" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </label>
         <div className="flex justify-end gap-2">

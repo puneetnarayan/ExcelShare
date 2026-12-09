@@ -159,7 +159,8 @@ describe('Phase 5: vendor assignment and workbook generation', () => {
     expect(mine.packageCode).toBe('BHQ_PLC');
     const doc = (await as(vendorCookie, `/api/vendor/workbooks/${mine.id}/sheets/${m1.sheetId}/document`)).body.document;
     expect(JSON.stringify(doc)).not.toContain('SECRET'); // hidden column stays hidden
-    expect(doc.columns.map((c: any) => c.header)).toEqual(['Item', 'Price']);
+    expect(doc.columns.filter((c: any) => !c.vendorComment).map((c: any) => c.header)).toEqual(['Item', 'Price']); // plus the vendor's own comment column, added automatically at allotment
+    expect(doc.columns.some((c: any) => c.vendorComment)).toBe(true);
     expect(doc.columns.find((c: any) => c.header === 'Price')).toMatchObject({ owner: 'VENDOR', isRequired: true, dataType: 'NUMBER' });
     expect(doc.rows.some((r: any) => r.isLocked)).toBe(true);
     expect(doc.styles).toBeTruthy();

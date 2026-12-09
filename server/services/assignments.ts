@@ -1,3 +1,4 @@
+import { ensureReviewColumn } from './review-columns.js';
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { buildVendorWorkbookCode } from '../../shared/naming.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
@@ -293,6 +294,12 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
   } catch (err) {
     if (isUniqueViolation(err)) throw conflict('Another assignment changed these workbooks at the same time. Reload and try again.');
     throw err;
+  }
+  // The vendors' own column is ready as soon as the workbook is assigned (added once; never blocks the assignment).
+  try {
+    await ensureReviewColumn(db, actor, masterId, meta, 'vendor');
+  } catch {
+    /* the Admin can still add the column with the button */
   }
   return { ...(await getAssignments(db, masterId)), results };
 }

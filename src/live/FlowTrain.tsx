@@ -51,8 +51,8 @@ function wrapText(text: string, max: number): string[] {
   if (rest) lines.push(rest);
   return lines;
 }
-const PKG_CHARS = 23;
-const VENDOR_NAME_CHARS = 24;
+const PKG_CHARS = 19;
+const VENDOR_NAME_CHARS = 19;
 const MAIL_CHARS = 36;
 /** Height of an allotted-vendor row: the name and every e-mail address, wrapped inside the box. */
 /** Whole days from an ISO time until now, as the little "how long" lines on the chart. */

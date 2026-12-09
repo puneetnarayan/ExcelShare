@@ -193,7 +193,7 @@ export async function reviewVendorWorkbook(db: Database, admin: SessionUser, ven
   // Sending the file back for changes: the vendor's own column is there for the reply (added once; never blocks the review).
   if (input.action !== 'approve') {
     try {
-      await ensureReviewColumn(db, admin, pre.masterWorkbookId, meta, 'vendor');
+      await ensureReviewColumn(db, admin, pre.masterWorkbookId, meta, 'vendor', 'after-other');
     } catch {
       /* the Admin can still add the column with the button */
     }

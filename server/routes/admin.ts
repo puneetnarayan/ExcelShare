@@ -95,7 +95,7 @@ import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
 import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, setAssignmentCc, setAssignmentUsers } from '../services/assignments.js';
-import { addReviewColumn, reviewColumnState, undoReviewColumn } from '../services/review-columns.js';
+import { addReviewColumn, removeReviewColumnAt, reviewColumnState, undoReviewColumn } from '../services/review-columns.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
 
 const idSchema = z.uuid();
@@ -446,8 +446,8 @@ const reviewColumnRoute = defineRoute({
   }),
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
-    body: z.object({ header: z.string().trim().max(200).optional(), kind: z.enum(['admin', 'vendor']).optional(), mode: z.enum(['new', 'copy']).optional() }),
-    handler: async (c) => ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c), c.body.kind ?? 'admin', c.body.mode ?? 'new')) }),
+    body: z.object({ header: z.string().trim().max(200).optional(), kind: z.enum(['admin', 'vendor']).optional(), mode: z.enum(['new', 'copy']).optional(), remove: z.number().int().min(0).optional() }),
+    handler: async (c) => c.body.remove !== undefined ? { ...(await removeReviewColumnAt(c.db, c.auth.user, idParam(c.params), c.body.remove, meta(c))) } : ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c), c.body.kind ?? 'admin', c.body.mode ?? 'new')) }),
   }),
   DELETE: endpoint({
     policy: { permission: 'masterWorkbooks:write' },

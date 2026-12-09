@@ -211,8 +211,12 @@ function toRule(dv: any, resolveRange: (ref: string) => string[] | null): { rule
   return { rule: null, note: `"${type ?? 'custom'}" validation is not supported` };
 }
 
-export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId: () => string = () => crypto.randomUUID()): Promise<ImportResult> {
+export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId: () => string = () => crypto.randomUUID(), onProgress?: (message: string) => void): Promise<ImportResult> {
   themeUsed = false;
+  const tell = async (message: string) => {
+    onProgress?.(message);
+    await new Promise((r) => setTimeout(r, 0)); // let the screen show it
+  };
   const result: ImportResult = { fileName, sheets: [], errors: [], warnings: [], unsupported: [] };
   const head = new Uint8Array(buffer.slice(0, 4));
   if (!(head[0] === 0x50 && head[1] === 0x4b)) {
@@ -220,6 +224,7 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
     return result;
   }
   let detected;
+  await tell('Checking the file…');
   try {
     detected = await detectUnsupported(buffer);
   } catch {
@@ -232,6 +237,7 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
   }
   result.unsupported.push(...detected.unsupported);
 
+  await tell('Opening the workbook…');
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   try {
@@ -247,7 +253,9 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
   if ((wb.properties as any)?.date1904) result.warnings.push({ message: 'The workbook uses the 1904 date system; dates may be shifted by four years.' });
 
   const usedNames = new Set<string>();
-  for (const ws of worksheets.slice(0, MAX_SHEETS_PER_WORKBOOK)) {
+  const toRead = worksheets.slice(0, MAX_SHEETS_PER_WORKBOOK);
+  for (const [wsIndex, ws] of toRead.entries()) {
+    await tell(`Reading worksheet ${wsIndex + 1} of ${toRead.length}: ${String(ws.name)}`);
     const errors: string[] = [];
     let name = String(ws.name).slice(0, 100) || 'Sheet';
     if (name !== ws.name) result.warnings.push({ sheet: ws.name, message: 'The sheet name was shortened to 100 characters.' });

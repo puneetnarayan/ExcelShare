@@ -115,7 +115,8 @@ export const adminApi = {
     return api.get<{ workbooks: ComparisonOverviewRow[] }>(`/api/admin/comparison${q.size ? `?${q}` : ''}`);
   },
   addReviewColumn: (masterId: string, header?: string, kind: 'admin' | 'vendor' = 'admin', mode: 'new' | 'copy' = 'new') => api.post<{ added: number }>(`/api/admin/master-workbooks/${masterId}/review-column`, { ...(header ? { header } : {}), kind, mode }),
-  reviewColumnState: (masterId: string) => api.get<{ admin: boolean; vendor: boolean; undo: 'admin' | 'vendor' | null }>(`/api/admin/master-workbooks/${masterId}/review-column`),
+  reviewColumnState: (masterId: string) => api.get<{ admin: boolean; vendor: boolean; undo: 'admin' | 'vendor' | null; columns: { ordinal: number; kind: 'admin' | 'vendor'; header: string }[] }>(`/api/admin/master-workbooks/${masterId}/review-column`),
+  removeReviewColumn: (masterId: string, ordinal: number) => api.post<{ removed: number }>(`/api/admin/master-workbooks/${masterId}/review-column`, { remove: ordinal }),
   undoReviewColumn: (masterId: string) => api.delete<{ removed: number; kind: 'admin' | 'vendor' | null }>(`/api/admin/master-workbooks/${masterId}/review-column`, {}),
   compare: (masterId: string, vendorIds?: string[], sheetId?: string) => {
     const q = new URLSearchParams();

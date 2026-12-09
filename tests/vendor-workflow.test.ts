@@ -115,7 +115,7 @@ const aput = (wb: string, sheet: string, edits: unknown[]) => as(adminCookie, `/
 /** Final approval needs the row to end in "Point closed", written by the Admin in the Admin column (added automatically when the vendor submits). */
 const closeRow = async (f: { abbWb: string; sheetId: string; rOpen: { id: string }; cNote: { id: string } }) => {
   const cols = await db.select().from(s.masterColumns).where(eq(s.masterColumns.sheetId, f.sheetId));
-  const review = cols.find((c) => !c.archivedAt && (c.options as { adminReview?: boolean } | null)?.adminReview === true);
+  const review = cols.filter((c) => !c.archivedAt && (c.options as { adminReview?: boolean } | null)?.adminReview === true).sort((a, b) => b.position - a.position)[0]; // the latest Admin column
   return aput(f.abbWb, f.sheetId, [{ rowId: f.rOpen.id, columnId: (review ?? f.cNote).id, value: 'Point closed', expectedVersion: 0 }]);
 };
 const masterCellRows = async () => JSON.stringify((await db.select().from(s.masterCells)).map((c) => [c.id, c.value, c.version]));
@@ -205,9 +205,9 @@ describe('Phase 6: vendor editing, submission and review', () => {
   it('lets the Admin open any vendor workbook with every column visible and every cell editable', async () => {
     const f = await setup();
     const d = (await as(adminCookie, `/api/admin/vendor-workbooks/${f.abbWb}/sheets/${f.sheetId}/document`)).body.document;
-    expect(d.columns.map((c: any) => c.header)).toEqual(['Item', 'Price', 'Make', 'Margin', 'Closure']); // the hidden column too
+    expect(d.columns.filter((c: any) => !c.vendorComment && !c.adminReview).map((c: any) => c.header)).toEqual(['Item', 'Price', 'Make', 'Margin', 'Closure']); // the hidden column too (the added comment columns come on top)
     expect(d.canEdit).toBe(true);
-    expect(d.columns.every((c: any) => c.owner === 'VENDOR' && c.visibleToVendors)).toBe(true);
+    expect(d.columns.filter((c: any) => !c.adminReview).every((c: any) => c.owner === 'VENDOR' && c.visibleToVendors)).toBe(true);
     expect((await as(vendorCookie, '/api/admin/vendor-workbooks/' + f.abbWb)).status).toBe(403);
     expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${f.abbWb}/sheets/${f.sheetId}/document`)).status).toBe(403);
   });

@@ -187,7 +187,7 @@ describe('{{date}} in the added columns', () => {
     await addReviewColumn(db, actor, id, 'Vendor comment dt: {{date}}', meta, 'vendor');
     const doc = await getSheetDocument(db, graph.sheet.id);
     const adminCol = doc.columns.find((c) => c.adminReview)!;
-    expect(adminCol.header).toMatch(/^JSW comments dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
+    expect(adminCol.header).toBe('JSW comments dt: {{date}}'); // the master keeps the template; each vendor's file shows the date of the Admin's review
     const vCol = doc.columns.find((c) => c.vendorComment)!;
     expect(vCol.header).toBe('Vendor comment dt: {{date}}'); // the master keeps the template
     const wb = graph.workbooks[0]!;
@@ -197,7 +197,12 @@ describe('{{date}} in the added columns', () => {
     const row = doc.rows[0]!;
     await db.insert(s.vendorResponses).values({ vendorSheetId: vs!.id, masterSheetId: graph.sheet.id, masterRowId: row.id, masterColumnId: vCol.id, value: 'ok', updatedBy: basics.abbUser.id });
     await db.insert(s.submissions).values({ vendorWorkbookId: wb.id, roundNumber: 1, status: 'SUBMITTED', syncedVersion: 1, submittedBy: basics.abbUser.id, submittedAt: new Date(Date.now() + 60_000) });
+    const withoutReview = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
+    expect(withoutReview.columns.find((c) => c.adminReview)!.header).toBe('JSW comments dt:'); // no approval / change request yet: no date
+    await db.update(s.submissions).set({ reviewedAt: new Date(Date.now() + 90_000), reopenedAt: new Date(Date.now() + 90_000) }).where(eq(s.submissions.vendorWorkbookId, wb.id));
     const after = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
+    expect(after.columns.find((c) => c.adminReview)!.header).toMatch(/^JSW comments dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/); // the date of the Admin's decision
+    await db.update(s.submissions).set({ reviewedAt: null, reopenedAt: null }).where(eq(s.submissions.vendorWorkbookId, wb.id)); // leave the data as the next test expects it
     expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
   });
 });

@@ -32,9 +32,11 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
       .from(vendorResponses)
       .where(eq(vendorResponses.vendorSheetId, vendorSheetId))
       .groupBy(vendorResponses.masterRowId),
-    db.select({ at: submissions.submittedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, vendorWorkbookId)).orderBy(asc(submissions.submittedAt)),
+    db.select({ at: submissions.submittedAt, reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, vendorWorkbookId)).orderBy(asc(submissions.submittedAt)),
   ]);
   const submitTimes = subs.map((s) => s.at.getTime());
+  const reviewTimes = subs.flatMap((s) => { const t = (s.reopenedAt ?? s.reviewedAt)?.getTime(); return t === undefined ? [] : [t]; }).sort((a, b) => a - b);
+  const masterAt = new Map(columns.map((c) => [c.id, c.changedAt ? new Date(c.changedAt).getTime() : 0]));
   const apply = <T extends Dated & { id: string }>(item: T, work: Map<string, number>): T => {
     const w = work.get(item.id);
     const master = item.changedAt ? new Date(item.changedAt).getTime() : 0;
@@ -48,10 +50,16 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
   // column added later gets its own, later date while earlier columns keep the date they were submitted on.
   const settings = await getSettings(db);
   const withHeaderDate = <T extends DocColumn & Dated>(c: T): T => {
-    if (!c.vendorComment || !/\{\{\s*date\s*\}\}/i.test(c.header)) return c;
-    // Written in the column: the submission that carried it. Nothing written: the first submission after the column was added.
-    const base = c.changedAt ? new Date(c.changedAt).getTime() : 0;
-    const at = c.changedKind === 'submitted' && c.changedAt ? base : submitTimes.find((t) => t >= base);
+    if (!/\{\{\s*date\s*\}\}/i.test(c.header) || !(c.vendorComment || c.adminReview)) return c;
+    let at: number | undefined;
+    if (c.adminReview) {
+      // An Admin column's date: when the Admin approved / asked for changes after the column was added.
+      at = reviewTimes.find((t) => t >= (masterAt.get(c.id) ?? 0));
+    } else {
+      // Written in the column: the submission that carried it. Nothing written: the first submission after the column was added.
+      const base = c.changedAt ? new Date(c.changedAt).getTime() : 0;
+      at = c.changedKind === 'submitted' && c.changedAt ? base : submitTimes.find((t) => t >= base);
+    }
     const date = at !== undefined ? stampText(new Date(at), settings) : '';
     return { ...c, header: c.header.replace(/\{\{\s*date\s*\}\}/gi, date).replace(/\s+$/, '') };
   };

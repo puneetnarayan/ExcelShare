@@ -63,8 +63,8 @@ export interface CompareBuild {
   /** Key `${sheetId}|${r}|${c}` (sheet-local row / column index in the document). */
   targets: Map<string, ReviewTarget>;
 }
-/** An Admin comment cell: white until something is written in it, then the Config colour (the same colour whatever it says). */
-export const reviewFill = (v: CompareValue, admin: string = DEFAULT_PALETTE.admin) => (v === null || v === undefined || v === '' ? '#ffffff' : admin);
+/** An Admin comment cell: white until something is written in it, then the Config colour; "Point closed" is the usual light green. */
+export const reviewFill = (v: CompareValue, admin: string = DEFAULT_PALETTE.admin) => (isClosedText(v) ? GREEN_BG : v === null || v === undefined || v === '' ? '#ffffff' : admin);
 
 /**
  * One worksheet document per compared worksheet, laid out for reviewing: header row(s) = frozen headers and each vendor's name
@@ -142,7 +142,6 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
 
     const cells: LoadedDocument['cells'] = [];
     const heights: number[] = vc || rv ? [34, 34] : [34];
-    const reviewHead = g.review ? splitHeaderDate(g.review.header) : null;
     const headStyle = (bg: string, left = false) => sty(undefined, { bg: { rgb: bg }, bl: 1, ht: 2, vt: 2, bd: border(left), cl: { rgb: '#1f2937' } });
     g.frozenHeaders.forEach((h, i) => {
       cells.push({ r: 0, c: i, v: h, s: headStyle(FROZEN_BG) });
@@ -160,7 +159,8 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           cells.push({ r: 1, c: F + vi * B + n, v: dt.dateLine ? `${dt.title}\n${dt.dateLine}` : dt.title, s: headStyle(palette.vendor) });
         }
         if (rv) {
-          cells.push({ r: 1, c: F + vi * B + n + vc, v: reviewHead!.dateLine ? `${reviewHead!.title}\n${reviewHead!.dateLine}` : reviewHead!.title, s: headStyle(palette.admin) });
+          const rh = splitHeaderDate(g.review!.header.replace(/\{\{\s*date\s*\}\}/gi, g.review!.dates?.[vi] ?? '').replace(/\s+$/, ''));
+          cells.push({ r: 1, c: F + vi * B + n + vc, v: rh.dateLine ? `${rh.title}\n${rh.dateLine}` : rh.title, s: headStyle(palette.admin) });
         }
       }
     });
@@ -236,28 +236,45 @@ export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAU
   if (!idx.length && !commentIdx.length) return doc;
   const styles: Record<string, Style> = { ...(doc.styles as Record<string, Style>) };
   const line = { s: 1, cl: { rgb: GRID_LINE } };
-  // Header = the Config colour; the cells stay white until something is written in them, then they take the same colour.
-  const adminFilled = '__review_filled';
-  const adminEmpty = '__review_empty';
-  const vendorFilled = '__vendor_comment';
-  const vendorEmpty = '__vendor_comment_empty';
-  const cellBase = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
-  styles[adminFilled] = { ...cellBase, bg: { rgb: palette.admin } };
-  styles[adminEmpty] = { ...cellBase, bg: { rgb: '#ffffff' } };
-  styles[vendorFilled] = { ...cellBase, bg: { rgb: palette.vendor } };
-  styles[vendorEmpty] = { ...cellBase, bg: { rgb: '#ffffff' } };
+  // Header = the Config colour; the cells stay white until something is written in them, then they take the same colour
+  // ("Point closed" is the usual light green). The grid lines follow the table of the master: each cell takes the borders of the
+  // same row in the last ordinary column with a heading, so the new column looks like part of the table.
+  const refCol = (() => {
+    for (let i = doc.columns.length - 1; i >= 0; i--) if (!doc.columns[i]!.adminReview && !doc.columns[i]!.vendorComment && doc.columns[i]!.header.trim() !== '' && !(idx.includes(i) || commentIdx.includes(i))) return i;
+    return -1;
+  })();
+  const bordersAt = (r: number): Style => {
+    const ref = refCol >= 0 ? doc.cells.find((x) => x.r === r && x.c === refCol) : undefined;
+    const st = (ref?.s ? (doc.styles as Record<string, Style>)[ref.s] : undefined) ?? {};
+    const pick = (k: 't' | 'b' | 'l' | 'r') => (st[k] as Style | undefined) ?? line;
+    return { t: pick('t'), b: pick('b'), l: pick('l'), r: pick('r') };
+  };
+  const cellBase = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, cl: { rgb: '#000000' } };
+  const keyed = new Map<string, string>();
+  const styleFor = (r: number, fill: string): string => {
+    const merged = { ...cellBase, ...bordersAt(r), bg: { rgb: fill } };
+    const sig = JSON.stringify(merged);
+    let k = keyed.get(sig);
+    if (!k) {
+      k = `__col_${keyed.size}`;
+      keyed.set(sig, k);
+      styles[k] = merged;
+    }
+    return k;
+  };
   const filled = (v: unknown) => v !== null && v !== undefined && v !== '';
+  const fillOf = (v: unknown, colour: string) => (isClosedText(v as CompareValue) ? GREEN_BG : filled(v) ? colour : '#ffffff');
   const cells = doc.cells.filter((c) => !idx.includes(c.c) && !commentIdx.includes(c.c));
   for (const c of commentIdx) {
     for (let r = 0; r < doc.rows.length; r++) {
       const old = doc.cells.find((x) => x.r === r && x.c === c);
-      cells.push({ ...(old ?? { r, c, v: null }), s: filled(old?.v) ? vendorFilled : vendorEmpty });
+      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.vendor)) });
     }
   }
   for (const c of idx) {
     for (let r = 0; r < doc.rows.length; r++) {
       const old = doc.cells.find((x) => x.r === r && x.c === c);
-      cells.push({ ...(old ?? { r, c, v: null }), s: filled(old?.v) ? adminFilled : adminEmpty });
+      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.admin)) });
     }
   }
   // The name of an added column is written in the first rows of the sheet (title, then "dt: date" below it), not in the column bar.

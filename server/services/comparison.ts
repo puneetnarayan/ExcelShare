@@ -164,10 +164,15 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const latest = new Map<string, ComparisonVendor['submission']>();
   const sheetIdByWbSheet = new Map<string, string>(); // `${vendorWorkbookId}|${masterSheetId}` -> vendor_sheet id
   const submitTimes = new Map<string, number[]>(); // vendor workbook -> submission times, oldest first
+  const reviewTimes = new Map<string, number[]>(); // vendor workbook -> times the Admin approved / asked for changes, oldest first
   const responsesBySheet = new Map<string, Map<string, { value: CellScalar; version: number; at: number }>>(); // vendor_sheet id -> `${row}|${col}`
   if (wbIds.length) {
     const subs = await db.select().from(submissions).where(inArray(submissions.vendorWorkbookId, wbIds)).orderBy(desc(submissions.roundNumber));
     for (const s of [...subs].reverse()) submitTimes.set(s.vendorWorkbookId, [...(submitTimes.get(s.vendorWorkbookId) ?? []), s.submittedAt.getTime()]);
+    for (const s of [...subs].reverse()) {
+      const at = (s.reopenedAt ?? s.reviewedAt)?.getTime();
+      if (at !== undefined) reviewTimes.set(s.vendorWorkbookId, [...(reviewTimes.get(s.vendorWorkbookId) ?? []), at]);
+    }
     for (const s of subs) if (!latest.has(s.vendorWorkbookId)) latest.set(s.vendorWorkbookId, { round: s.roundNumber, status: s.status, submittedAt: s.submittedAt.toISOString() });
     const vsRows = await db
       .select({ id: vendorSheets.id, vendorWorkbookId: vendorSheets.vendorWorkbookId, masterSheetId: vendorSheets.masterSheetId })
@@ -227,9 +232,16 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       const at = (submitTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= from);
       return at === undefined ? '' : stampText(new Date(at), settings);
     });
+    // An Admin column's date is when the Admin approved / asked for changes on that vendor's submission (empty until then).
+    const reviewDates = picked.map((p) => {
+      if (!reviewCol) return '';
+      const from = reviewCol.changedAt ? new Date(reviewCol.changedAt).getTime() : 0;
+      const at = (reviewTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= from);
+      return at === undefined ? '' : stampText(new Date(at), settings);
+    });
     const frozenFallback = doc.config.freezeColumns <= 0;
     const frozenCount = Math.min(doc.columns.length, frozenFallback ? 1 : doc.config.freezeColumns);
-    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, review: reviewCol ? { columnId: reviewCol.id, header: reviewCol.header } : null, comment: commentCol ? { columnId: commentCol.id, header: commentCol.header, dates: commentDates } : null, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
+    const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, review: reviewCol ? { columnId: reviewCol.id, header: reviewCol.header, dates: reviewDates } : null, comment: commentCol ? { columnId: commentCol.id, header: commentCol.header, dates: commentDates } : null, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
     const useStyle = (key: string | null | undefined): string | null => {
       if (!key || !doc.styles[key]) return null;
       gridSheet.styles![key] = doc.styles[key] as Record<string, unknown>;
@@ -319,6 +331,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       }
       for (let c = 0; c < doc.columns.length; c++) {
         const col = doc.columns[c]!;
+        if (col.adminReview || col.vendorComment) continue; // the added Admin / vendor columns are comments, not fields to compare
         const m = cellByPos.get(`${r}|${c}`);
         const settings = m?.p ?? null;
         const access = effectiveCellAccess(col, row, settings);

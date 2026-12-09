@@ -801,20 +801,23 @@ export class SheetController {
             range.setFontLine('none');
           }
           const colMeta = this.sheetData(sid).columnData?.[Number(ck)]?.custom as { adminReview?: boolean; vendorComment?: boolean } | undefined;
-          if (colMeta?.adminReview || colMeta?.vendorComment) {
-            // An added Admin / vendor column: white until something is written, then the Config colour (the same in every view).
-            const shown = typed ?? cell.v;
-            const has = shown !== undefined && shown !== null && shown !== '';
-            range.setBackground(has ? (colMeta.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
-            range.setFontColor(TEXT_ON_FILL);
-          } else if (isOkWord(cell.v)) {
+          // What the cell says now: typed text (also when the edit came back as rich text) or the value; ")P" already became "Point closed".
+          const val = isOkShorthand(typed) ? OK_TEXT : (typed ?? cell.v);
+          const added = !!(colMeta?.adminReview || colMeta?.vendorComment);
+          if (isOkWord(val)) {
+            // "Point closed" is light green and centred wherever it is, typed or entered with the shortcut.
             range.setBackground(OK_BG);
             range.setFontColor(TEXT_ON_FILL);
             range.setHorizontalAlignment('center');
             range.setVerticalAlignment('middle');
+          } else if (added) {
+            // An added Admin / vendor column: white until something is written, then the Config colour (the same in every view).
+            const has = val !== undefined && val !== null && val !== '';
+            range.setBackground(has ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
+            range.setFontColor(TEXT_ON_FILL);
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
           // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
-          if ((!isOkWord(cell.v) && isCenterText(typed ?? cell.v, this.centerWords)) || (isOkWord(cell.v) && (colMeta?.adminReview || colMeta?.vendorComment))) {
+          if (!isOkWord(val) && isCenterText(val, this.centerWords)) {
             range.setHorizontalAlignment('center');
             range.setVerticalAlignment('middle');
           }

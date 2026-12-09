@@ -189,7 +189,11 @@ export async function getVendorSheetDocument(
     columns.push(c);
   });
   const dated = await overlayWorkDates(db, wb.id, vs.id, columns, master.rows);
-  columns.splice(0, columns.length, ...dated.columns);
+  // Earlier rounds are locked for the vendor: only the newest vendor column can be written in. Earlier vendor columns and
+  // every Admin column stay visible, read-only, with what was written in them.
+  const newestVendorCol = master.columns.findLast((c) => c.vendorComment)?.id ?? null;
+  const lockedComment = new Set(master.columns.filter((c) => c.vendorComment && c.id !== newestVendorCol).map((c) => c.id));
+  columns.splice(0, columns.length, ...dated.columns.map((c) => (lockedComment.has(c.id) ? { ...c, owner: 'MASTER' as const } : c)));
   const rows = dated.rows;
   const cellByPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
@@ -200,11 +204,11 @@ export async function getVendorSheetDocument(
       const col = master.columns[oldC]!;
       const m = cellByPos.get(`${r}|${oldC}`);
       const settings = m?.p ?? null;
-      const access = effectiveCellAccess(col, row, settings);
+      const access = lockedComment.has(col.id) ? { ...effectiveCellAccess(col, row, settings), editable: false } : effectiveCellAccess(col, row, settings);
       if (!access.visible) continue; // hidden cell: nothing about it is sent
       const resp = respByKey.get(`${row.id}|${col.id}`);
       if (!access.editable) {
-        const override = resp && resp.updatedBy && adminWriters.has(resp.updatedBy) ? resp : undefined;
+        const override = resp && (lockedComment.has(col.id) || (resp.updatedBy && adminWriters.has(resp.updatedBy))) ? resp : undefined;
         if (m || override) {
           const out: VendorCell = { r, c: newC, v: override ? override.value : m!.v };
           if (m?.s) out.s = m.s; // master formulas are NOT sent, only the value
@@ -360,6 +364,10 @@ export async function writeVendorResponses(
     let unchanged = 0;
     const seen = new Set<string>();
 
+    // Earlier rounds are locked for the vendor: only the newest vendor column on this worksheet can be written in.
+    const sheetCols = asAdmin ? [] : await tx.select({ id: masterColumns.id, options: masterColumns.options, position: masterColumns.position }).from(masterColumns).where(and(eq(masterColumns.sheetId, masterSheetId), isNull(masterColumns.archivedAt)));
+    const vendorCols = sheetCols.filter((c) => (c.options as { vendorComment?: boolean } | null)?.vendorComment === true).sort((a, b) => a.position - b.position);
+    const lockedComment = new Set(vendorCols.slice(0, -1).map((c) => c.id));
     for (const [i, edit] of input.edits.entries()) {
       const key = `${edit.rowId}|${edit.columnId}`;
       const at = `edits.${i}`;
@@ -386,6 +394,7 @@ export async function writeVendorResponses(
       const docRow: Pick<DocRow, 'isLocked' | 'vendorEditable' | 'isRequired'> = row;
       const access = effectiveCellAccess(docCol, docRow, settings);
       if (!asAdmin) {
+        if (lockedComment.has(col.id)) throw forbidden('This column belongs to an earlier round and is locked.');
         if (!access.visible) throw notFound('Cell not found');
         if (!access.editable) throw forbidden('This cell is locked and cannot be edited.');
       }
@@ -583,7 +592,7 @@ export async function submitVendorWorkbook(db: Database, user: SessionUser, vend
   });
   // The Admin's column is ready before the Admin opens the file (added once; never blocks the submission).
   try {
-    await ensureReviewColumn(db, user, wb.masterWorkbookId, meta, 'admin');
+    await ensureReviewColumn(db, user, wb.masterWorkbookId, meta, 'admin', result.roundNumber > 1 ? 'after-other' : 'missing');
   } catch {
     /* the Admin can still add the column with the button */
   }
