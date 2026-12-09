@@ -187,19 +187,21 @@ describe('E-mail the submitted Excel file to the vendor (To) with the Cc list', 
     return wb;
   }
 
-  it('is refused until the workbook is submitted; refused when no vendor e-mail is configured', async () => {
+  it('is refused until the workbook is submitted; goes to the allotted person (test addresses are skipped)', async () => {
     const wb = graph.workbooks[0]!;
     const early = await call(`/api/vendor/workbooks/${wb.id}/email-copy`, { method: 'POST', cookie: abbCookie });
     expect(early.status).toBe(409);
     await submitAbb();
     const none = await call(`/api/vendor/workbooks/${wb.id}/email-copy`, { method: 'POST', cookie: abbCookie });
-    expect(none.status).toBe(409);
-    expect(none.body.error?.message ?? JSON.stringify(none.body)).toMatch(/e-mail address is configured/i);
+    expect(none.status).toBe(200);
+    expect(none.body.result).toBe('skipped'); // the allotted user's address is a reserved test address
   });
 
   it('sends one real .xlsx attachment: To = vendor e-mail, Cc = the Cc list; a double click does not send twice', async () => {
     const wb = graph.workbooks[0]!;
-    await db.update(s.vendors).set({ contactEmail: 'Purchasing@abb-corp.org' }).where(eq(s.vendors.id, basics.abb.id));
+    // To = the person the workbook was allotted to.
+    await db.update(s.users).set({ email: 'Purchasing@abb-corp.org' }).where(eq(s.users.id, basics.abbUser.id));
+    await db.delete(s.notificationLog); // the previous test's (skipped) attempt is in the same minute
     const first = await call(`/api/vendor/workbooks/${wb.id}/email-copy`, { method: 'POST', cookie: abbCookie });
     expect(first.status).toBe(200);
     expect(first.body).toMatchObject({ result: 'sent', to: ['purchasing@abb-corp.org'], cc: ['boss@abb-corp.org', 'qa@abb-corp.org'] });
@@ -223,7 +225,7 @@ describe('E-mail the submitted Excel file to the vendor (To) with the Cc list', 
     const other = await call(`/api/vendor/workbooks/${wb.id}/email-copy`, { method: 'POST', cookie: sieCookie });
     expect([403, 404]).toContain(other.status);
     expect(sent).toHaveLength(0);
-    await db.update(s.vendors).set({ contactEmail: 'someone@abb.example.test' }).where(eq(s.vendors.id, basics.abb.id));
+    await db.update(s.users).set({ email: 'someone@abb.example.test' }).where(eq(s.users.id, basics.abbUser.id));
     await db.delete(s.notificationLog);
     const r = await call(`/api/vendor/workbooks/${wb.id}/email-copy`, { method: 'POST', cookie: abbCookie });
     expect(r.body.result).toBe('skipped');

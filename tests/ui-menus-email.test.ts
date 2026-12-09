@@ -128,7 +128,9 @@ describe('publishing a new master version tells connected vendors what changed',
     const { getSheetDocument } = await import('../server/services/sheet-document.js');
     const actor = { id: basics.admin.id, email: basics.admin.email, displayName: 'Admin', role: 'ADMIN' } as never;
     const abbUser = { id: basics.abbUser.id, email: basics.abbUser.email, displayName: 'ABB User', role: 'VENDOR_MEMBER', vendor: { id: basics.abb.id } } as never;
-    await db.update(s.vendors).set({ contactEmail: 'purchasing@abb-corp.org' }).where(eq(s.vendors.id, basics.abb.id));
+    // The mail goes to the person the workbook was allotted to (here: this one user), not to the vendor's general contact.
+    await db.update(s.vendors).set({ contactEmail: 'general@abb-corp.org' }).where(eq(s.vendors.id, basics.abb.id));
+    await db.update(s.users).set({ email: 'purchasing@abb-corp.org' }).where(eq(s.users.id, basics.abbUser.id));
     await db.update(s.vendorAssignments).set({ ccEmails: ['boss@abb-corp.org'] }).where(eq(s.vendorAssignments.id, graph.workbooks[0]!.assignmentId));
     const sent: OutgoingEmail[] = [];
     setEmailTransportForTests({ async send(m) { sent.push(m); return { id: `m${sent.length}` }; } });
