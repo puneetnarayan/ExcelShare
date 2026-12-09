@@ -190,8 +190,8 @@ export function LiveComparisonViewPage() {
                     Compare · {comparison.master.name}
                   </span>
                   <span className="flex items-center gap-1.5">
-                    Cells per vendor
-                    <HoverSelect label="Cells per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5]} onChange={setCount} />
+                    Columns per vendor
+                    <HoverSelect label="Columns per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={setCount} />
                   </span>
                   {colState && (
                     <>

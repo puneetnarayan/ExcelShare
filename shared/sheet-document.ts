@@ -106,6 +106,8 @@ export const docColumnSchema = z.object({
   validation: validationRuleSchema.nullable(),
   /** Read-only, computed by the server when a document is loaded (ignored on save): when this column was created or last changed. */
   changedAt: z.string().nullable().optional(),
+  /** Read-only, set by the server for added Admin / vendor columns: when the column was created (the date of its header is looked up from here). */
+  addedAt: z.string().nullable().optional(),
   /** 'submitted' when the last work in this column was handed in; changedAt is then the submission date. */
   changedKind: z.enum(['changed', 'submitted']).nullable().optional(),
   /** Admin's view of a vendor workbook only: true when the vendor cannot edit this column (the Admin still can). */

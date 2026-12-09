@@ -1069,9 +1069,10 @@ export class SheetController {
   private autofitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Rows waiting to be fitted per sheet; null = the whole sheet. */
   private autofitPending = new Map<string, { from: number; to: number } | null>();
-  private fittedSheets = new Set<string>();
   private scheduleAutofit(univerId: string, from?: number, to?: number) {
     if (this.shrinkingRows) return;
+    // A sheet that is not on screen cannot be fitted (nothing is drawn); it is fitted when it is opened.
+    if (!this.activeIs(univerId)) return;
     const had = this.autofitPending.has(univerId);
     const prev = this.autofitPending.get(univerId);
     if (from === undefined || to === undefined) this.autofitPending.set(univerId, null);
@@ -1089,9 +1090,16 @@ export class SheetController {
   }
   /** A sheet that was not on screen when the file opened is fitted the first time it is shown (a few passes while it settles). */
   private fitWhenOpened(univerId: string) {
-    if (!univerId || this.fittedSheets.has(univerId)) return;
-    this.fittedSheets.add(univerId);
-    for (const delay of [0, 300, 900, 2000]) setTimeout(() => !this.destroyed && this.autofitRows(univerId), delay);
+    if (!univerId) return;
+    // Every time a sheet is shown (a fit while it was hidden does nothing), a few passes while it is drawn.
+    for (const delay of [0, 150, 400, 1000, 2500]) setTimeout(() => !this.destroyed && this.activeIs(univerId) && this.autofitRows(univerId), delay);
+  }
+  private activeIs(univerId: string) {
+    try {
+      return this.activeSheetId() === univerId;
+    } catch {
+      return false;
+    }
   }
   /** Compact view: rows that fit on one line (and empty rows) get a shorter height; wrapped rows keep their full height. */
   private shrinkingRows = false;
@@ -1142,7 +1150,6 @@ export class SheetController {
       if (fSheet && n > 0) {
         const a = from === undefined ? 0 : Math.max(0, Math.min(from, n - 1));
         const b = to === undefined ? n - 1 : Math.max(a, Math.min(to, n - 1));
-        if (from === undefined) this.fittedSheets.add(univerId);
         fSheet.setRowAutoHeight(a, b - a + 1);
         this.fitMergedRows(univerId, fSheet, a, b);
         if (this.compactOn) this.tightenRows(fSheet, b + 1, a);
@@ -1163,7 +1170,6 @@ export class SheetController {
         this.applyCompact(id);
         // new widths can change how much text wraps: fit the open sheet now, the others when they are opened
         if (id === this.activeSheetId()) this.autofitRows(id);
-        else this.fittedSheets.delete(id);
       }
       if (!opts.silent) this.o.onNotice(on ? 'Compact view on. This only changes how the sheet is shown; nothing is saved.' : 'Uncompact: the original column widths are back.');
     } catch (err) {
@@ -1185,7 +1191,6 @@ export class SheetController {
         this.applyCompact(id);
         // new widths can change how much text wraps: fit the open sheet now, the others when they are opened
         if (id === this.activeSheetId()) this.autofitRows(id);
-        else this.fittedSheets.delete(id);
       }
       if (!opts.silent) this.o.onNotice(px === null ? 'Column width after the frozen columns: back to automatic.' : `Columns after the frozen columns are now ${this.laterWidth} px wide. This only changes how the sheet is shown; nothing is saved.`);
     } catch (err) {
@@ -1514,6 +1519,11 @@ export class SheetController {
 
   hasUnsavedChanges() {
     return this.phase === 'dirty' || this.phase === 'local' || this.phase === 'saving' || this.phase === 'error' || this.phase === 'conflict';
+  }
+
+  /** True when the last sync failed (as opposed to one that is merely still running). */
+  syncFailed() {
+    return this.phase === 'error' || this.phase === 'conflict';
   }
 
   /** Syncs everything that changed. Safe to call repeatedly; overlapping calls are merged. */

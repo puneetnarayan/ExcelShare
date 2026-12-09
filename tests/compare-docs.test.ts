@@ -26,7 +26,8 @@ const comparison = (review: boolean): Comparison =>
   }) as Comparison;
 
 const vendorCellBg = (c: Comparison) => {
-  const d = buildCompareDocs(c, 1, true).docs[0]!;
+  // with an added column the block is [last answer, added column]: two columns
+  const d = buildCompareDocs(c, c.grid[0]!.review ? 2 : 1, true).docs[0]!;
   const cell = d.cells.find((x) => x.r === (c.grid[0]!.review ? 2 : 1) && x.c === 1)!;
   return (d.styles[cell.s as string] as { bg?: { rgb: string } }).bg?.rgb;
 };
@@ -48,7 +49,7 @@ describe('compare view comment columns', () => {
       { columnId: 'rev', kind: 'admin', header: 'JSW comments dt 08-12-26 09:05', forVendors: null, dates: [''] },
     ];
     c.grid[0]!.rows[0]!.added = [[{ v: 'We agree', ver: 0 }], [{ v: 'Please recheck', ver: 1 }]];
-    const d = buildCompareDocs(c, 1, true).docs[0]!;
+    const d = buildCompareDocs(c, 3, true).docs[0]!;
     const text = (r: number, col: number) => d.cells.find((x) => x.r === r && x.c === col)?.v;
     // block = [last cell, vendor comment, Admin review] after the frozen column
     expect(text(1, 2)).toBe('Vendor comment\ndt: 08-12-26 15:26');
@@ -57,8 +58,8 @@ describe('compare view comment columns', () => {
   });
 });
 
-describe('compare view shows every added column', () => {
-  it('draws all Admin and vendor columns of each vendor in order, with the other vendor\'s column left empty', () => {
+describe('compare view block width', () => {
+  const withThree = () => {
     const c = comparison(true);
     c.grid[0]!.added = [
       { columnId: 'a1', kind: 'admin', header: 'Round 1 dt: {{date}}', forVendors: null, dates: ['01-01-2026 10:00'] },
@@ -66,12 +67,22 @@ describe('compare view shows every added column', () => {
       { columnId: 'a3', kind: 'admin', header: 'Only for V9', forVendors: ['v9'], dates: [''] },
     ];
     c.grid[0]!.rows[0]!.added = [[{ v: 'one', ver: 1 }], [{ v: 'two', ver: 1 }], [null]];
-    const { docs, targets } = buildCompareDocs(c, 1, true);
+    return c;
+  };
+  it('gives each vendor exactly n columns: its newest applicable added columns on the right, the last answers in the slots that are left', () => {
+    const { docs, targets } = buildCompareDocs(withThree(), 3, true);
     const d = docs[0]!;
     const text = (r: number, col: number) => d.cells.find((x) => x.r === r && x.c === col)?.v;
-    expect([text(2, 2), text(2, 3), text(2, 4)]).toEqual(['one', 'two', null]);
+    expect([text(2, 2), text(2, 3)]).toEqual(['one', 'two']);
     expect(text(1, 2)).toBe('Round 1\ndt: 01-01-2026 10:00');
-    expect(d.columns).toHaveLength(5); // Item, last cell, three added columns
-    expect(targets.size).toBe(2); // both applicable Admin columns can be written in; the one for another vendor cannot
+    expect(d.columns).toHaveLength(4); // Item + 3; the column of another vendor and "Vendor reply" padding are not drawn
+    expect(targets.size).toBe(2); // both applicable Admin columns can be written in
+  });
+  it('shows only the last n columns when n is smaller than the number of added columns', () => {
+    const { docs } = buildCompareDocs(withThree(), 1, true);
+    const d = docs[0]!;
+    expect(d.columns).toHaveLength(2);
+    expect(d.cells.find((x) => x.r === 2 && x.c === 1)?.v).toBe('two');
+    expect(d.cells.some((x) => x.v === 'Vendor reply')).toBe(false);
   });
 });

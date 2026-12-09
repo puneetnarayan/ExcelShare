@@ -118,6 +118,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       ...(Array.isArray(o.forVendors) ? { forVendors: o.forVendors.filter((x): x is string => typeof x === 'string') } : typeof o.forVendor === 'string' ? { forVendors: [o.forVendor] } : {}),
       changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
       changedKind: 'changed' as const,
+      ...(o.adminReview === true || o.vendorComment === true ? { addedAt: c.createdAt.toISOString() } : {}),
     };
   });
   const docRows: DocRow[] = rows.map((r) => ({

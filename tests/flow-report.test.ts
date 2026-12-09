@@ -202,6 +202,12 @@ describe('{{date}} in the added columns', () => {
     await db.update(s.submissions).set({ reviewedAt: new Date(Date.now() + 90_000), reopenedAt: new Date(Date.now() + 90_000) }).where(eq(s.submissions.vendorWorkbookId, wb.id));
     const after = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
     expect(after.columns.find((c) => c.adminReview)!.header).toMatch(/^JSW comments dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/); // the date of the Admin's decision
+    // Touching the columns afterwards (shifting a column, restyling) must not make the dates disappear.
+    await db.update(s.masterColumns).set({ updatedAt: new Date(Date.now() + 3_600_000) }).where(eq(s.masterColumns.sheetId, graph.sheet.id));
+    const touched = await getSheetDocument(db, graph.sheet.id);
+    const again = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
+    expect(again.columns.find((c) => c.adminReview)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
+    expect(again.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     await db.update(s.submissions).set({ reviewedAt: null, reopenedAt: null }).where(eq(s.submissions.vendorWorkbookId, wb.id)); // leave the data as the next test expects it
     expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
   });

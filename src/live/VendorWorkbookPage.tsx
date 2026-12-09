@@ -122,12 +122,16 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
     }
   }
 
-  async function submit(controller: { flush(): Promise<void>; hasUnsavedChanges(): boolean } | null) {
+  async function submit(controller: { flush(): Promise<void>; hasUnsavedChanges(): boolean; syncFailed?(): boolean } | null) {
     setSubmitting(true);
     setSubmitError(null);
     try {
       await controller?.flush();
-      if (controller?.hasUnsavedChanges()) throw new Error('Your latest answers could not be saved yet. Fix the problem shown above, then submit again.');
+      if (controller?.hasUnsavedChanges()) {
+        // A sync that is still running is not an error: say so, and let the vendor submit again once it has finished.
+        setSubmitError(controller.syncFailed?.() ? 'Your latest answers could not be saved yet. Fix the problem shown above, then submit again.' : 'Syncing is still in progress. Please wait until it shows "All changes saved", then submit again.');
+        return;
+      }
       await vendorApi.submit(id);
       if (emailAfterSubmit) await sendCopy();
       reload();
