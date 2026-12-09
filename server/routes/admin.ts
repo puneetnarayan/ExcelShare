@@ -446,8 +446,8 @@ const reviewColumnRoute = defineRoute({
   }),
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
-    body: z.object({ header: z.string().trim().max(200).optional(), kind: z.enum(['admin', 'vendor']).optional() }),
-    handler: async (c) => ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c), c.body.kind ?? 'admin')) }),
+    body: z.object({ header: z.string().trim().max(200).optional(), kind: z.enum(['admin', 'vendor']).optional(), mode: z.enum(['new', 'copy']).optional() }),
+    handler: async (c) => ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c), c.body.kind ?? 'admin', c.body.mode ?? 'new')) }),
   }),
   DELETE: endpoint({
     policy: { permission: 'masterWorkbooks:write' },

@@ -153,7 +153,6 @@ const ADMIN_VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-ran
 
 /** Admin review column: header colour and the fill of a review that is not closed yet (same as the comparison). */
 const REVIEW_HEADER = '#fde68a';
-const REVIEW_OPEN_BG = '#fdeeee';
 
 const newId = () => crypto.randomUUID();
 const colLetters = (i: number) => {
@@ -185,6 +184,8 @@ function readableTint(hex: string, whiteLevel = 1): string {
 export class SheetController {
   /** Texts centred in their cell (Config), lower-case. */
   private centerWords: string[] = [];
+  private adminColour = '#fed7aa';
+  private vendorColour = '#c7eef4';
   private univer: any;
   private api: any; // FUniver
   private wb: any; // FWorkbook
@@ -253,7 +254,10 @@ export class SheetController {
     });
     this.univer = univer;
     this.api = univerAPI;
-    this.centerWords = parseCenterTexts((await ensureSettings()).centerTexts);
+    const appSettings = await ensureSettings();
+    this.centerWords = parseCenterTexts(appSettings.centerTexts);
+    this.adminColour = appSettings.adminColour;
+    this.vendorColour = appSettings.vendorColour;
     docs = docs.map((d) => normaliseDocument(d, this.centerWords));
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
@@ -796,14 +800,13 @@ export class SheetController {
             range.setFontStyle('normal');
             range.setFontLine('none');
           }
-          if ((this.sheetData(sid).columnData?.[Number(ck)]?.custom as { adminReview?: boolean } | undefined)?.adminReview) {
-            // The Admin's review column looks as it does in the comparison: green for "Point closed", light red otherwise.
-            range.setBackground(isOkWord(cell.v) ? OK_BG : REVIEW_OPEN_BG);
+          const colMeta = this.sheetData(sid).columnData?.[Number(ck)]?.custom as { adminReview?: boolean; vendorComment?: boolean } | undefined;
+          if (colMeta?.adminReview || colMeta?.vendorComment) {
+            // An added Admin / vendor column: white until something is written, then the Config colour (the same in every view).
+            const shown = typed ?? cell.v;
+            const has = shown !== undefined && shown !== null && shown !== '';
+            range.setBackground(has ? (colMeta.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
             range.setFontColor(TEXT_ON_FILL);
-            if (isOkWord(cell.v)) {
-              range.setHorizontalAlignment('center');
-              range.setVerticalAlignment('middle');
-            }
           } else if (isOkWord(cell.v)) {
             range.setBackground(OK_BG);
             range.setFontColor(TEXT_ON_FILL);
@@ -811,7 +814,7 @@ export class SheetController {
             range.setVerticalAlignment('middle');
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
           // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
-          if (!isOkWord(cell.v) && isCenterText(typed ?? cell.v, this.centerWords)) {
+          if ((!isOkWord(cell.v) && isCenterText(typed ?? cell.v, this.centerWords)) || (isOkWord(cell.v) && (colMeta?.adminReview || colMeta?.vendorComment))) {
             range.setHorizontalAlignment('center');
             range.setVerticalAlignment('middle');
           }

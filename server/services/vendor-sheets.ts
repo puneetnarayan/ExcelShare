@@ -1,3 +1,4 @@
+import { ensureReviewColumn } from './review-columns.js';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
 import { can } from '../authz/permissions.js';
@@ -545,7 +546,7 @@ export async function submitVendorWorkbook(db: Database, user: SessionUser, vend
       missingCount: missing.length,
     });
   }
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
     if (!locked || !EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has already been submitted.');
     const [last] = await tx
@@ -580,4 +581,11 @@ export async function submitVendorWorkbook(db: Database, user: SessionUser, vend
     });
     return { status: 'SUBMITTED' as const, roundNumber };
   });
+  // The Admin's column is ready before the Admin opens the file (added once; never blocks the submission).
+  try {
+    await ensureReviewColumn(db, user, wb.masterWorkbookId, meta, 'admin');
+  } catch {
+    /* the Admin can still add the column with the button */
+  }
+  return result;
 }

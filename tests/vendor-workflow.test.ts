@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database, OpenDatabase } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
@@ -111,8 +112,12 @@ async function setup() {
 }
 const vput = (cookie: string, wb: string, sheet: string, edits: unknown[]) => as(cookie, `/api/vendor/workbooks/${wb}/sheets/${sheet}/responses`, 'PUT', { edits });
 const aput = (wb: string, sheet: string, edits: unknown[]) => as(adminCookie, `/api/admin/vendor-workbooks/${wb}/sheets/${sheet}/responses`, 'PUT', { edits });
-/** Final approval needs the row to end in "Point closed", written by the Admin. */
-const closeRow = (f: { abbWb: string; sheetId: string; rOpen: { id: string }; cNote: { id: string } }) => aput(f.abbWb, f.sheetId, [{ rowId: f.rOpen.id, columnId: f.cNote.id, value: 'Point closed', expectedVersion: 0 }]);
+/** Final approval needs the row to end in "Point closed", written by the Admin in the Admin column (added automatically when the vendor submits). */
+const closeRow = async (f: { abbWb: string; sheetId: string; rOpen: { id: string }; cNote: { id: string } }) => {
+  const cols = await db.select().from(s.masterColumns).where(eq(s.masterColumns.sheetId, f.sheetId));
+  const review = cols.find((c) => !c.archivedAt && (c.options as { adminReview?: boolean } | null)?.adminReview === true);
+  return aput(f.abbWb, f.sheetId, [{ rowId: f.rOpen.id, columnId: (review ?? f.cNote).id, value: 'Point closed', expectedVersion: 0 }]);
+};
 const masterCellRows = async () => JSON.stringify((await db.select().from(s.masterCells)).map((c) => [c.id, c.value, c.version]));
 const logActions = async () => (await db.select().from(s.activityLogs)).map((l) => l.action);
 

@@ -214,15 +214,17 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     const doc = await getSheetDocument(db, sheet.id);
     const cellByPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
     // Excel-style view: frozen identifier columns of the master + the last 3 filled cells of each vendor's row.
-    const reviewCol = doc.columns.find((c) => c.adminReview);
-    const commentCol = doc.columns.find((c) => c.vendorComment);
+    const reviewCol = doc.columns.findLast((c) => c.adminReview); // the latest Admin column (any number can be added)
+    const commentCol = doc.columns.findLast((c) => c.vendorComment);
     // A vendor comment column's date is the day (and time) that vendor SUBMITTED what they wrote in it; empty until then.
     const commentDates = picked.map((p) => {
       if (!commentCol) return '';
       const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
       let work = 0;
       for (const [k, v] of vsId ? (responsesBySheet.get(vsId) ?? new Map()) : []) if (k.endsWith(`|${commentCol.id}`)) work = Math.max(work, v.at);
-      const at = work ? (submitTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= work) : undefined;
+      // Nothing written in the column yet: the date is the first submission after the column was added.
+      const from = work || (commentCol.changedAt ? new Date(commentCol.changedAt).getTime() : 0);
+      const at = (submitTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= from);
       return at === undefined ? '' : stampText(new Date(at), settings);
     });
     const frozenFallback = doc.config.freezeColumns <= 0;

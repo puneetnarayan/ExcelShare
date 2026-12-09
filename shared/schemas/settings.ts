@@ -8,7 +8,7 @@ export interface AppSettings {
   adminColour: string;
   /** The text used for "Admin" in the heading of a newly added Admin column, e.g. "JSW comments". */
   adminLabel: string;
-  /** Date stamps read dd-mm-yyyy hh:mm:ss; switch off to drop the seconds. */
+  /** Date stamps read dd-mm-yyyy hh:mm; switch on to add the seconds (hh:mm:ss). */
   showSeconds: boolean;
   /** Date stamps show the date only (dd-mm-yyyy). */
   dateOnly: boolean;
@@ -20,7 +20,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   vendorColour: '#c7eef4', // pastel cyan
   adminColour: '#fed7aa', // pastel orange
   adminLabel: 'JSW comments',
-  showSeconds: true,
+  showSeconds: false,
   dateOnly: false,
   centerTexts: 'Noted; Agreed; Accepted; Accepted for compliance',
 };

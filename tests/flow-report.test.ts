@@ -187,7 +187,7 @@ describe('{{date}} in the added columns', () => {
     await addReviewColumn(db, actor, id, 'Vendor comment dt: {{date}}', meta, 'vendor');
     const doc = await getSheetDocument(db, graph.sheet.id);
     const adminCol = doc.columns.find((c) => c.adminReview)!;
-    expect(adminCol.header).toMatch(/^JSW comments dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2}$/);
+    expect(adminCol.header).toMatch(/^JSW comments dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     const vCol = doc.columns.find((c) => c.vendorComment)!;
     expect(vCol.header).toBe('Vendor comment dt: {{date}}'); // the master keeps the template
     const wb = graph.workbooks[0]!;
@@ -198,7 +198,7 @@ describe('{{date}} in the added columns', () => {
     await db.insert(s.vendorResponses).values({ vendorSheetId: vs!.id, masterSheetId: graph.sheet.id, masterRowId: row.id, masterColumnId: vCol.id, value: 'ok', updatedBy: basics.abbUser.id });
     await db.insert(s.submissions).values({ vendorWorkbookId: wb.id, roundNumber: 1, status: 'SUBMITTED', syncedVersion: 1, submittedBy: basics.abbUser.id, submittedAt: new Date(Date.now() + 60_000) });
     const after = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
-    expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2}$/);
+    expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
   });
 });
 
@@ -221,7 +221,7 @@ describe('comparison and Admin view of a vendor file', () => {
     const cmp = await compareWorkbook(db, id, {});
     const g = cmp.grid.find((x) => x.sheetId === graph.sheet.id)!;
     expect(g.comment?.columnId).toBe(vCol.id);
-    expect(g.comment?.dates[0]).toMatch(/^\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2}$/);
+    expect(g.comment?.dates[0]).toMatch(/^\d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     expect(g.rows.find((r) => r.rowId === row.id)?.comments?.[0]).toBe('we agree');
     const adminDoc = await getAdminVendorSheetDocument(db, wb.id, graph.sheet.id);
     const ci = adminDoc.columns.findIndex((c) => c.id === vCol.id);

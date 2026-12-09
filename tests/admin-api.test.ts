@@ -220,7 +220,7 @@ describe('vendor users and temporary passwords', () => {
   it('app settings: anyone signed in reads them, only the super admin saves, colours must be pastel', async () => {
     const vendor = (await login('user@abb.example.test', VENDOR_PASSWORD)).cookie;
     const read = await j(await call('/api/vendor/settings', { cookie: vendor }));
-    expect(read.settings).toMatchObject({ vendorColour: '#c7eef4', adminColour: '#fed7aa', adminLabel: 'JSW comments', showSeconds: true, dateOnly: false });
+    expect(read.settings).toMatchObject({ vendorColour: '#c7eef4', adminColour: '#fed7aa', adminLabel: 'JSW comments', showSeconds: false, dateOnly: false });
     expect((await call('/api/admin/settings', { method: 'PUT', cookie: vendor, body: read.settings })).status).toBe(403);
     expect((await call('/api/admin/settings', { method: 'PUT', cookie: adminCookie, body: { ...read.settings, vendorColour: '#990000' } })).status).toBe(422); // too dark
     const saved = await j(await call('/api/admin/settings', { method: 'PUT', cookie: adminCookie, body: { ...read.settings, adminLabel: 'Reviewer', dateOnly: true, adminColour: '#ffe4cc' } }));

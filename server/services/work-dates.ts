@@ -44,12 +44,15 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
   };
   const colWork = new Map(byCol.map((r) => [r.id, new Date(r.at).getTime()]));
   const rowWork = new Map(byRow.map((r) => [r.id, new Date(r.at).getTime()]));
-  // A vendor comment column's "{{date}}" is the date this vendor SUBMITTED their comments in it (empty until then), so a
+  // A vendor comment column's "{{date}}" is the date this vendor SUBMITTED their comments in it (the first submission after the column was added when nothing is written in it; empty until then), so a
   // column added later gets its own, later date while earlier columns keep the date they were submitted on.
   const settings = await getSettings(db);
   const withHeaderDate = <T extends DocColumn & Dated>(c: T): T => {
     if (!c.vendorComment || !/\{\{\s*date\s*\}\}/i.test(c.header)) return c;
-    const date = c.changedKind === 'submitted' && c.changedAt ? stampText(new Date(c.changedAt), settings) : '';
+    // Written in the column: the submission that carried it. Nothing written: the first submission after the column was added.
+    const base = c.changedAt ? new Date(c.changedAt).getTime() : 0;
+    const at = c.changedKind === 'submitted' && c.changedAt ? base : submitTimes.find((t) => t >= base);
+    const date = at !== undefined ? stampText(new Date(at), settings) : '';
     return { ...c, header: c.header.replace(/\{\{\s*date\s*\}\}/gi, date).replace(/\s+$/, '') };
   };
   return { columns: columns.map((c) => withHeaderDate(apply(c, colWork))), rows: rows.map((r) => apply(r, rowWork)) };

@@ -266,12 +266,12 @@ describe('Admin review column in Compare', () => {
   it('adds one column per worksheet, saves per-vendor Admin text, counts "Point closed", and shows it read-only in the vendor file', async () => {
     const { and, eq } = await import('drizzle-orm');
     const { compareWorkbook } = await import('../server/services/comparison.js');
-    const { addReviewColumn } = await import('../server/services/review-columns.js');
+    const { addReviewColumn, ensureReviewColumn } = await import('../server/services/review-columns.js');
     const { saveAdminVendorResponses } = await import('../server/services/vendor-review.js');
     const admin = { id: basics.admin.id, role: 'ADMIN' } as never;
     const meta = { ip: null, userAgent: null, requestId: 'r' } as never;
     expect((await addReviewColumn(db, admin, graph.master.id, 'Admin review', meta)).added).toBe(1);
-    expect((await addReviewColumn(db, admin, graph.master.id, 'Again', meta)).added).toBe(0); // already there
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'admin')).added).toBe(0); // the automatic step adds one only when there is none
     const wb = graph.workbooks[0]!;
     let cmp = await compareWorkbook(db, graph.master.id, {});
     const g = cmp.grid[0]!;
@@ -313,6 +313,39 @@ describe('Admin review column in Compare', () => {
     await saveSheetDocument(db, graph.sheet.id, { baseRevision: doc.revision, columns, rows: doc.rows, cells: [], styles: doc.styles, config: doc.config }, admin, meta);
     const after = await getSheetDocument(db, graph.sheet.id);
     expect(after.columns.find((c) => c.id === col.id)).toMatchObject({ header: 'Admin comments', adminReview: true });
+  });
+
+  it('lets the Admin add any number of Admin columns, copy the previous one with its text, and undo them one at a time', async () => {
+    const { and, eq } = await import('drizzle-orm');
+    const { getSheetDocument } = await import('../server/services/sheet-document.js');
+    const { addReviewColumn, undoReviewColumn, ensureReviewColumn } = await import('../server/services/review-columns.js');
+    const admin = { id: basics.admin.id, role: 'ADMIN' } as never;
+    const meta = { ip: null, userAgent: null, requestId: 'r' } as never;
+    const count = async (flag: 'adminReview' | 'vendorComment') => (await getSheetDocument(db, graph.sheet.id)).columns.filter((c) => c[flag]).length;
+    const first = (await getSheetDocument(db, graph.sheet.id)).columns.find((c) => c.adminReview)!;
+    expect(await count('adminReview')).toBe(1);
+    // a vendor column can be added without any Admin action, once (the automatic step on "send back")
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'vendor')).added).toBe(1);
+    expect((await ensureReviewColumn(db, admin, graph.master.id, meta, 'vendor')).added).toBe(0);
+    // new empty column, then a copy of the one before it
+    expect((await addReviewColumn(db, admin, graph.master.id, 'Round 2', meta, 'admin', 'new')).added).toBe(1);
+    expect(await count('adminReview')).toBe(2);
+    expect((await addReviewColumn(db, admin, graph.master.id, 'Round 3', meta, 'admin', 'copy')).added).toBe(1);
+    const cols = (await getSheetDocument(db, graph.sheet.id)).columns.filter((c) => c.adminReview);
+    expect(cols).toHaveLength(3);
+    const copyOfRound2 = await db.select().from(s.vendorResponses).where(and(eq(s.vendorResponses.masterColumnId, cols[2]!.id)));
+    expect(copyOfRound2).toHaveLength(0); // Round 2 was empty, so is its copy
+    const copyFirst = await addReviewColumn(db, admin, graph.master.id, undefined, meta, 'admin', 'copy');
+    expect(copyFirst.added).toBe(1);
+    // undo removes one column at a time, newest first (Admin columns here; the vendor column was added before them)
+    for (let n = 4; n > 1; n--) {
+      expect(await count('adminReview')).toBe(n);
+      expect((await undoReviewColumn(db, admin, graph.master.id, meta)).kind).toBe('admin');
+    }
+    expect(await count('adminReview')).toBe(1);
+    expect((await getSheetDocument(db, graph.sheet.id)).columns.find((c) => c.adminReview)!.id).toBe(first.id);
+    expect((await undoReviewColumn(db, admin, graph.master.id, meta)).kind).toBe('vendor');
+    expect(await count('vendorComment')).toBe(0);
   });
 });
 

@@ -10,6 +10,7 @@ import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ApiError } from '@/lib/api';
 import { useAppSettings } from '@/lib/app-settings';
+import { AddColumnDialog } from './AddColumnDialog';
 import { buildCompareDocs, reviewFill, type ReviewTarget } from './compare-docs';
 import { adminVendorApi } from './vendor-api';
 import { useUnsavedGuard } from './editor/use-unsaved-guard';
@@ -128,17 +129,14 @@ export function LiveComparisonViewPage() {
   const cols = useLoad(() => (workbookId ? adminApi.reviewColumnState(workbookId) : Promise.resolve(null)), [workbookId]);
   const colState = cols.data;
   // Adding or undoing a column: the comparison is fetched again right away and shown at once (no page refresh needed).
-  async function changeColumns(action: 'admin' | 'vendor' | 'undo') {
-    let name: string | null = null;
-    if (action !== 'undo') {
-      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor). {{date}} becomes today\'s date and time.' : 'Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor\'s submission date and time.', action === 'admin' ? `${settings.adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}');
-      if (name === null) return;
-    }
+  const [dialog, setDialog] = useState<'admin' | 'vendor' | null>(null);
+  async function changeColumns(action: 'admin' | 'vendor' | 'undo', name?: string, mode: 'new' | 'copy' = 'new') {
+    setDialog(null);
     setAdding(true);
     try {
       await flushRef.current(); // anything typed in a review cell is saved first
       if (action === 'undo') await adminApi.undoReviewColumn(workbookId);
-      else await adminApi.addReviewColumn(workbookId, name?.trim() || undefined, action);
+      else await adminApi.addReviewColumn(workbookId, name?.trim() || undefined, action, mode);
       let latest = await adminApi.compare(workbookId, vendorIds);
       for (let i = 0; i < 3 && action === 'admin' && latest.comparison.grid.some((g) => !g.review); i++) {
         await new Promise((r) => setTimeout(r, 400));
@@ -157,6 +155,7 @@ export function LiveComparisonViewPage() {
   if (!workbookId) return <p className="p-4 text-sm">Open a comparison from the Compare vendors page.</p>;
   return (
     <div className="h-[calc(100vh-2rem)] w-full overflow-hidden bg-white" data-testid="compare-view">
+      {dialog && <AddColumnDialog kind={dialog} hasPrevious={dialog === 'admin' && !!colState?.admin} defaultName={dialog === 'admin' ? `${settings.adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}'} onCancel={() => setDialog(null)} onConfirm={(name, mode) => void changeColumns(dialog, name, mode)} />}
       {error && !comparison ? (
         <div className="p-4">
           <ErrorNote message={error} />
@@ -194,15 +193,15 @@ export function LiveComparisonViewPage() {
                     Cells per vendor
                     <HoverSelect label="Cells per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5]} onChange={setCount} />
                   </span>
-                  {colState && !colState.admin && (
-                    <Button size="sm" variant="secondary" data-testid="add-review-column" disabled={adding} onClick={() => void changeColumns('admin')}>
-                      {adding ? 'Adding…' : '+ Add Admin column'}
-                    </Button>
-                  )}
-                  {colState && colState.admin && !colState.vendor && (
-                    <Button size="sm" variant="secondary" data-testid="add-vendor-column" disabled={adding} onClick={() => void changeColumns('vendor')}>
-                      {adding ? 'Adding…' : '+ Add vendor column'}
-                    </Button>
+                  {colState && (
+                    <>
+                      <Button size="sm" variant="secondary" data-testid="add-review-column" disabled={adding} onClick={() => setDialog('admin')}>
+                        {adding ? 'Adding…' : '+ Add Admin column'}
+                      </Button>
+                      <Button size="sm" variant="secondary" data-testid="add-vendor-column" disabled={adding} onClick={() => setDialog('vendor')}>
+                        {adding ? 'Adding…' : '+ Add vendor column'}
+                      </Button>
+                    </>
                   )}
                   {colState?.undo && (
                     <Button size="sm" variant="secondary" data-testid="undo-column" disabled={adding} title={`Remove the ${colState.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void changeColumns('undo')}>

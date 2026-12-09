@@ -114,7 +114,7 @@ export const adminApi = {
     if (vendorId) q.set('vendorId', vendorId);
     return api.get<{ workbooks: ComparisonOverviewRow[] }>(`/api/admin/comparison${q.size ? `?${q}` : ''}`);
   },
-  addReviewColumn: (masterId: string, header?: string, kind: 'admin' | 'vendor' = 'admin') => api.post<{ added: number }>(`/api/admin/master-workbooks/${masterId}/review-column`, { ...(header ? { header } : {}), kind }),
+  addReviewColumn: (masterId: string, header?: string, kind: 'admin' | 'vendor' = 'admin', mode: 'new' | 'copy' = 'new') => api.post<{ added: number }>(`/api/admin/master-workbooks/${masterId}/review-column`, { ...(header ? { header } : {}), kind, mode }),
   reviewColumnState: (masterId: string) => api.get<{ admin: boolean; vendor: boolean; undo: 'admin' | 'vendor' | null }>(`/api/admin/master-workbooks/${masterId}/review-column`),
   undoReviewColumn: (masterId: string) => api.delete<{ removed: number; kind: 'admin' | 'vendor' | null }>(`/api/admin/master-workbooks/${masterId}/review-column`, {}),
   compare: (masterId: string, vendorIds?: string[], sheetId?: string) => {

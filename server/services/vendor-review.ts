@@ -1,3 +1,4 @@
+import { ensureReviewColumn } from './review-columns.js';
 import { compareWorkbook } from './comparison.js';
 import { overlayWorkDates } from './work-dates.js';
 import { and, asc, desc, eq } from 'drizzle-orm';
@@ -157,7 +158,7 @@ export async function reviewVendorWorkbook(db: Database, admin: SessionUser, ven
     const mine = cmp.vendors.find((v) => v.vendorWorkbookId === vendorWorkbookId);
     if (mine && mine.rowsClosed < mine.rowsTotal) throw conflict(`Final approval needs every row to end in "Point closed" (${mine.rowsClosed} of ${mine.rowsTotal} rows are closed).`);
   }
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [wb] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, vendorWorkbookId)).for('update').limit(1);
     if (!wb) throw notFound();
     const [round] = await tx.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id)).orderBy(desc(submissions.roundNumber)).limit(1);
@@ -189,5 +190,14 @@ export async function reviewVendorWorkbook(db: Database, admin: SessionUser, ven
     });
     return { status: input.action === 'approve' ? ('ACCEPTED' as const) : ('REOPENED' as const), round: round?.roundNumber ?? null };
   });
+  // Sending the file back for changes: the vendor's own column is there for the reply (added once; never blocks the review).
+  if (input.action !== 'approve') {
+    try {
+      await ensureReviewColumn(db, admin, pre.masterWorkbookId, meta, 'vendor');
+    } catch {
+      /* the Admin can still add the column with the button */
+    }
+  }
+  return result;
 }
 
