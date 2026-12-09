@@ -172,8 +172,15 @@ export async function getVendorSheetDocument(
 ): Promise<VendorSheetDocument> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
-  const master = await getSheetDocument(db, masterSheetId);
-  const responses = await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id));
+  // Independent reads go out together (each one is a round trip to the database).
+  const changesP = netChangesSince(db, wb.masterWorkbookId, wb.createdAt, masterSheetId);
+  const assignmentP = orUntilMigrated(
+    () => db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1),
+    async () => [] as { changeColour: string | null }[],
+  );
+  changesP.catch(() => undefined);
+  assignmentP.catch(() => undefined);
+  const [master, responses] = await Promise.all([getSheetDocument(db, masterSheetId), db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown
   // (read-only) here. A vendor's own earlier answer in a cell that was locked afterwards is NOT shown: the master value is.
@@ -257,7 +264,7 @@ export async function getVendorSheetDocument(
   const rowIdx = new Map(master.rows.map((r, i) => [r.id, i]));
   const colIdx = new Map(master.columns.map((c, i) => [c.id, i]));
   const changed: { r: number; c: number }[] = [];
-  for (const ch of await netChangesSince(db, wb.masterWorkbookId, wb.createdAt, masterSheetId)) {
+  for (const ch of await changesP) {
     const r = rowIdx.get(ch.rowId);
     const oldC = colIdx.get(ch.columnId);
     const newC = oldC === undefined ? undefined : colMap.get(oldC);
@@ -266,10 +273,7 @@ export async function getVendorSheetDocument(
     changed.push({ r, c: newC });
   }
   // The change colour needs migration 0008; until then the default colour is used.
-  const [assignment] = await orUntilMigrated(
-    () => db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1),
-    async () => [] as { changeColour: string | null }[],
-  );
+  const [assignment] = await assignmentP;
 
   return {
     vendorWorkbookId: wb.id,

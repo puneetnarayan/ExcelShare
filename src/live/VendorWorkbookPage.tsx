@@ -41,12 +41,12 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   // Vendors only: the Admin's view is never tracked.
   useWorkbookActivity(id, !admin);
   const loaded = useLoad<Loaded>(async () => {
-    const detail = await vapi.get(id);
-    const palette = await paletteOf();
+    // The workbook, the palette and every sheet are requested at the same time (one after another made 18 sheets take 18 round trips).
+    const [detail, palette] = await Promise.all([vapi.get(id), paletteOf()]);
+    const fetched = await Promise.all(detail.workbook.sheets.map((sheet) => vapi.document(id, sheet.id)));
     const docs: LoadedDocument[] = [];
     const versions: Record<string, Map<string, number>> = {};
-    for (const sheet of detail.workbook.sheets) {
-      const { document: d } = await vapi.document(id, sheet.id);
+    for (const { document: d } of fetched) {
       const map = new Map<string, number>();
       for (const c of d.cells) {
         const row = d.rows[c.r];
