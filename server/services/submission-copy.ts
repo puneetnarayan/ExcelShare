@@ -8,6 +8,7 @@ import { orUntilMigrated } from '../db/tolerant.js';
 import { submissions, vendorAssignments, vendorWorkbooks, vendors } from '../db/schema/index.js';
 import { conflict } from '../http/errors.js';
 import { sendDirect } from './notifications.js';
+import { workbookRecipients } from './recipients.js';
 import { getVendorSheetDocument, getVendorWorkbook, listSheetsFor } from './vendor-sheets.js';
 
 export interface SubmissionCopyResult {
@@ -42,7 +43,8 @@ export async function emailSubmissionCopy(db: Database, user: SessionUser, vendo
     () => targetWith(sql<string[]>`'{}'::text[]`),
   );
   const fileName = `${safeName(wb.code)}_${formatDateTime(now).slice(0, 11)}.xlsx`;
-  if (!opts.self && !target?.to) throw conflict('No e-mail address is configured for this vendor. Ask the BHQ Admin to add one.');
+  const recipients = opts.self ? [user.email] : await workbookRecipients(db, wb.id, target?.to ?? null);
+  if (!opts.self && !recipients.length) throw conflict('No e-mail address is configured for this vendor. Ask the BHQ Admin to add one.');
 
   const sheets: ExportSheet[] = [];
   for (const s of await listSheetsFor(db, wb.id)) sheets.push((await getVendorSheetDocument(db, user, wb.id, s.id)) as unknown as ExportSheet);
@@ -62,7 +64,7 @@ export async function emailSubmissionCopy(db: Database, user: SessionUser, vendo
         ['Sent by', user.displayName && user.displayName !== user.email ? `${user.displayName} <${user.email}>` : user.email],
       ],
       note: 'The Excel file is attached.',
-      to: opts.self ? [user.email] : [target!.to!],
+      to: recipients,
       cc: opts.self ? [] : (target?.cc ?? []),
       attachments: [{ filename: fileName, content: Buffer.from(bytes) }],
       vendorWorkbookId: wb.id,

@@ -366,3 +366,17 @@ describe('Vendor + login creation is all-or-nothing; one login sees every catego
     expect(list).toEqual(['BHQ_MCCTV_MULTI', 'BHQ_MPLC_MULTI']);
   });
 });
+
+describe('vendor e-mails follow the allotted people', () => {
+  it('goes to the allotted users only, and falls back to the vendor contact when nobody is allotted', async () => {
+    const { workbookRecipients } = await import('../server/services/recipients.js');
+    const [wb] = await db.select().from(s.vendorWorkbooks).limit(1);
+    const members = await db.select({ u: s.vendorMembers.userId }).from(s.vendorMembers).where(eq(s.vendorMembers.vendorId, wb!.vendorId));
+    expect(members.length).toBeGreaterThan(0);
+    const emails = await db.select({ email: s.users.email }).from(s.vendorWorkbookUsers).innerJoin(s.users, eq(s.users.id, s.vendorWorkbookUsers.userId)).where(eq(s.vendorWorkbookUsers.vendorWorkbookId, wb!.id));
+    expect((await workbookRecipients(db, wb!.id, 'contact@vendor.test')).sort()).toEqual(emails.map((e) => e.email).sort());
+    await db.delete(s.vendorWorkbookUsers).where(eq(s.vendorWorkbookUsers.vendorWorkbookId, wb!.id));
+    expect(await workbookRecipients(db, wb!.id, 'contact@vendor.test')).toEqual(['contact@vendor.test']);
+    expect(await workbookRecipients(db, wb!.id, null)).toEqual([]);
+  });
+});

@@ -1,3 +1,4 @@
+import { workbookRecipients } from './recipients.js';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { effectiveCellAccess } from '../../shared/sheet-document.js';
 import { formatDateTime } from '../../shared/format-datetime.js';
@@ -80,7 +81,8 @@ export async function announceVersion(db: Database, masterWorkbookId: string, ve
     if (!visible.length) return result;
     const facts: [string, string][] = visible.slice(0, MAX_FACTS).map((c) => [`${c.sheetName} · row ${c.rowNumber} · ${c.column}`, `${c.oldText}  →  ${c.newText}`]);
     for (const r of rows) {
-      if (!r.to) {
+      const to = await workbookRecipients(db, r.wbId, r.to);
+      if (!to.length) {
         result.skipped++;
         continue;
       }
@@ -93,7 +95,7 @@ export async function announceVersion(db: Database, masterWorkbookId: string, ve
           heading: `${master?.name ?? 'The master workbook'} was updated`,
           facts: [['Workbook', r.wbCode], ['New version', `v${version}`], ['Published', formatDateTime(new Date(), tz)], ...facts],
           note: `${visible.length} cell${visible.length === 1 ? '' : 's'} changed since the data you were sent${visible.length > MAX_FACTS ? ` (the first ${MAX_FACTS} are listed)` : ''}. Changed cells are shown in bright yellow in your file.`,
-          to: [r.to],
+          to,
           cc: r.cc,
           vendorWorkbookId: r.wbId,
           ...(base ? { href: `${base}/vendor/workbooks/${r.wbId}`, hrefLabel: 'Open my file' } : {}),
