@@ -12,6 +12,8 @@ export interface AppSettings {
   showSeconds: boolean;
   /** Date stamps show the date only (dd-mm-yyyy). */
   dateOnly: boolean;
+  /** Semi-colon separated texts that are centred in the cell whenever they are entered (a cell whose whole text is one of them). */
+  centerTexts: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -20,7 +22,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   adminLabel: 'JSW comments',
   showSeconds: true,
   dateOnly: false,
+  centerTexts: 'Noted; Agreed; Accepted; Accepted for compliance',
 };
+
+/** "Noted; Agreed" -> ["noted", "agreed"]: trimmed, lower-cased, without empty or repeated entries. */
+export function parseCenterTexts(list: string): string[] {
+  return [...new Set(list.split(';').map((t) => t.trim().toLowerCase()).filter(Boolean))];
+}
+/** Is the whole text of a cell one of the centre texts? (Any case, surrounding spaces ignored.) */
+export const isCenterText = (v: unknown, words: readonly string[]): boolean => typeof v === 'string' && words.length > 0 && words.includes(v.trim().toLowerCase());
 
 /** A few pastel colours that look good on a web page; the Config page offers these as one-click swatches. */
 export const PASTEL_SWATCHES = ['#c7eef4', '#bfe3f7', '#d4e7fb', '#e0d4fb', '#f3d4f1', '#fcd5e3', '#fed7aa', '#fde9a8', '#d9f0b8', '#bdeccf', '#d5f5ee', '#e5e7eb'] as const;
@@ -43,6 +53,7 @@ export const appSettingsSchema = z.object({
   adminLabel: z.string().trim().min(1, 'Enter some text').max(60),
   showSeconds: z.boolean(),
   dateOnly: z.boolean(),
+  centerTexts: z.string().max(500, 'Keep the list under 500 characters'),
 });
 
 /** Merges a stored (possibly partial or invalid) object over the defaults. */
@@ -55,5 +66,6 @@ export function withDefaults(stored: unknown): AppSettings {
     adminLabel: typeof o.adminLabel === 'string' && o.adminLabel.trim() ? o.adminLabel.trim().slice(0, 60) : DEFAULT_SETTINGS.adminLabel,
     showSeconds: typeof o.showSeconds === 'boolean' ? o.showSeconds : DEFAULT_SETTINGS.showSeconds,
     dateOnly: typeof o.dateOnly === 'boolean' ? o.dateOnly : DEFAULT_SETTINGS.dateOnly,
+    centerTexts: typeof o.centerTexts === 'string' ? o.centerTexts.slice(0, 500) : DEFAULT_SETTINGS.centerTexts,
   };
 }

@@ -28,3 +28,25 @@ describe('date stamps and settings', () => {
     expect(withDefaults({ vendorColour: '#000000', adminLabel: '  ' })).toMatchObject({ vendorColour: '#c7eef4', adminLabel: 'JSW comments' });
   });
 });
+
+import { isCenterText, parseCenterTexts, DEFAULT_SETTINGS } from '../shared/schemas/settings';
+import { normaliseDocument } from '../src/live/sheet/adapter';
+
+describe('centred texts', () => {
+  it('parses a semi-colon list and matches the whole cell text, any case', () => {
+    const words = parseCenterTexts(DEFAULT_SETTINGS.centerTexts);
+    expect(words).toEqual(['noted', 'agreed', 'accepted', 'accepted for compliance']);
+    expect(isCenterText(' NOTED ', words)).toBe(true);
+    expect(isCenterText('Accepted for compliance', words)).toBe(true);
+    expect(isCenterText('Not accepted', words)).toBe(false);
+    expect(isCenterText('Noted by me', words)).toBe(false);
+    expect(isCenterText('anything', [])).toBe(false);
+  });
+  it('centres matching cells when a sheet is opened', () => {
+    const doc = { sheetId: 's', name: 'S', revision: 0, columns: [], rows: [], cells: [{ r: 0, c: 0, v: 'Agreed' }, { r: 0, c: 1, v: 'No' }], styles: {}, config: {} } as never;
+    const out = normaliseDocument(doc, ['agreed']);
+    const [a, b] = out.cells;
+    expect((out.styles as Record<string, { ht?: number }>)[a!.s!]!.ht).toBe(2);
+    expect(b!.s).toBeUndefined();
+  });
+});

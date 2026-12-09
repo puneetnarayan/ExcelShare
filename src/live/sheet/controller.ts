@@ -1,5 +1,7 @@
 import type { ExportSheet } from '../../lib/export/types.js';
 import { OK_BG, OK_TEXT, isOkShorthand, isOkWord } from '../../../shared/ok-words.js';
+import { isCenterText, parseCenterTexts } from '../../../shared/schemas/settings.js';
+import { ensureSettings } from '../../lib/app-settings';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import { checkCellValue } from '../../../shared/cell-values.js';
@@ -181,6 +183,8 @@ function readableTint(hex: string, whiteLevel = 1): string {
   return `rgba(${x[0]}, ${x[1]}, ${x[2]}, ${TINT_ALPHA})`;
 }
 export class SheetController {
+  /** Texts centred in their cell (Config), lower-case. */
+  private centerWords: string[] = [];
   private univer: any;
   private api: any; // FUniver
   private wb: any; // FWorkbook
@@ -249,7 +253,8 @@ export class SheetController {
     });
     this.univer = univer;
     this.api = univerAPI;
-    docs = docs.map(normaliseDocument);
+    this.centerWords = parseCenterTexts((await ensureSettings()).centerTexts);
+    docs = docs.map((d) => normaliseDocument(d, this.centerWords));
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
     for (const d of docs) this.rememberDates(d);
@@ -805,6 +810,11 @@ export class SheetController {
             range.setHorizontalAlignment('center');
             range.setVerticalAlignment('middle');
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
+          // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
+          if (!isOkWord(cell.v) && isCenterText(cell.v, this.centerWords)) {
+            range.setHorizontalAlignment('center');
+            range.setVerticalAlignment('middle');
+          }
         }
       }
     } catch {

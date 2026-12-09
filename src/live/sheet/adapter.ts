@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/sheet-document.js';
 import { isoToSerial, serialToIso } from './dates.js';
 import { OK_BG, isOkWord } from '../../../shared/ok-words.js';
+import { isCenterText } from '../../../shared/schemas/settings.js';
 import {
   effectiveCellAccess,
   effectiveValidation,
@@ -69,7 +70,7 @@ export const SHEET_FONT_SIZE = 9;
  * Calibri 9 in EVERY cell (frozen part included, whatever the uploaded file said; the frozen part gets no colour of its own); "Point closed" (any case) light green
  * and centred; text on a light coloured cell is black. Existing workbooks follow the same rule because it is applied on load, not stored.
  */
-export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
+export function normaliseDocument(doc: LoadedDocument, centerWords: readonly string[] = []): LoadedDocument {
   const styles: Record<string, Style> = {};
   for (const [k, st] of Object.entries(doc.styles)) styles[k] = blackOnFill({ ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE });
   const cells = doc.cells.map((c) => {
@@ -77,6 +78,11 @@ export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
     if (isOkWord(c.v)) {
       const key = `${s ?? ''}__ok`;
       styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, bg: { rgb: OK_BG }, cl: { rgb: '#000000' }, ht: 2, vt: 2 };
+      s = key;
+    } else if (isCenterText(c.v, centerWords)) {
+      // A text listed in Config ("Noted", "Agreed", ...) is centred in its cell, whatever else the cell looks like.
+      const key = `${s ?? ''}__ctr`;
+      styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, ht: 2, vt: 2 };
       s = key;
     }
     return s === c.s ? c : { ...c, s };

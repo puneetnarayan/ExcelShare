@@ -87,6 +87,13 @@ export function LiveConfigPage() {
             <input id="admin-label" data-testid="admin-label" value={form.adminLabel} maxLength={60} onChange={(e) => set('adminLabel', e.target.value)} className="h-9 w-72 rounded border border-navy-200 px-2 text-sm" />
           </div>
         </Card>
+        <Card title="Centred texts">
+          <div className="space-y-1 p-3">
+            <label htmlFor="center-texts" className="text-sm font-medium text-navy-900">Texts that are centred in the cell</label>
+            <p className="text-xs text-navy-500">Separate them with a semi-colon. Whenever anyone enters one of these as the whole text of a cell, it is centred. Capital letters do not matter.</p>
+            <textarea id="center-texts" data-testid="center-texts" rows={2} maxLength={500} value={form.centerTexts} onChange={(e) => set('centerTexts', e.target.value)} className="w-full max-w-2xl rounded border border-navy-200 px-2 py-1.5 text-sm" />
+          </div>
+        </Card>
         <Card title="Date and time stamps">
           <div className="space-y-2 p-3 text-sm">
             <p className="text-xs text-navy-500">Format: dd-mm-yyyy hh:mm:ss (Indian time). Used in the headings of the Admin and vendor comment columns.</p>
