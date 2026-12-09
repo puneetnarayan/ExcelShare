@@ -197,6 +197,38 @@ describe('vendor users and temporary passwords', () => {
     await db.update(s.users).set({ mustChangePassword: false, passwordHash: (await db.select().from(s.users).where(eq(s.users.id, basics.siemensUser.id)))[0]!.passwordHash }).where(eq(s.users.id, basics.abbUser.id));
   });
 
+  it('admin sets a chosen password; the user can sign in, then keep it (no forced change) ', async () => {
+    const chosen = 'Chosen-By-Admin-42!';
+    const r = await j(await call(`/api/admin/users/${basics.abbUser.id}/password`, { method: 'POST', cookie: adminCookie, body: { password: chosen } }));
+    expect(r.password).toBe(chosen);
+    expect(r.email).toBeNull(); // not asked for
+    expect(r.user.mustChangePassword).toBe(true);
+    const { res, cookie } = await login('user@abb.example.test', chosen);
+    expect(res.status).toBe(200);
+    const kept = await call('/api/auth/change-password', { method: 'POST', cookie, body: { currentPassword: 'wrong-password-here', keep: true } });
+    expect(kept.status).toBe(400);
+    const ok = await j(await call('/api/auth/change-password', { method: 'POST', cookie, body: { currentPassword: chosen, keep: true } }));
+    expect(ok.user.mustChangePassword).toBe(false);
+    expect((await login('user@abb.example.test', chosen)).res.status).toBe(200); // the same password still works
+    // without a password in the body one is generated
+    const gen = await j(await call(`/api/admin/users/${basics.abbUser.id}/password`, { method: 'POST', cookie: adminCookie, body: {} }));
+    expect(gen.password).toMatch(/^[A-Za-z2-9]{5}(-[A-Za-z2-9]{5}){3}$/);
+    expect((await call(`/api/admin/users/${basics.abbUser.id}/password`, { method: 'POST', cookie: adminCookie, body: { password: 'short' } })).status).toBe(422);
+    await db.update(s.users).set({ mustChangePassword: false, passwordHash: (await db.select().from(s.users).where(eq(s.users.id, basics.siemensUser.id)))[0]!.passwordHash }).where(eq(s.users.id, basics.abbUser.id));
+  });
+
+  it('app settings: anyone signed in reads them, only the super admin saves, colours must be pastel', async () => {
+    const vendor = (await login('user@abb.example.test', VENDOR_PASSWORD)).cookie;
+    const read = await j(await call('/api/vendor/settings', { cookie: vendor }));
+    expect(read.settings).toMatchObject({ vendorColour: '#c7eef4', adminColour: '#fed7aa', adminLabel: 'JSW comments', showSeconds: true, dateOnly: false });
+    expect((await call('/api/admin/settings', { method: 'PUT', cookie: vendor, body: read.settings })).status).toBe(403);
+    expect((await call('/api/admin/settings', { method: 'PUT', cookie: adminCookie, body: { ...read.settings, vendorColour: '#990000' } })).status).toBe(422); // too dark
+    const saved = await j(await call('/api/admin/settings', { method: 'PUT', cookie: adminCookie, body: { ...read.settings, adminLabel: 'Reviewer', dateOnly: true, adminColour: '#ffe4cc' } }));
+    expect(saved.settings).toMatchObject({ adminLabel: 'Reviewer', dateOnly: true, adminColour: '#ffe4cc' });
+    expect((await j(await call('/api/vendor/settings', { cookie: vendor }))).settings.adminLabel).toBe('Reviewer');
+    await call('/api/admin/settings', { method: 'PUT', cookie: adminCookie, body: read.settings }); // back to the defaults
+  });
+
   it('admin accounts cannot be managed through the user endpoints', async () => {
     expect((await call(`/api/admin/users/${basics.admin.id}`, { method: 'PATCH', cookie: adminCookie, body: { isActive: false } })).status).toBe(404);
     expect((await call(`/api/admin/users/${basics.admin.id}/reset-password`, { method: 'POST', cookie: adminCookie })).status).toBe(404);

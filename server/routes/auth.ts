@@ -1,4 +1,5 @@
-import { changePasswordSchema, loginSchema } from '../../shared/schemas/auth.js';
+import { z } from 'zod';
+import { changePasswordSchema, keepPasswordSchema, loginSchema } from '../../shared/schemas/auth.js';
 import { buildSessionCookie, clearSessionCookie } from '../auth/cookies.js';
 import { revokeSession } from '../auth/session.js';
 import { defineRoute, endpoint, json } from '../http/route.js';
@@ -51,7 +52,7 @@ export const changePasswordRoute = defineRoute({
   POST: endpoint({
     policy: 'authenticated',
     allowPasswordChangeRequired: true,
-    body: changePasswordSchema,
+    body: z.union([keepPasswordSchema, changePasswordSchema]),
     handler: async ({ db, auth, body, ipAddress, userAgent, requestId }) => ({
       user: await changePassword(db, auth, body, { ipAddress, userAgent, requestId }),
     }),

@@ -9,6 +9,7 @@ import { forbidden } from '../http/errors.js';
  */
 export const PERMISSIONS = {
   'dashboard:read': ['ADMIN'],
+  'settings:write': ['ADMIN'],
   'users:manage': ['ADMIN'],
   'departments:manage': ['ADMIN'],
   'vendors:read': ['ADMIN'],

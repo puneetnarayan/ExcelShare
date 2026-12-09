@@ -3,6 +3,7 @@ import { splitHeaderDate } from '../../shared/stamp.js';
 import type { CompareValue, Comparison, ComparisonGridCell } from '../../shared/schemas/comparison.js';
 import type { DocColumn, DocRow } from '../../shared/sheet-document.js';
 import type { LoadedDocument } from './sheet/adapter';
+import { DEFAULT_SETTINGS } from '../../shared/schemas/settings';
 
 export { isClosedText, isPointClosed };
 /** Pastel header colour per vendor (cycles). */
@@ -10,11 +11,18 @@ export const VENDOR_TINTS = ['#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#ede9f
 export const FROZEN_BG = '#ffffff';
 export const GREEN_BG = '#dcfce7';
 export const RED_BG = '#fdeeee';
-/** Very light pastel of the vendor comment column (the Admin column is light red / green). */
-export const VENDOR_COL_BG = '#f3e8ff';
-/** Headings of the two added columns: peach for the Admin's, lilac for the vendor's (different from each other and from the yellow of changed cells). */
-export const REVIEW_HEAD_BG = '#fed7aa';
-export const VENDOR_HEAD_BG = '#e9d5ff';
+/** The two Config colours: the vendor comment column and the Admin comment column (set on the Config page; pastel). */
+export interface Palette {
+  vendor: string;
+  admin: string;
+}
+export const DEFAULT_PALETTE: Palette = { vendor: DEFAULT_SETTINGS.vendorColour, admin: DEFAULT_SETTINGS.adminColour };
+/** A slightly deeper shade of a pastel, for the column heading so it stands out from the cells below it. */
+export function deeper(hex: string, by = 0.1): string {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v: number) => Math.round(v * (1 - by)).toString(16).padStart(2, '0');
+  return `#${f((n >> 16) & 255)}${f((n >> 8) & 255)}${f(n & 255)}`;
+}
 /** Master content changed after allotment (kept from the workbook views). */
 /** Last cell edited / added after the Admin's last decision (replaces the light red). */
 export const EDITED_BG = '#fff59d';
@@ -55,7 +63,8 @@ export interface CompareBuild {
   /** Key `${sheetId}|${r}|${c}` (sheet-local row / column index in the document). */
   targets: Map<string, ReviewTarget>;
 }
-export const reviewFill = (v: CompareValue) => (isClosedText(v) ? GREEN_BG : RED_BG);
+/** An Admin comment cell: green once it says "Point closed", otherwise the Admin colour. */
+export const reviewFill = (v: CompareValue, admin: string = DEFAULT_PALETTE.admin) => (isClosedText(v) ? GREEN_BG : admin);
 
 /**
  * One worksheet document per compared worksheet, laid out for reviewing: header row(s) = frozen headers and each vendor's name
@@ -65,7 +74,7 @@ export const reviewFill = (v: CompareValue) => (isClosedText(v) ? GREEN_BG : RED
  * "Point closed", light yellow when edited since the Admin's last decision, otherwise light red. Content the master changed after
  * allotment stays bright yellow. Columns are auto-fitted, text wraps, all cells have borders.
  */
-export function buildCompareDocs(c: Comparison, count: number, showClosed: boolean): CompareBuild {
+export function buildCompareDocs(c: Comparison, count: number, showClosed: boolean, palette: Palette = DEFAULT_PALETTE): CompareBuild {
   const n = Math.max(1, Math.min(5, count));
   const targets = new Map<string, ReviewTarget>();
   const docs = c.grid.map((g) => {
@@ -148,10 +157,10 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
         if (vc) {
           // The vendor's own date: when this vendor submitted what is written in the column (blank until then).
           const dt = splitHeaderDate(g.comment!.header.replace(/\{\{\s*date\s*\}\}/gi, g.comment!.dates[vi] ?? '').replace(/\s+$/, ''));
-          cells.push({ r: 1, c: F + vi * B + n, v: dt.dateLine ? `${dt.title}\n${dt.dateLine}` : dt.title, s: headStyle(VENDOR_HEAD_BG) });
+          cells.push({ r: 1, c: F + vi * B + n, v: dt.dateLine ? `${dt.title}\n${dt.dateLine}` : dt.title, s: headStyle(deeper(palette.vendor)) });
         }
         if (rv) {
-          cells.push({ r: 1, c: F + vi * B + n + vc, v: reviewHead!.dateLine ? `${reviewHead!.title}\n${reviewHead!.dateLine}` : reviewHead!.title, s: headStyle(REVIEW_HEAD_BG) });
+          cells.push({ r: 1, c: F + vi * B + n + vc, v: reviewHead!.dateLine ? `${reviewHead!.title}\n${reviewHead!.dateLine}` : reviewHead!.title, s: headStyle(deeper(palette.admin)) });
         }
       }
     });
@@ -191,14 +200,14 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           const ci = F + vi * B + n;
           const t = text(r.comments?.[vi] ?? null);
           lines = Math.max(lines, linesFor(t, widths[ci]!));
-          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: VENDOR_COL_BG }, cl: { rgb: '#000000' }, bl: 1 }) });
+          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: palette.vendor }, cl: { rgb: '#000000' }, bl: 1 }) });
         }
         if (rv && r.rowId) {
           const ci = F + vi * B + n + vc;
           const rev = r.reviews?.[vi] ?? null;
           const t = text(rev?.v ?? null);
           lines = Math.max(lines, linesFor(t, widths[ci]!));
-          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: reviewFill(rev?.v ?? null) }, cl: { rgb: '#000000' }, bl: 1 }) });
+          cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: reviewFill(rev?.v ?? null, palette.admin) }, cl: { rgb: '#000000' }, bl: 1 }) });
           targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: g.review!.columnId, ver: rev?.ver ?? 0 });
         }
       }
@@ -221,7 +230,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
  * A vendor workbook with an Admin review column: every cell of that column gets the comparison's look
  * (green when it says "Point closed", light red otherwise, grid border), empty cells included.
  */
-export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
+export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAULT_PALETTE): LoadedDocument {
   const idx = doc.columns.map((c, i) => (c.adminReview ? i : -1)).filter((i) => i >= 0);
   const commentIdx = doc.columns.map((c, i) => (c.vendorComment ? i : -1)).filter((i) => i >= 0);
   if (!idx.length && !commentIdx.length) return doc;
@@ -229,11 +238,11 @@ export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
   const line = { s: 1, cl: { rgb: GRID_LINE } };
   const keyFor = (closed: boolean) => {
     const key = closed ? '__review_closed' : '__review_open';
-    styles[key] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: closed ? GREEN_BG : RED_BG }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
+    styles[key] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: closed ? GREEN_BG : palette.admin }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
     return key;
   };
   const vendorKey = '__vendor_comment';
-  styles[vendorKey] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: VENDOR_COL_BG }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
+  styles[vendorKey] = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, bg: { rgb: palette.vendor }, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
   const cells = doc.cells.filter((c) => !idx.includes(c.c) && !commentIdx.includes(c.c));
   for (const c of commentIdx) {
     for (let r = 0; r < doc.rows.length; r++) {
@@ -251,8 +260,8 @@ export function paintReviewColumns(doc: LoadedDocument): LoadedDocument {
   const headStyle = '__comment_head';
   const vendorHeadStyle = '__vendor_comment_head';
   const headBase = { tb: 3, vt: 2, ht: 2, bl: 1, ff: 'Calibri', fs: 9, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
-  styles[headStyle] = { ...headBase, bg: { rgb: REVIEW_HEAD_BG } };
-  styles[vendorHeadStyle] = { ...headBase, bg: { rgb: VENDOR_HEAD_BG } };
+  styles[headStyle] = { ...headBase, bg: { rgb: deeper(palette.admin) } };
+  styles[vendorHeadStyle] = { ...headBase, bg: { rgb: deeper(palette.vendor) } };
   const out = cells.filter(() => true);
   for (const c of [...idx, ...commentIdx]) {
     const { title, dateLine } = splitHeaderDate(doc.columns[c]!.header);

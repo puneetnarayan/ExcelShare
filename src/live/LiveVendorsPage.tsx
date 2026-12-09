@@ -1,3 +1,4 @@
+import { ResetPasswordDialog } from './ResetPasswordDialog';
 import { useState, type FormEvent } from 'react';
 import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
@@ -24,11 +25,12 @@ export function LiveVendorsPage() {
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
   const [delError, setDelError] = useState<string | null>(null);
   const connections = useConnections();
+  const [resetFor, setResetFor] = useState<{ id: string; name: string } | null>(null);
 
   return (
     <>
       <PageHeader
-        title="Vendors"
+        title="Vendor/User"
         description="Companies invited to respond to master workbooks, and the user accounts that belong to each."
         actions={
           <>
@@ -82,6 +84,7 @@ export function LiveVendorsPage() {
               ),
             },
             { header: 'Contact', sort: (v) => v.contactEmail, cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
+            { header: 'Reset pwd', sortable: false, cell: (v) => (v.status !== 'ARCHIVED' ? <Button size="sm" variant="secondary" data-testid={`reset-pwd-${v.code}`} onClick={() => setResetFor({ id: v.id, name: v.name })}>Reset pwd</Button> : null) },
             { header: 'Allotted e-mails', sortable: false, cell: (v) => <VendorEmails report={connections} vendorId={v.id} contact={v.contactEmail ?? null} /> },
             { header: 'Users', sort: (v) => v.activeUserCount, cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
             {
@@ -110,6 +113,7 @@ export function LiveVendorsPage() {
           ]}
         />
       </Card>
+      {resetFor && <ResetPasswordDialog vendor={resetFor} onClose={() => setResetFor(null)} />}
       {toDelete && (
         <ConfirmDialog
           title={`Delete vendor “${toDelete.name}”?`}

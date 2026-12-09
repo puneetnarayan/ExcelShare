@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { adminApi } from '@/lib/admin-api';
+import { useAppSettings } from '@/lib/app-settings';
 import { errorMessage, useLoad } from '@/lib/use-load';
 
 /**
@@ -8,6 +9,7 @@ import { errorMessage, useLoad } from '@/lib/use-load';
  * master workbook (so every vendor gets them); `onChanged` reloads the page the buttons are on.
  */
 export function CommentColumnButtons({ masterWorkbookId, onChanged }: { masterWorkbookId: string; onChanged: () => void }) {
+  const { adminLabel } = useAppSettings();
   const state = useLoad(() => adminApi.reviewColumnState(masterWorkbookId), [masterWorkbookId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -16,8 +18,8 @@ export function CommentColumnButtons({ masterWorkbookId, onChanged }: { masterWo
     let name: string | null = null;
     if (action !== 'undo') {
       name = window.prompt(
-        action === 'admin' ? "Name of the new Admin column (added for every vendor). {{date}} becomes today's date and time (dd-mm-yy hh:mm)." : "Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor's submission date and time.",
-        action === 'admin' ? 'JSW comments dt: {{date}}' : 'Vendor comment dt: {{date}}',
+        action === 'admin' ? "Name of the new Admin column (added for every vendor). {{date}} becomes today's date and time." : "Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor's submission date and time.",
+        action === 'admin' ? `${adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}',
       );
       if (name === null) return;
     }

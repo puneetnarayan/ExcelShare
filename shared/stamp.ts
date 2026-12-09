@@ -1,8 +1,18 @@
-/** "dd-mm-yy hh:mm" in Indian time, e.g. 08-12-26 15:26. Used for the dates of the Admin / vendor comment columns. */
-export function stampText(d: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+export interface StampOptions {
+  /** Show the seconds (hh:mm:ss). Default true. */
+  seconds?: boolean;
+  /** Show the date only (dd-mm-yyyy). Default false. */
+  dateOnly?: boolean;
+}
+
+/** "dd-mm-yyyy hh:mm:ss" in Indian time, e.g. 08-12-2026 15:26:07. Used for the dates of the Admin / vendor comment columns. */
+export function stampText(d: Date = new Date(), opts: StampOptions = {}): string {
+  const { seconds = true, dateOnly = false } = opts;
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return `${get('day')}-${get('month')}-${get('year')} ${get('hour')}:${get('minute')}`;
+  const date = `${get('day')}-${get('month')}-${get('year')}`;
+  if (dateOnly) return date;
+  return `${date} ${get('hour')}:${get('minute')}${seconds ? `:${get('second')}` : ''}`;
 }
 
 /**

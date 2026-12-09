@@ -67,11 +67,11 @@ export const SHEET_FONT_SIZE = 9;
 /**
  * Display rules applied to every worksheet when it is opened (before the baseline is taken, so they are not edits):
  * Calibri 9 in EVERY cell (frozen part included, whatever the uploaded file said; the frozen part gets no colour of its own); "Point closed" (any case) light green
- * and centred. Existing workbooks follow the same rule because it is applied on load, not stored.
+ * and centred; text on a light coloured cell is black. Existing workbooks follow the same rule because it is applied on load, not stored.
  */
 export function normaliseDocument(doc: LoadedDocument): LoadedDocument {
   const styles: Record<string, Style> = {};
-  for (const [k, st] of Object.entries(doc.styles)) styles[k] = { ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE };
+  for (const [k, st] of Object.entries(doc.styles)) styles[k] = blackOnFill({ ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE });
   const cells = doc.cells.map((c) => {
     let s = c.s;
     if (isOkWord(c.v)) {
@@ -133,6 +133,16 @@ const rowMeta = (r: DocRow): UMeta => ({
   allowVendorDelete: r.allowVendorDelete,
   isLocked: r.isLocked,
 });
+
+/** Text inside a (light) coloured cell is always black, whatever colour it was saved with. Dark fills keep their own text colour. */
+export function blackOnFill(style: Style): Style {
+  const bg = (style as { bg?: { rgb?: string } }).bg?.rgb;
+  const m = typeof bg === 'string' ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(bg) : null;
+  if (!m) return style;
+  const [r, g, b] = [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)];
+  const light = (Math.max(r, g, b) + Math.min(r, g, b)) / 510 >= 0.5;
+  return light ? ({ ...style, cl: { rgb: '#000000' } } as Style) : style;
+}
 
 export function docToUniver(
   doc: LoadedDocument,

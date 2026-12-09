@@ -1,3 +1,4 @@
+import { getSettings } from '../services/settings.js';
 import { z } from 'zod';
 import { activityEndSchema, activityHeartbeatSchema, activityStartSchema, ownLoadSchema } from '../../shared/schemas/activity.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
@@ -28,6 +29,13 @@ const meta = (c: { ipAddress: string | null; userAgent: string | null; requestId
   requestId: c.requestId,
 });
 
+/** Colours, wording and date format shared by every signed-in user. */
+const settingsRoute = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'vendorWorkbooks:read' },
+    handler: async ({ db }) => ({ settings: await getSettings(db) }),
+  }),
+});
 const workbooks = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:read' },
@@ -129,6 +137,7 @@ const activityEnd = defineRoute({
 
 /** Everything under /api/vendor/workbooks*, served by the single function api/vendor/[...path].ts. */
 export const vendorSheetsRouter = createRouter([
+  { pattern: '/api/vendor/settings', route: settingsRoute },
   { pattern: '/api/vendor/workbooks', route: workbooks },
   { pattern: '/api/vendor/workbooks/:id', route: workbookItem },
   { pattern: '/api/vendor/workbooks/:id/missing-required', route: validate },

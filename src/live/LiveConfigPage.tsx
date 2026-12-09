@@ -1,0 +1,111 @@
+import { useEffect, useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import { PASTEL_SWATCHES, appSettingsSchema, isPastel, type AppSettings } from '@shared/schemas/settings';
+import { stampText } from '@shared/stamp';
+import { isSuperAdmin } from '@shared/schemas/auth';
+import { useAuth } from '@/auth/AuthContext';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { adminApi } from '@/lib/admin-api';
+import { refreshSettings, setSettingsLocally, useAppSettings } from '@/lib/app-settings';
+import { errorMessage } from '@/lib/use-load';
+import { ErrorNote } from './ui';
+
+function ColourField({ label, hint, value, onChange, testId }: { label: string; hint: string; value: string; onChange: (v: string) => void; testId: string }) {
+  const ok = isPastel(value);
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-medium text-navy-900">{label}</p>
+      <p className="text-xs text-navy-500">{hint}</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {PASTEL_SWATCHES.map((c) => (
+          <button key={c} type="button" aria-label={`${label} ${c}`} aria-pressed={c.toLowerCase() === value.toLowerCase()} onClick={() => onChange(c)} className={`size-7 rounded-md border-2 ${c.toLowerCase() === value.toLowerCase() ? 'border-navy-900' : 'border-navy-100'}`} style={{ background: c }} />
+        ))}
+        <input data-testid={`${testId}-hex`} aria-label={`${label} as a hex colour`} value={value} onChange={(e) => onChange(e.target.value.trim())} spellCheck={false} className={`ml-2 h-8 w-24 rounded border px-2 font-mono text-xs ${ok ? 'border-navy-200' : 'border-red-400'}`} />
+      </div>
+      {!ok && <p className="text-xs text-red-700">Use a light, pastel colour such as #c7eef4.</p>}
+      <div className="rounded border border-navy-100 px-3 py-2 text-sm text-black" style={{ background: ok ? value : undefined }}>Sample text on this colour</div>
+    </div>
+  );
+}
+
+/** App-wide settings: the colours of the vendor / Admin comment columns, the Admin wording, and how date stamps read. */
+export function LiveConfigPage() {
+  const { state } = useAuth();
+  const current = useAppSettings();
+  const [form, setForm] = useState<AppSettings>(current);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void adminApi.settings().then((r) => alive && setForm(r.settings)).catch((e) => alive && setError(errorMessage(e)));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (state.status === 'authenticated' && !isSuperAdmin(state.user)) return <Navigate to="/admin" replace />;
+  const set = <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => {
+    setSaved(false);
+    setForm((f) => ({ ...f, [k]: v }));
+  };
+  async function save() {
+    setError(null);
+    const parsed = appSettingsSchema.safeParse(form);
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Check the values');
+    setBusy(true);
+    try {
+      const r = await adminApi.saveSettings(parsed.data);
+      setSettingsLocally(r.settings);
+      setForm(r.settings);
+      setSaved(true);
+      void refreshSettings();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const now = new Date();
+  return (
+    <>
+      <PageHeader title="Config" description="Settings that apply to the whole app: every workbook, for the Admin and for every vendor." />
+      <ErrorNote message={error} />
+      <div className="space-y-3">
+        <Card title="Colours of the comment columns">
+          <div className="grid gap-5 p-3 md:grid-cols-2">
+            <ColourField testId="vendor-colour" label="Vendor colour" hint="The vendor comment column: its heading and cells. Default: pastel cyan." value={form.vendorColour} onChange={(v) => set('vendorColour', v)} />
+            <ColourField testId="admin-colour" label="Admin colour" hint="The Admin comment column: its heading and cells (a cell that says Point closed stays green). Default: pastel orange." value={form.adminColour} onChange={(v) => set('adminColour', v)} />
+          </div>
+          <p className="px-3 pb-3 text-xs text-navy-500">Only light, pastel colours are accepted, so the black text stays easy to read.</p>
+        </Card>
+        <Card title="Wording">
+          <div className="space-y-1 p-3">
+            <label htmlFor="admin-label" className="text-sm font-medium text-navy-900">Text used for “Admin”</label>
+            <p className="text-xs text-navy-500">Whenever an Admin column is added, this text is in its heading (e.g. “{form.adminLabel || 'JSW comments'} dt: {stampText(now, form)}”).</p>
+            <input id="admin-label" data-testid="admin-label" value={form.adminLabel} maxLength={60} onChange={(e) => set('adminLabel', e.target.value)} className="h-9 w-72 rounded border border-navy-200 px-2 text-sm" />
+          </div>
+        </Card>
+        <Card title="Date and time stamps">
+          <div className="space-y-2 p-3 text-sm">
+            <p className="text-xs text-navy-500">Format: dd-mm-yyyy hh:mm:ss (Indian time). Used in the headings of the Admin and vendor comment columns.</p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="show-seconds" checked={form.showSeconds} disabled={form.dateOnly} onChange={(e) => set('showSeconds', e.target.checked)} />
+              Show seconds
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="date-only" checked={form.dateOnly} onChange={(e) => set('dateOnly', e.target.checked)} />
+              Show the date only
+            </label>
+            <p className="text-xs text-navy-600">Looks like: <strong data-testid="stamp-sample">{stampText(now, form)}</strong></p>
+          </div>
+        </Card>
+        <div className="flex items-center gap-3">
+          <Button data-testid="config-save" onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : 'Save config'}</Button>
+          {saved && <span className="text-sm text-emerald-700">Saved. Open workbooks pick up the new settings when they are reloaded.</span>}
+        </div>
+      </div>
+    </>
+  );
+}

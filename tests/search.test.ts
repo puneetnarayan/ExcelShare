@@ -149,7 +149,7 @@ describe('workbook load time in the activity log', () => {
 
 describe('tab identity', () => {
   it('gives each screen its own icon and name', () => {
-    expect(identityFor('/admin/vendors')).toEqual({ title: 'Vendors', icon: '🏢' });
+    expect(identityFor('/admin/vendors')).toEqual({ title: 'Vendor/User', icon: '🏢' });
     expect(identityFor('/admin/vendors/abc').icon).not.toBe(identityFor('/admin/vendors').icon);
     expect(identityFor('/admin/compare/view').title).toBe('Compare view');
     expect(identityFor('/vendor').title).toBe('My workbooks');

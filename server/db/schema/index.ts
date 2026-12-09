@@ -6,3 +6,4 @@ export * from './vendor.js';
 export * from './workflow.js';
 export * from './audit.js';
 export * from './activity.js';
+export * from './settings.js';

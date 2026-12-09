@@ -16,7 +16,12 @@ import { formatDate } from './ui';
 import { ErrorNote } from './ui';
 import { PageMenu } from './PageMenu';
 import { CommentColumnButtons } from './CommentColumnButtons';
-import { paintReviewColumns } from './compare-docs';
+import { paintReviewColumns, type Palette } from './compare-docs';
+import { ensureSettings } from '@/lib/app-settings';
+const paletteOf = async (): Promise<Palette> => {
+  const s = await ensureSettings();
+  return { vendor: s.vendorColour, admin: s.adminColour };
+};
 import { useWorkbookActivity } from './use-workbook-activity';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
 
@@ -37,6 +42,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   useWorkbookActivity(id, !admin);
   const loaded = useLoad<Loaded>(async () => {
     const detail = await vapi.get(id);
+    const palette = await paletteOf();
     const docs: LoadedDocument[] = [];
     const versions: Record<string, Map<string, number>> = {};
     for (const sheet of detail.workbook.sheets) {
@@ -48,7 +54,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
         if (c.ver && row && col) map.set(`${row.id}|${col.id}`, c.ver);
       }
       versions[d.masterSheetId] = map;
-      docs.push(paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config, edited: d.edited, changeColour: d.changeColour }));
+      docs.push(paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config, edited: d.edited, changeColour: d.changeColour }, palette));
     }
     return { docs, versions };
   }, [id, reloadKey, vapi]);
@@ -67,6 +73,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
     () => ({
       saveResponses: async (sheetId, edits, opts) => ({ versions: (await vapi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
       loadSheet: async (sheetId) => {
+        const palette = await paletteOf();
         const d = (await vapi.document(id, sheetId)).document;
         const versions = new Map<string, number>();
         for (const c of d.cells) {
@@ -74,7 +81,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           const col = d.columns[c.c];
           if (c.ver && row && col) versions.set(`${row.id}|${col.id}`, c.ver);
         }
-        return { doc: paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config, edited: d.edited, changeColour: d.changeColour }), versions };
+        return { doc: paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config, edited: d.edited, changeColour: d.changeColour }, palette), versions };
       },
     }),
     [id, vapi],

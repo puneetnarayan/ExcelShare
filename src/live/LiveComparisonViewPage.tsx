@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ApiError } from '@/lib/api';
+import { useAppSettings } from '@/lib/app-settings';
 import { buildCompareDocs, reviewFill, type ReviewTarget } from './compare-docs';
 import { adminVendorApi } from './vendor-api';
 import { useUnsavedGuard } from './editor/use-unsaved-guard';
@@ -35,7 +36,9 @@ export function LiveComparisonViewPage() {
   const [fresh, setFresh] = useState<{ base: unknown; comparison: NonNullable<typeof data>['comparison'] } | null>(null);
   const comparison = (fresh && fresh.base === data ? fresh.comparison : null) ?? data?.comparison ?? null;
   useTabName(comparison?.master.name);
-  const build = useMemo(() => (comparison ? buildCompareDocs(comparison, count, showClosed) : { docs: [], targets: new Map<string, ReviewTarget>() }), [comparison, count, showClosed]);
+  const settings = useAppSettings();
+  const palette = useMemo(() => ({ vendor: settings.vendorColour, admin: settings.adminColour }), [settings.vendorColour, settings.adminColour]);
+  const build = useMemo(() => (comparison ? buildCompareDocs(comparison, count, showClosed, palette) : { docs: [], targets: new Map<string, ReviewTarget>() }), [comparison, count, showClosed, palette]);
   const docs = build.docs;
   const hasReview = !!comparison?.grid.some((g) => g.review);
 
@@ -68,7 +71,7 @@ export function LiveComparisonViewPage() {
         const v = res.result.versions[0]?.version;
         if (v !== undefined) t.ver = v;
         const [sheetId, r, c] = key.split('|') as [string, string, string];
-        ctrl.current?.setCellFill(sheetId, Number(r), Number(c), reviewFill(value));
+        ctrl.current?.setCellFill(sheetId, Number(r), Number(c), reviewFill(value, palette.admin));
       }
       setSave({ phase: 'saved' });
       reload(); // refreshes the counts in the Review panel
@@ -128,7 +131,7 @@ export function LiveComparisonViewPage() {
   async function changeColumns(action: 'admin' | 'vendor' | 'undo') {
     let name: string | null = null;
     if (action !== 'undo') {
-      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor). {{date}} becomes today\'s date and time (dd-mm-yy hh:mm).' : 'Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor\'s submission date and time.', action === 'admin' ? 'JSW comments dt: {{date}}' : 'Vendor comment dt: {{date}}');
+      name = window.prompt(action === 'admin' ? 'Name of the new Admin column (added for every vendor). {{date}} becomes today\'s date and time.' : 'Name of the new vendor column (vendors can write in it). {{date}} becomes each vendor\'s submission date and time.', action === 'admin' ? `${settings.adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}');
       if (name === null) return;
     }
     setAdding(true);

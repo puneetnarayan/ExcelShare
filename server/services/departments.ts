@@ -170,10 +170,10 @@ export async function updateDepartmentAdmin(db: Database, userId: string, input:
   return toAdminRow((await db.select(adminSelect).from(users).where(eq(users.id, userId)))[0]!);
 }
 
-export async function resetDepartmentAdminPassword(db: Database, userId: string, actor: SessionUser, meta: AuditMeta): Promise<{ user: DepartmentAdminRow; temporaryPassword: string }> {
+export async function resetDepartmentAdminPassword(db: Database, userId: string, actor: SessionUser, meta: AuditMeta, chosenPassword?: string): Promise<{ user: DepartmentAdminRow; temporaryPassword: string }> {
   const cur = await getDepartmentAdmin(db, userId);
   assertDepartmentAccess(actor, cur.departmentId);
-  const temporaryPassword = generateTemporaryPassword();
+  const temporaryPassword = chosenPassword ?? generateTemporaryPassword();
   await db.update(users).set({ passwordHash: await hashPassword(temporaryPassword), mustChangePassword: true, failedLoginCount: 0, lockedUntil: null, updatedAt: new Date() }).where(eq(users.id, userId));
   await revokeAllUserSessions(db, userId);
   await audit(db, actor, meta, { action: 'department_admin.password_reset', entityType: 'user', entityId: userId });

@@ -1,4 +1,5 @@
 import { stampText } from '../../shared/stamp.js';
+import { getSettings } from './settings.js';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { isPointClosed } from '../../shared/compare-status.js';
 import type { CellScalar } from '../../shared/cell-values.js';
@@ -208,6 +209,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const lines: ComparisonLine[] = [];
   const grid: ComparisonGridSheet[] = [];
   let truncated = false;
+  const settings = await getSettings(db);
   for (const sheet of sheets) {
     const doc = await getSheetDocument(db, sheet.id);
     const cellByPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
@@ -221,7 +223,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       let work = 0;
       for (const [k, v] of vsId ? (responsesBySheet.get(vsId) ?? new Map()) : []) if (k.endsWith(`|${commentCol.id}`)) work = Math.max(work, v.at);
       const at = work ? (submitTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= work) : undefined;
-      return at === undefined ? '' : stampText(new Date(at));
+      return at === undefined ? '' : stampText(new Date(at), settings);
     });
     const frozenFallback = doc.config.freezeColumns <= 0;
     const frozenCount = Math.min(doc.columns.length, frozenFallback ? 1 : doc.config.freezeColumns);

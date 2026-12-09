@@ -419,11 +419,11 @@ export async function updateVendorUser(db: Database, userId: string, input: Upda
 }
 
 /** Issues a fresh one-time temporary password, ends all of the user's sessions and clears any lockout. */
-export async function resetVendorUserPassword(db: Database, userId: string, actor: SessionUser, meta: AuditMeta) {
+export async function resetVendorUserPassword(db: Database, userId: string, actor: SessionUser, meta: AuditMeta, chosenPassword?: string) {
   const current = await getVendorUser(db, userId);
   assertTestEmailForChange(current.email);
   if (current.vendorId) await assertVendorIsTestRecord(db, current.vendorId);
-  const temporaryPassword = generateTemporaryPassword();
+  const temporaryPassword = chosenPassword ?? generateTemporaryPassword();
   await db
     .update(users)
     .set({

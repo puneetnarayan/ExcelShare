@@ -1,3 +1,4 @@
+import type { AppSettings } from '@shared/schemas/settings';
 import type { ConnectionsReport, FlowReport, IdleReport, StorageReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignableUser, AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
@@ -127,6 +128,10 @@ export const adminApi = {
   idleReport: () => api.get<IdleReport>('/api/admin/reports/idle'),
   flowReport: () => api.get<FlowReport>('/api/admin/reports/flow'),
   connectionsReport: () => api.get<ConnectionsReport>('/api/admin/reports/connections'),
+  settings: () => api.get<{ settings: AppSettings; emailConfigured: boolean }>('/api/admin/settings'),
+  setUserPassword: (id: string, body: { password?: string; sendEmail?: boolean }) => api.post<{ user: AdminUser; password: string; email: { result: 'sent' | 'skipped' | 'failed'; note?: string } | null }>(`/api/admin/users/${id}/password`, body),
+  setDepartmentAdminPassword: (id: string, body: { password?: string; sendEmail?: boolean }) => api.post<{ user: DepartmentAdminRow; password: string; email: { result: 'sent' | 'skipped' | 'failed'; note?: string } | null }>(`/api/admin/department-admins/${id}/password`, body),
+  saveSettings: (v: AppSettings) => api.put<{ settings: AppSettings }>('/api/admin/settings', v),
   storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
   assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string, userIds?: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(userIds ? { userIds } : {}), ...(changeColour ? { changeColour } : {}) }),
   setAssignmentUsers: (assignmentId: string, userIds: string[]) => api.put<{ users: AssignableUser[] }>(`/api/admin/assignments/${assignmentId}/users`, { userIds }),

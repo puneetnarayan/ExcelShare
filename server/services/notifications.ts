@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { formatDateTime } from '../../shared/format-datetime.js';
@@ -297,5 +298,35 @@ export async function sendDirect(
     const message = err instanceof Error ? err.message.slice(0, 300) : 'unknown';
     log('error', 'could not record notification', { type: m.type, key: m.dedupeKey, error: message });
     return { result: 'failed', to, cc, error: message };
+  }
+}
+
+
+export const emailConfigured = (env: NodeJS.ProcessEnv = process.env): boolean => getTransport(env) !== null;
+
+/**
+ * Mails a user the password the Admin set for them. Unlike the other notifications this is NOT written to
+ * `notification_log` (that table keeps the whole message): the password lives only in this one request and the
+ * mail itself. Never throws; the outcome is returned so the Admin can see whether it went out.
+ */
+export async function sendPasswordEmail(
+  m: { to: string; name: string; password: string },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ result: 'sent' | 'skipped' | 'failed'; note?: string }> {
+  const transport = getTransport(env);
+  if (!transport) return { result: 'skipped', note: 'E-mail is not configured on the server.' };
+  const to = m.to.toLowerCase();
+  if (UNDELIVERABLE.test(to)) return { result: 'skipped', note: 'That is a test / reserved address, so nothing was sent.' };
+  const base = appBaseUrl(env);
+  const text = `Hello ${m.name},\n\nThe administrator has set a password for your BHQ Vendor Portal account.\n\nPassword: ${m.password}\n${base ? `Sign in: ${base}/login\n` : ''}\nAfter you sign in you can keep this password or choose your own.`;
+  const html = `<p>Hello ${escapeHtml(m.name)},</p><p>The administrator has set a password for your BHQ Vendor Portal account.</p><p>Password: <strong style="font-family:monospace">${escapeHtml(m.password)}</strong></p>${base ? `<p><a href="${escapeHtml(base)}/login">Sign in</a></p>` : ''}<p>After you sign in you can keep this password or choose your own.</p>`;
+  try {
+    await transport.send({ to: [to], subject: `${envPrefix(env)}Your BHQ Vendor Portal password`.slice(0, 200), html, text, idempotencyKey: `pwd-${randomUUID()}` });
+    log('info', 'password e-mail sent', {});
+    return { result: 'sent' };
+  } catch (err) {
+    const message = (err instanceof Error ? err.message : 'unknown error').slice(0, 300);
+    log('error', 'password e-mail failed', { error: message });
+    return { result: 'failed', note: message };
   }
 }

@@ -4,15 +4,16 @@ import type { Database } from '../db/client.js';
 import { masterColumns, masterSheets } from '../db/schema/index.js';
 import type { AuditMeta } from './admin.js';
 import { stampText } from '../../shared/stamp.js';
+import { getSettings } from './settings.js';
 import { fittedWidth } from './sheet-document.js';
 import { asDb, audit, lockSheet, touchWorkbook, workingVersion } from './master-workbooks.js';
 import { conflict, notFound } from '../http/errors.js';
 import { masterWorkbooks } from '../db/schema/index.js';
 
-export const DEFAULT_REVIEW_HEADER = 'JSW comments dt: {{date}}';
+export const reviewHeaderFor = (label: string): string => `${label} dt: {{date}}`;
+export const DEFAULT_REVIEW_HEADER = reviewHeaderFor('JSW comments');
 export const DEFAULT_VENDOR_HEADER = 'Vendor comment dt: {{date}}';
-/** dd-mm-yy hh:mm in Indian time, e.g. 07-12-26 15:26. */
-export const dateText = (d: Date = new Date()): string => stampText(d);
+
 export type ReviewKind = 'admin' | 'vendor';
 const flagOf = (kind: ReviewKind) => (kind === 'admin' ? 'adminReview' : 'vendorComment');
 export const isVendorCommentColumn = (options: unknown): boolean => !!options && typeof options === 'object' && (options as { vendorComment?: unknown }).vendorComment === true;
@@ -24,9 +25,10 @@ export const isReviewColumn = (options: unknown): boolean => !!options && typeof
  * in that vendor's file only. Worksheet revisions are bumped so a stale master editor cannot archive the new column by saving.
  */
 export async function addReviewColumn(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind = 'admin'): Promise<{ added: number }> {
-  const typed = (header ?? '').trim() || (kind === 'admin' ? DEFAULT_REVIEW_HEADER : DEFAULT_VENDOR_HEADER);
+  const settings = await getSettings(db);
+  const typed = (header ?? '').trim() || (kind === 'admin' ? reviewHeaderFor(settings.adminLabel) : DEFAULT_VENDOR_HEADER);
   // Admin column: {{date}} becomes today's date now. Vendor column: it stays and each vendor sees their own submission date.
-  const name = kind === 'admin' ? typed.replace(/\{\{\s*date\s*\}\}/gi, dateText()) : typed;
+  const name = kind === 'admin' ? typed.replace(/\{\{\s*date\s*\}\}/gi, stampText(new Date(), settings)) : typed;
   const has = kind === 'admin' ? isReviewColumn : isVendorCommentColumn;
   return db.transaction(async (tx) => {
     const [wb] = await tx.select({ id: masterWorkbooks.id }).from(masterWorkbooks).where(eq(masterWorkbooks.id, masterWorkbookId)).limit(1);

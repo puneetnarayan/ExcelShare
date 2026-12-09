@@ -37,3 +37,17 @@ export const changePasswordSchema = z.object({
   newPassword: newPasswordSchema,
 });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** Keep the temporary / Admin-set password as it is (only proves the user knows it). */
+export const keepPasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter the password you signed in with').max(PASSWORD_MAX_LENGTH),
+  keep: z.literal(true),
+});
+export type KeepPasswordInput = z.infer<typeof keepPasswordSchema>;
+
+/** Admin sets (or generates) a user's password. Without `password`, a random one is generated. */
+export const setPasswordSchema = z.object({
+  password: newPasswordSchema.optional(),
+  sendEmail: z.boolean().optional(),
+});
+export type SetPasswordInput = z.infer<typeof setPasswordSchema>;

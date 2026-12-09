@@ -115,7 +115,7 @@ export async function login(db: Database, email: string, password: string, meta:
 export async function changePassword(
   db: Database,
   auth: { user: SessionUser; sessionId: string },
-  input: { currentPassword: string; newPassword: string },
+  input: { currentPassword: string; newPassword: string } | { currentPassword: string; keep: true },
   meta: LoginMeta,
   now = new Date(),
 ) {
@@ -145,6 +145,12 @@ export async function changePassword(
       .where(eq(users.id, user.id));
     await audit('auth.password_change_failed', { locked: lock });
     throw new HttpError(400, 'invalid_current_password', 'Current password is incorrect');
+  }
+  if ('keep' in input) {
+    // The user keeps the password the Admin set or generated: it simply stops being a "temporary" one.
+    await db.update(users).set({ mustChangePassword: false, failedLoginCount: 0, lockedUntil: null, updatedAt: now }).where(eq(users.id, user.id));
+    await audit('auth.password_kept');
+    return { ...auth.user, mustChangePassword: false };
   }
   if (input.newPassword === input.currentPassword) {
     throw new HttpError(422, 'password_unchanged', 'New password must be different from the current password');

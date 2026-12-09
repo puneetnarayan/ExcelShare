@@ -1,3 +1,9 @@
+import { setPasswordSchema } from '../../shared/schemas/auth.js';
+import { emailConfigured, sendPasswordEmail } from '../services/notifications.js';
+import { forbidden } from '../http/errors.js';
+import { isSuperAdmin } from '../../shared/schemas/auth.js';
+import { appSettingsSchema } from '../../shared/schemas/settings.js';
+import { getSettings, saveSettings } from '../services/settings.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { assertResourceInScope, requireSuperAdmin } from '../authz/department-scope.js';
 import { createDepartmentAdminSchema, createDepartmentSchema, updateDepartmentAdminSchema, updateDepartmentSchema } from '../../shared/schemas/department.js';
@@ -106,6 +112,22 @@ const meta = (c: { ipAddress: string | null; userAgent: string | null; requestId
 });
 /** Temporary passwords must never be cached by browsers or intermediaries. */
 const secretResponse = (status: number, body: unknown) => json(status, body, { 'Cache-Control': 'no-store, private' });
+
+const settingsRoute = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'dashboard:read' },
+    handler: async ({ db }) => ({ settings: await getSettings(db), emailConfigured: emailConfigured() }),
+  }),
+  PUT: endpoint({
+    policy: { permission: 'settings:write' },
+    body: appSettingsSchema,
+    handler: async (c) => {
+      // These apply to every department, so only the super admin may change them.
+      if (!isSuperAdmin(c.auth.user)) throw forbidden();
+      return { settings: await saveSettings(c.db, c.auth.user, c.body, meta(c)) };
+    },
+  }),
+});
 
 const logsRoute = defineRoute({
   GET: endpoint({
@@ -229,6 +251,19 @@ const userPasswordReset = defineRoute({
   POST: endpoint({
     policy: { permission: 'users:manage' },
     handler: async (c) => secretResponse(200, await resetVendorUserPassword(c.db, idParam(c.params), c.auth.user, meta(c))),
+  }),
+}, { resources: { id: 'user' } });
+
+/** Sets (or generates) a vendor user's password and, if asked, e-mails it. The password is shown to the Admin in the response only. */
+const userSetPassword = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'users:manage' },
+    body: setPasswordSchema,
+    handler: async (c) => {
+      const r = await resetVendorUserPassword(c.db, idParam(c.params), c.auth.user, meta(c), c.body.password);
+      const mail = c.body.sendEmail ? await sendPasswordEmail({ to: r.user.email, name: r.user.displayName, password: r.temporaryPassword }) : null;
+      return secretResponse(200, { user: r.user, password: r.temporaryPassword, email: mail });
+    },
   }),
 }, { resources: { id: 'user' } });
 
@@ -620,6 +655,17 @@ const departmentAdminItem = defineRoute({
     handler: async (c) => ({ admin: await updateDepartmentAdmin(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
   }),
 });
+const departmentAdminSetPassword = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: setPasswordSchema,
+    handler: async (c) => {
+      const r = await resetDepartmentAdminPassword(c.db, idParam(c.params), c.auth.user, meta(c), c.body.password);
+      const mail = c.body.sendEmail ? await sendPasswordEmail({ to: r.user.email, name: r.user.displayName, password: r.temporaryPassword }) : null;
+      return secretResponse(200, { user: r.user, password: r.temporaryPassword, email: mail });
+    },
+  }),
+});
 const departmentAdminReset = defineRoute({
   POST: endpoint({
     policy: { permission: 'departments:manage' },
@@ -636,6 +682,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/department-admins/:id', route: departmentAdminItem },
   { pattern: '/api/admin/department-admins/:id/reset-password', route: departmentAdminReset },
   { pattern: '/api/admin/search', route: searchRoute },
+  { pattern: '/api/admin/settings', route: settingsRoute },
   { pattern: '/api/admin/logs', route: logsRoute },
   { pattern: '/api/admin/workbook-loads', route: workbookLoadRoute },
   { pattern: '/api/admin/vendors', route: vendorsCollection },
@@ -647,6 +694,8 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/archived-users', route: archivedUsersRoute },
   { pattern: '/api/admin/users/:id', route: userItem },
   { pattern: '/api/admin/users/:id/reset-password', route: userPasswordReset },
+  { pattern: '/api/admin/users/:id/password', route: userSetPassword },
+  { pattern: '/api/admin/department-admins/:id/password', route: departmentAdminSetPassword },
   { pattern: '/api/admin/categories', route: categoriesCollection },
   { pattern: '/api/admin/categories/:id', route: categoryItem },
   { pattern: '/api/admin/master-workbooks', route: masterWorkbooksCollection },
