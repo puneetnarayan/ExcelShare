@@ -130,13 +130,13 @@ export function LiveComparisonViewPage() {
   const colState = cols.data;
   // Adding or undoing a column: the comparison is fetched again right away and shown at once (no page refresh needed).
   const [dialog, setDialog] = useState<'admin' | 'vendor' | null>(null);
-  async function changeColumns(action: 'admin' | 'vendor' | 'undo', name?: string, mode: 'new' | 'copy' = 'new', vendorId?: string | null) {
+  async function changeColumns(action: 'admin' | 'vendor' | 'undo', name?: string, mode: 'new' | 'copy' = 'new', forIds?: string[] | null) {
     setDialog(null);
     setAdding(true);
     try {
       await flushRef.current(); // anything typed in a review cell is saved first
       if (action === 'undo') await adminApi.undoReviewColumn(workbookId);
-      else await adminApi.addReviewColumn(workbookId, name?.trim() || undefined, action, mode, vendorId ?? undefined);
+      else await adminApi.addReviewColumn(workbookId, name?.trim() || undefined, action, mode, forIds ?? undefined);
       let latest = await adminApi.compare(workbookId, vendorIds);
       for (let i = 0; i < 3 && action === 'admin' && latest.comparison.grid.some((g) => !g.review); i++) {
         await new Promise((r) => setTimeout(r, 400));
@@ -155,7 +155,7 @@ export function LiveComparisonViewPage() {
   if (!workbookId) return <p className="p-4 text-sm">Open a comparison from the Compare vendors page.</p>;
   return (
     <div className="h-[calc(100vh-2rem)] w-full overflow-hidden bg-white" data-testid="compare-view">
-      {dialog && <AddColumnDialog kind={dialog} hasPrevious={dialog === 'admin' && !!colState?.admin} defaultName={dialog === 'admin' ? `${settings.adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}'} onCancel={() => setDialog(null)} vendors={comparison?.assigned.map((a) => ({ id: a.vendorId, name: a.name, code: a.code })) ?? []} onConfirm={(name, mode, vendorId) => void changeColumns(dialog, name, mode, vendorId)} />}
+      {dialog && <AddColumnDialog kind={dialog} hasPrevious={dialog === 'admin' && !!colState?.admin} defaultName={dialog === 'admin' ? `${settings.adminLabel} dt: {{date}}` : 'Vendor comment dt: {{date}}'} onCancel={() => setDialog(null)} vendors={comparison?.assigned.map((a) => ({ id: a.vendorId, name: a.name, code: a.code })) ?? []} onConfirm={(name, mode, forIds) => void changeColumns(dialog, name, mode, forIds)} />}
       {error && !comparison ? (
         <div className="p-4">
           <ErrorNote message={error} />

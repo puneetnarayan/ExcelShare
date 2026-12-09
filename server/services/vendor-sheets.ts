@@ -1,4 +1,4 @@
-import { ensureReviewColumn } from './review-columns.js';
+import { ensureReviewColumn, forVendorsOf } from './review-columns.js';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
 import { can } from '../authz/permissions.js';
@@ -185,14 +185,14 @@ export async function getVendorSheetDocument(
   const columns: DocColumn[] = [];
   master.columns.forEach((c, i) => {
     if (!c.visibleToVendors) return;
-    if (c.forVendor && c.forVendor !== wb.vendorId) return; // added for another vendor
+    if (c.forVendors && !c.forVendors.includes(wb.vendorId)) return; // added for another vendor
     colMap.set(i, columns.length);
     columns.push(c);
   });
   const dated = await overlayWorkDates(db, wb.id, vs.id, columns, master.rows);
   // Earlier rounds are locked for the vendor: only the newest vendor column can be written in. Earlier vendor columns and
   // every Admin column stay visible, read-only, with what was written in them.
-  const mine = master.columns.filter((c) => c.vendorComment && (!c.forVendor || c.forVendor === wb.vendorId));
+  const mine = master.columns.filter((c) => c.vendorComment && (!c.forVendors || c.forVendors.includes(wb.vendorId)));
   const newestVendorCol = mine[mine.length - 1]?.id ?? null;
   const lockedComment = new Set(mine.filter((c) => c.id !== newestVendorCol).map((c) => c.id));
   columns.splice(0, columns.length, ...dated.columns.map((c) => (lockedComment.has(c.id) ? { ...c, owner: 'MASTER' as const } : c)));
@@ -368,7 +368,7 @@ export async function writeVendorResponses(
 
     // Earlier rounds are locked for the vendor: only the newest vendor column on this worksheet can be written in.
     const sheetCols = asAdmin ? [] : await tx.select({ id: masterColumns.id, options: masterColumns.options, position: masterColumns.position }).from(masterColumns).where(and(eq(masterColumns.sheetId, masterSheetId), isNull(masterColumns.archivedAt)));
-    const vendorCols = sheetCols.filter((c) => (c.options as { vendorComment?: boolean } | null)?.vendorComment === true && (!(c.options as { forVendor?: string }).forVendor || (c.options as { forVendor?: string }).forVendor === wb.vendorId)).sort((a, b) => a.position - b.position);
+    const vendorCols = sheetCols.filter((c) => (c.options as { vendorComment?: boolean } | null)?.vendorComment === true && (forVendorsOf(c.options) === null || forVendorsOf(c.options)!.includes(wb.vendorId))).sort((a, b) => a.position - b.position);
     const lockedComment = new Set(vendorCols.slice(0, -1).map((c) => c.id));
     for (const [i, edit] of input.edits.entries()) {
       const key = `${edit.rowId}|${edit.columnId}`;
@@ -396,8 +396,8 @@ export async function writeVendorResponses(
       const docRow: Pick<DocRow, 'isLocked' | 'vendorEditable' | 'isRequired'> = row;
       const access = effectiveCellAccess(docCol, docRow, settings);
       if (!asAdmin) {
-        const only = (col.options as { forVendor?: string } | null)?.forVendor;
-        if (only && only !== wb.vendorId) throw notFound('Cell not found'); // a column added for another vendor
+        const only = forVendorsOf(col.options);
+        if (only && !only.includes(wb.vendorId)) throw notFound('Cell not found'); // a column added for another vendor
         if (lockedComment.has(col.id)) throw forbidden('This column belongs to an earlier round and is locked.');
         if (!access.visible) throw notFound('Cell not found');
         if (!access.editable) throw forbidden('This cell is locked and cannot be edited.');

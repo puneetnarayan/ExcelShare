@@ -446,8 +446,8 @@ const reviewColumnRoute = defineRoute({
   }),
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
-    body: z.object({ header: z.string().trim().max(200).optional(), kind: z.enum(['admin', 'vendor']).optional(), mode: z.enum(['new', 'copy']).optional(), remove: z.number().int().min(0).optional(), vendorId: z.uuid().optional() }),
-    handler: async (c) => c.body.remove !== undefined ? { ...(await removeReviewColumnAt(c.db, c.auth.user, idParam(c.params), c.body.remove, meta(c))) } : ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c), c.body.kind ?? 'admin', c.body.mode ?? 'new', c.body.vendorId)) }),
+    body: z.object({ header: z.string().trim().max(200).optional(), kind: z.enum(['admin', 'vendor']).optional(), mode: z.enum(['new', 'copy']).optional(), remove: z.number().int().min(0).optional(), vendorIds: z.array(z.uuid()).max(500).optional() }),
+    handler: async (c) => c.body.remove !== undefined ? { ...(await removeReviewColumnAt(c.db, c.auth.user, idParam(c.params), c.body.remove, meta(c))) } : ({ ...(await addReviewColumn(c.db, c.auth.user, idParam(c.params), c.body.header, meta(c), c.body.kind ?? 'admin', c.body.mode ?? 'new', c.body.vendorIds)) }),
   }),
   DELETE: endpoint({
     policy: { permission: 'masterWorkbooks:write' },

@@ -154,7 +154,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
       if (A > 0) {
         for (let k = 0; k < n; k++) cells.push({ r: 1, c: F + vi * B + k, v: k === 0 ? 'Vendor reply' : null, s: headStyle('#ffffff', k === 0) }); // only the vendor's name carries the vendor colour
         added.forEach((col, k) => {
-          const mine = !col.forVendor || col.forVendor === v.vendorId;
+          const mine = !col.forVendors || col.forVendors.includes(v.vendorId);
           // The date is that vendor's own: when it submitted (vendor column) or when the Admin approved / asked for changes (Admin column).
           const dt = splitHeaderDate(col.header.replace(/\{\{\s*date\s*\}\}/gi, col.dates[vi] ?? '').replace(/\s+$/, ''));
           cells.push({ r: 1, c: F + vi * B + n + k, v: mine ? (dt.dateLine ? `${dt.title}\n${dt.dateLine}` : dt.title) : null, s: headStyle(mine ? (col.kind === 'admin' ? palette.admin : palette.vendor) : '#f1f5f9') });

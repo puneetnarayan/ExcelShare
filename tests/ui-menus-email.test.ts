@@ -402,8 +402,8 @@ describe('columns for one vendor, and every added column in Compare', () => {
     const wb = graph.workbooks[0]!;
     const stranger = '11111111-1111-4111-8111-111111111111';
     await addReviewColumn(db, admin, graph.master.id, 'For everyone', meta, 'admin', 'new');
-    await addReviewColumn(db, admin, graph.master.id, 'For ABB only', meta, 'admin', 'new', basics.abb.id);
-    await addReviewColumn(db, admin, graph.master.id, 'For someone else', meta, 'admin', 'new', stranger);
+    await addReviewColumn(db, admin, graph.master.id, 'For ABB only', meta, 'admin', 'new', [basics.abb.id]);
+    await addReviewColumn(db, admin, graph.master.id, 'For someone else', meta, 'admin', 'new', [stranger]);
     await addReviewColumn(db, admin, graph.master.id, 'Vendor note', meta, 'vendor', 'new');
     const doc = await getAdminVendorSheetDocument(db, wb.id, graph.sheet.id);
     const names = doc.columns.filter((c) => c.adminReview || c.vendorComment).map((c) => c.header);
@@ -411,7 +411,7 @@ describe('columns for one vendor, and every added column in Compare', () => {
     const cmp = await compareWorkbook(db, graph.master.id, {});
     const g = cmp.grid[0]!;
     expect(g.added?.map((a) => a.header)).toEqual(['For everyone', 'For ABB only', 'For someone else', 'Vendor note']); // none hidden
-    expect(g.added?.map((a) => a.forVendor)).toEqual([null, basics.abb.id, stranger, null]);
+    expect(g.added?.map((a) => a.forVendors)).toEqual([null, [basics.abb.id], [stranger], null]);
     const row = g.rows.find((r) => r.added)!;
     expect(row.added!.map((col) => col[0] === null)).toEqual([false, false, true, false]); // not applicable to ABB: empty cell
     while ((await undoReviewColumn(db, admin, graph.master.id, meta)).removed) { /* leave it clean */ }

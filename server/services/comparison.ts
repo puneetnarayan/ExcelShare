@@ -221,8 +221,8 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     // Excel-style view: frozen identifier columns of the master + the last 3 filled cells of each vendor's row.
     const reviewCol = doc.columns.findLast((c) => c.adminReview); // the latest Admin column (any number can be added)
     const commentCol = doc.columns.findLast((c) => c.vendorComment);
-    // An added column can belong to one vendor only (`forVendor`); every other vendor does not see it.
-    const applies = (col: { forVendor?: string }, p: { vendorId: string }) => !col.forVendor || col.forVendor === p.vendorId;
+    // An added column can belong to one vendor only (`forVendors`); every other vendor does not see it.
+    const applies = (col: { forVendors?: string[] }, p: { vendorId: string }) => !col.forVendors || col.forVendors.includes(p.vendorId);
     // A vendor column's date is the day (and time) that vendor SUBMITTED what they wrote in it, or the first submission after the column was added.
     const vendorDate = (col: (typeof doc.columns)[number], p: (typeof picked)[number]): string => {
       const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
@@ -241,7 +241,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     const commentDates = picked.map((p) => (commentCol ? vendorDate(commentCol, p) : ''));
     const reviewDates = picked.map((p) => (reviewCol ? adminDate(reviewCol, p) : ''));
     const addedCols = doc.columns.filter((c) => c.adminReview || c.vendorComment);
-    const addedMeta = addedCols.map((c) => ({ columnId: c.id, kind: (c.adminReview ? 'admin' : 'vendor') as 'admin' | 'vendor', header: c.header, forVendor: c.forVendor ?? null, dates: picked.map((p) => (!applies(c, p) ? '' : c.adminReview ? adminDate(c, p) : vendorDate(c, p))) }));
+    const addedMeta = addedCols.map((c) => ({ columnId: c.id, kind: (c.adminReview ? 'admin' : 'vendor') as 'admin' | 'vendor', header: c.header, forVendors: c.forVendors ?? null, dates: picked.map((p) => (!applies(c, p) ? '' : c.adminReview ? adminDate(c, p) : vendorDate(c, p))) }));
     // The latest Admin column that applies to each vendor decides whether its rows are closed.
     const reviewColOf = picked.map((p) => doc.columns.findLast((c) => c.adminReview && applies(c, p)));
     const frozenFallback = doc.config.freezeColumns <= 0;

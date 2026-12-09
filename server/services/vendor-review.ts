@@ -89,7 +89,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
 
   // The Admin edits everything, but the header icons still show what is locked FOR THE VENDOR (vendorLocked).
   // Columns added for one other vendor are not part of this vendor's file.
-  const keep = master.columns.map((c, i) => (!c.forVendor || c.forVendor === wb.vendorId ? i : -1)).filter((i) => i >= 0);
+  const keep = master.columns.map((c, i) => (!c.forVendors || c.forVendors.includes(wb.vendorId) ? i : -1)).filter((i) => i >= 0);
   const newIdx = new Map(keep.map((old, n) => [old, n] as const));
   const flatCols = keep.map((i) => master.columns[i]!).map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true, vendorLocked: c.owner !== 'VENDOR' || !c.visibleToVendors }));
   const flatRows = master.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: true, vendorLocked: r.isLocked }));

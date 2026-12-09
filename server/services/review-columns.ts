@@ -17,8 +17,12 @@ export const DEFAULT_VENDOR_HEADER = 'Vendor comment dt: {{date}}';
 export type ReviewKind = 'admin' | 'vendor';
 const flagOf = (kind: ReviewKind) => (kind === 'admin' ? 'adminReview' : 'vendorComment');
 export const isVendorCommentColumn = (options: unknown): boolean => !!options && typeof options === 'object' && (options as { vendorComment?: unknown }).vendorComment === true;
-/** The vendor an added column belongs to (absent = every vendor). */
-export const forVendorOf = (options: unknown): string | null => (options && typeof options === 'object' && typeof (options as { forVendor?: unknown }).forVendor === 'string' ? (options as { forVendor: string }).forVendor : null);
+/** The vendors an added column belongs to (null = every vendor). The older single-vendor form is read too. */
+export const forVendorsOf = (options: unknown): string[] | null => {
+  const o = options && typeof options === 'object' ? (options as { forVendors?: unknown; forVendor?: unknown }) : {};
+  if (Array.isArray(o.forVendors)) return o.forVendors.filter((x): x is string => typeof x === 'string');
+  return typeof o.forVendor === 'string' ? [o.forVendor] : null;
+};
 export const isReviewColumn = (options: unknown): boolean => !!options && typeof options === 'object' && (options as { adminReview?: unknown }).adminReview === true;
 
 /**
@@ -28,16 +32,16 @@ export const isReviewColumn = (options: unknown): boolean => !!options && typeof
  * starts as a copy of the Admin column added just before it: same title, and the same text in every vendor's file.
  * Worksheet revisions are bumped so a stale master editor cannot archive the new column by saving.
  */
-export async function addReviewColumn(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind = 'admin', mode: 'new' | 'copy' = 'new', vendorId?: string): Promise<{ added: number }> {
-  return addColumns(db, admin, masterWorkbookId, header, meta, kind, mode, false, vendorId);
+export async function addReviewColumn(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind = 'admin', mode: 'new' | 'copy' = 'new', vendorIds?: string[]): Promise<{ added: number }> {
+  return addColumns(db, admin, masterWorkbookId, header, meta, kind, mode, false, vendorIds);
 }
 
 /** Adds the column only when the workbook has none of that kind yet (used by the automatic "on submit" / "on send back" steps). */
 export async function ensureReviewColumn(db: Database, actor: SessionUser, masterWorkbookId: string, meta: AuditMeta, kind: ReviewKind, rule: 'missing' | 'after-other' = 'missing', vendorId?: string): Promise<{ added: number }> {
-  return addColumns(db, actor, masterWorkbookId, undefined, meta, kind, 'new', rule, vendorId);
+  return addColumns(db, actor, masterWorkbookId, undefined, meta, kind, 'new', rule, vendorId ? [vendorId] : undefined);
 }
 
-async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind, mode: 'new' | 'copy', rule: false | 'missing' | 'after-other', vendorId?: string): Promise<{ added: number }> {
+async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind, mode: 'new' | 'copy', rule: false | 'missing' | 'after-other', vendorIds?: string[]): Promise<{ added: number }> {
   const onlyIfMissing = rule !== false;
   const settings = await getSettings(db);
   const has = kind === 'admin' ? isReviewColumn : isVendorCommentColumn;
@@ -51,7 +55,10 @@ async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: st
       const { wb: locked, sheet } = await lockSheet(asDb(tx), sh.id);
       const cols = await tx.select().from(masterColumns).where(and(eq(masterColumns.sheetId, sh.id), isNull(masterColumns.archivedAt)));
       // With a vendor given, only the columns that vendor sees count (its own and the ones for every vendor).
-      const sees = (c: (typeof cols)[number]) => !vendorId || !forVendorOf(c.options) || forVendorOf(c.options) === vendorId;
+      const sees = (c: (typeof cols)[number]) => {
+        const only = forVendorsOf(c.options);
+        return !vendorIds?.length || !only || only.some((v) => vendorIds.includes(v));
+      };
       const mine = cols.filter((c) => has(c.options) && sees(c)).sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime() || x.position - y.position);
       if (rule === 'missing' && mine.length) continue;
       if (rule === 'after-other' && mine.length) {
@@ -75,7 +82,7 @@ async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: st
       if (cols.some((c) => c.position >= position)) await tx.update(masterColumns).set({ position: sql`${masterColumns.position} + 1` }).where(and(eq(masterColumns.sheetId, sh.id), isNull(masterColumns.archivedAt), gte(masterColumns.position, position)));
       const [col] = await tx
         .insert(masterColumns)
-        .values({ sheetId: sh.id, header: name, position, dataType: 'TEXT', owner: kind === 'admin' ? 'MASTER' : 'VENDOR', isRequired: false, width: fittedWidth(name), visibleToVendors: true, options: { [flagOf(kind)]: true, ...(vendorId ? { forVendor: vendorId } : {}) }, introducedVersion: workingVersion(locked) })
+        .values({ sheetId: sh.id, header: name, position, dataType: 'TEXT', owner: kind === 'admin' ? 'MASTER' : 'VENDOR', isRequired: false, width: fittedWidth(name), visibleToVendors: true, options: { [flagOf(kind)]: true, ...(vendorIds?.length ? { forVendors: vendorIds } : {}) }, introducedVersion: workingVersion(locked) })
         .returning({ id: masterColumns.id });
       // The same table structure as the master: every row of the new column takes the borders and font of the column before it.
       if (lead) {
@@ -90,7 +97,7 @@ async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: st
         }
       }
       await tx.update(masterSheets).set({ revision: sheet.revision + 1, updatedAt: new Date() }).where(eq(masterSheets.id, sh.id));
-      await audit(asDb(tx), admin, meta, { action: kind === 'admin' ? 'master_column.review_added' : 'master_column.vendor_comment_added', entityType: 'master_column', entityId: col!.id, masterWorkbookId, metadata: { sheetId: sh.id, header: name, ...(vendorId ? { vendorId } : {}), ...(copying ? { copiedFrom: prev!.id } : {}), ...(onlyIfMissing ? { automatic: true } : {}) } });
+      await audit(asDb(tx), admin, meta, { action: kind === 'admin' ? 'master_column.review_added' : 'master_column.vendor_comment_added', entityType: 'master_column', entityId: col!.id, masterWorkbookId, metadata: { sheetId: sh.id, header: name, ...(vendorIds?.length ? { vendorIds } : {}), ...(copying ? { copiedFrom: prev!.id } : {}), ...(onlyIfMissing ? { automatic: true } : {}) } });
       added++;
     }
     if (added) await touchWorkbook(asDb(tx), masterWorkbookId);
@@ -99,7 +106,7 @@ async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: st
 }
 
 /** Which kinds of added column exist, and which one "Undo" would remove (the one added last). */
-export async function reviewColumnState(db: Database, masterWorkbookId: string): Promise<{ admin: boolean; vendor: boolean; undo: ReviewKind | null; columns: { ordinal: number; kind: ReviewKind; header: string; forVendor: string | null; forVendorName: string | null }[] }> {
+export async function reviewColumnState(db: Database, masterWorkbookId: string): Promise<{ admin: boolean; vendor: boolean; undo: ReviewKind | null; columns: { ordinal: number; kind: ReviewKind; header: string; forVendors: string[] | null; forVendorNames: string[] }[] }> {
   const rows = await db
     .select({ options: masterColumns.options, createdAt: masterColumns.createdAt, sheetId: masterColumns.sheetId, header: masterColumns.header })
     .from(masterColumns)
@@ -110,9 +117,9 @@ export async function reviewColumnState(db: Database, masterWorkbookId: string):
   // The added columns of the first worksheet that has any, oldest first: the same order (ordinal) applies on every worksheet.
   const firstSheet = added.length ? added[0]!.sheetId : null;
   const first = added.filter((r) => r.sheetId === firstSheet).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  const vendorIds = [...new Set(first.map((r) => forVendorOf(r.options)).filter((x): x is string => !!x))];
-  const names = new Map(vendorIds.length ? (await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(inArray(vendors.id, vendorIds))).map((v) => [v.id, v.name] as const) : []);
-  const list = first.map((r, ordinal) => ({ ordinal, kind: (isVendorCommentColumn(r.options) ? 'vendor' : 'admin') as ReviewKind, header: r.header, forVendor: forVendorOf(r.options), forVendorName: names.get(forVendorOf(r.options) ?? '') ?? null }));
+  const allIds = [...new Set(first.flatMap((r) => forVendorsOf(r.options) ?? []))];
+  const names = new Map(allIds.length ? (await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(inArray(vendors.id, allIds))).map((v) => [v.id, v.name] as const) : []);
+  const list = first.map((r, ordinal) => ({ ordinal, kind: (isVendorCommentColumn(r.options) ? 'vendor' : 'admin') as ReviewKind, header: r.header, forVendors: forVendorsOf(r.options), forVendorNames: (forVendorsOf(r.options) ?? []).map((id) => names.get(id) ?? '') }));
   return {
     columns: list,
     admin: rows.some((r) => isReviewColumn(r.options)),
