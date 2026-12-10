@@ -223,3 +223,21 @@ describe('frozen part', () => {
     expect(out.styles[out.cells[0]!.s!]).toMatchObject({ bg: { rgb: '#808000' }, cl: { rgb: '#999999' }, ff: 'Calibri', fs: 9 });
   });
 });
+
+describe('bold is for the header (frozen) rows only', () => {
+  it('keeps bold in the frozen rows and drops it from the rows below', () => {
+    const doc = {
+      sheetId: 's', name: 'S', revision: 0, columns: [], rows: [],
+      cells: [{ r: 0, c: 0, v: 'Head', s: 'a' }, { r: 1, c: 0, v: 'Head 2', s: 'a' }, { r: 2, c: 0, v: 'Body', s: 'a' }, { r: 3, c: 1, v: 'POINT closed', s: 'a' }],
+      styles: { a: { bl: 1, cl: { rgb: '#123456' } } },
+      config: { merges: [], freezeRows: 2, freezeColumns: 0 },
+    } as unknown as LoadedDocument;
+    const out = normaliseDocument(doc);
+    const bl = (i: number) => (out.styles[out.cells[i]!.s!] as { bl?: number }).bl;
+    expect(bl(0)).toBe(1);
+    expect(bl(1)).toBe(1);
+    expect(bl(2)).toBe(0);
+    expect(bl(3)).toBe(0);
+    expect(out.styles[out.cells[2]!.s!]).toMatchObject({ cl: { rgb: '#123456' } });
+  });
+});

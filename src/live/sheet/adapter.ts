@@ -73,6 +73,7 @@ export const SHEET_FONT_SIZE = 9;
 export function normaliseDocument(doc: LoadedDocument, centerWords: readonly string[] = []): LoadedDocument {
   const styles: Record<string, Style> = {};
   for (const [k, st] of Object.entries(doc.styles)) styles[k] = blackOnFill({ ...st, ff: SHEET_FONT, fs: SHEET_FONT_SIZE });
+  const headerRows = Math.max(0, doc.config.freezeRows || 0); // the frozen rows are the header
   const cells = doc.cells.map((c) => {
     let s = c.s;
     if (isOkWord(c.v)) {
@@ -83,6 +84,12 @@ export function normaliseDocument(doc: LoadedDocument, centerWords: readonly str
       // A text listed in Config ("Noted", "Agreed", ...) is centred in its cell, whatever else the cell looks like.
       const key = `${s ?? ''}__ctr`;
       styles[key] ??= { ...(s ? styles[s] : {}), ff: SHEET_FONT, fs: SHEET_FONT_SIZE, ht: 2, vt: 2 };
+      s = key;
+    }
+    // Only the header rows (the frozen rows) are bold; the text below them never is.
+    if (s && c.r >= headerRows && styles[s]?.bl) {
+      const key = `${s}__nb`;
+      styles[key] ??= { ...styles[s], bl: 0 };
       s = key;
     }
     return s === c.s ? c : { ...c, s };

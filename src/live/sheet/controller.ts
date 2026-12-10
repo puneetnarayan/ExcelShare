@@ -1197,6 +1197,14 @@ export class SheetController {
       this.autofitRows(univerId, 0, 60);
     }, 0);
     setTimeout(() => run(true), 700);
+    // Fonts and header dates can arrive after the first fit: fit the header rows once more.
+    for (const ms of [1800, 4000]) {
+      setTimeout(() => {
+        if (this.destroyed || !this.activeIs(univerId)) return;
+        const head = Math.max(0, (this.sheetData(univerId) as any)?.freeze?.ySplit ?? 0);
+        if (head > 0) this.autofitRows(univerId, 0, head - 1);
+      }, ms);
+    }
   }
   private activeIs(univerId: string) {
     try {
@@ -1299,7 +1307,14 @@ export class SheetController {
         const fitTo = to === undefined ? Math.max(a, Math.min(b, this.lastUsedRow(univerId))) : b;
         fSheet.setRowAutoHeight(a, fitTo - a + 1);
         this.fitMergedRows(univerId, fSheet, a, fitTo);
+        // The header (frozen) rows are fitted on every pass, whatever range was asked for, so they never stay cut off.
+        const head = Math.min(n, Math.max(0, (this.sheetData(univerId) as any)?.freeze?.ySplit ?? 0));
+        if (head > 0 && a > 0) {
+          fSheet.setRowAutoHeight(0, head);
+          this.fitMergedRows(univerId, fSheet, 0, head - 1);
+        }
         if (this.compactOn) this.tightenRows(fSheet, b + 1, a);
+        if (this.compactOn && head > 0 && a > 0) this.tightenRows(fSheet, head, 0);
       }
     } catch (err) {
       if (import.meta.env.DEV) console.error('autofit failed', err);
