@@ -683,6 +683,7 @@ export class SheetController {
     });
     on(E.SelectionChanged, () => this.reportSelection());
     on(E.ActiveSheetChanged, () => {
+      this.ensureCompact(this.activeSheetId());
       this.fitSheetOnce(this.activeSheetId());
       this.ensureValidation(this.activeSheetId());
       this.refreshHeaders(this.activeSheetId());
@@ -1316,6 +1317,7 @@ export class SheetController {
     this.fitted.clear();
     try {
       for (const id of this.states.keys()) {
+        this.compactDone.add(id);
         this.applyCompact(id);
         // new widths can change how much text wraps: fit the open sheet now, the others when they are opened
         if (id === this.activeSheetId()) this.autofitRows(id);
@@ -1329,6 +1331,21 @@ export class SheetController {
   isCompact() {
     return this.compactOn;
   }
+  /** Sheets the current view setting (compact / own width) has been applied to. */
+  private compactDone = new Set<string>();
+  /**
+   * Compact is the default view everywhere: a sheet that appeared after the view was set (a new tab, a sheet the first view did not reach)
+   * gets it the first time it is shown. Sheets already handled are left alone, so a width dragged by hand is not compacted again.
+   */
+  private ensureCompact(univerId: string) {
+    if (this.compactDone.has(univerId) || (!this.compactOn && this.laterWidth === null)) return;
+    this.compactDone.add(univerId);
+    try {
+      this.applyCompact(univerId);
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('compact failed', err);
+    }
+  }
 
   /** Width (px) the user chose for every column after the frozen columns; null = none. Display only, like Compact. */
   private laterWidth: number | null = null;
@@ -1338,6 +1355,7 @@ export class SheetController {
     if (opts.apply === false) return;
     try {
       for (const id of this.states.keys()) {
+        this.compactDone.add(id);
         this.applyCompact(id);
         // new widths can change how much text wraps: fit the open sheet now, the others when they are opened
         if (id === this.activeSheetId()) this.autofitRows(id);
