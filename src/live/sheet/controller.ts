@@ -685,6 +685,7 @@ export class SheetController {
     on(E.ActiveSheetChanged, () => {
       this.ensureCompact(this.activeSheetId());
       this.fitSheetOnce(this.activeSheetId());
+      this.fitOnShow(this.activeSheetId());
       this.ensureValidation(this.activeSheetId());
       this.refreshHeaders(this.activeSheetId());
       this.reportSelection();
@@ -1154,7 +1155,11 @@ export class SheetController {
   /** Rows waiting to be fitted per sheet; null = the whole sheet. */
   private autofitPending = new Map<string, { from: number; to: number } | null>();
   private scheduleAutofit(univerId: string, from?: number, to?: number) {
-    if (this.shrinkingRows || this.fitting) return;
+    if (this.shrinkingRows || this.fitting) {
+      // never drop a request: try again in a moment, when the running fit is over
+      setTimeout(() => !this.destroyed && this.scheduleAutofit(univerId, from, to), 120);
+      return;
+    }
     // A sheet that is not on screen cannot be fitted (nothing is drawn); it is fitted when it is opened.
     if (!this.activeIs(univerId)) return;
     const had = this.autofitPending.has(univerId);
@@ -1199,10 +1204,25 @@ export class SheetController {
     setTimeout(() => run(true), 700);
     // Fonts and header dates can arrive after the first fit: fit the header rows once more.
     for (const ms of [1800, 4000]) {
+      // (whole sheet once more at 4 s, header rows at both times)
       setTimeout(() => {
         if (this.destroyed || !this.activeIs(univerId)) return;
         const head = Math.max(0, (this.sheetData(univerId) as any)?.freeze?.ySplit ?? 0);
-        if (head > 0) this.autofitRows(univerId, 0, head - 1);
+        if (ms >= 4000) this.autofitRows(univerId);
+        else if (head > 0) this.autofitRows(univerId, 0, head - 1);
+      }, ms);
+    }
+  }
+  /**
+   * Every time a sheet is shown (not only the first), the rows on screen and the header rows are fitted again, a moment later once more:
+   * a fit made while the sheet was not drawn, or before fonts and widths settled, can leave a row cut off. Cheap: only the first rows.
+   */
+  private fitOnShow(univerId: string) {
+    if (!univerId) return;
+    for (const ms of [0, 300, 1200]) {
+      setTimeout(() => {
+        if (this.destroyed || !this.activeIs(univerId)) return;
+        this.autofitRows(univerId, 0, 80);
       }, ms);
     }
   }
