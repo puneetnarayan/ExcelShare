@@ -267,12 +267,10 @@ export class SheetController {
     // Row heights fit the content. The first pass can run before the renderer has measured the text (rows stay one line high and the
     // wrapped text is cut off), so it is repeated while the sheet settles and again when the fonts have loaded.
     // Only the sheet on screen is fitted now; the other sheets are fitted when they are opened (18 sheets x 6 passes made big files crawl).
-    const fitAll = () => {
-      if (!this.destroyed) this.autofitRows(this.activeSheetId());
-    };
-    fitAll();
-    for (const delay of [300, 900, 2000, 4500]) setTimeout(fitAll, delay);
-    void (document as any).fonts?.ready?.then(fitAll);
+    // Fitting is done ONCE per sheet, when it first opens (two passes: the first can run before the text is measured). After that
+    // only the rows that are edited are fitted (see scheduleAutofit); switching back to a sheet does not fit it again.
+    this.fitSheetOnce(this.activeSheetId());
+    void (document as any).fonts?.ready?.then(() => !this.destroyed && this.autofitRows(this.activeSheetId()));
     // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
     for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
     for (const id of this.states.keys()) this.refreshHeaders(id);
@@ -675,7 +673,7 @@ export class SheetController {
     });
     on(E.SelectionChanged, () => this.reportSelection());
     on(E.ActiveSheetChanged, () => {
-      this.fitWhenOpened(this.activeSheetId());
+      this.fitSheetOnce(this.activeSheetId());
       this.refreshHeaders(this.activeSheetId());
       this.reportSelection();
       this.scheduleGuides();
@@ -714,7 +712,7 @@ export class SheetController {
       // Typing or pasting only changes the rows that were touched: fit just those, not the whole sheet.
       const rows = Object.keys(e.params.cellValue).map(Number).filter((n) => Number.isFinite(n));
       if (rows.length) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId(), Math.min(...rows), Math.max(...rows));
-    } else if (/set-range-values|clear-selection|delete-range|insert-(row|col|range)|remove-(row|col)|move-(rows|cols|range)|set-style|set-text-wrap|set-worksheet-active|merge|set-(bold|italic|underline|strike|font)|numfmt/i.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
+    } else if (/set-range-values|clear-selection|delete-range|insert-(row|col|range)|remove-(row|col)|move-(rows|cols|range)|set-style|set-text-wrap|merge|set-(bold|italic|underline|strike|font)|numfmt/i.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
     if (/row-auto-height|row-is-auto-height|set-worksheet-row-height/.test(String(e.id))) return; // sizes are display only, never an edit
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
@@ -1070,7 +1068,7 @@ export class SheetController {
   /** Rows waiting to be fitted per sheet; null = the whole sheet. */
   private autofitPending = new Map<string, { from: number; to: number } | null>();
   private scheduleAutofit(univerId: string, from?: number, to?: number) {
-    if (this.shrinkingRows) return;
+    if (this.shrinkingRows || this.fitting) return;
     // A sheet that is not on screen cannot be fitted (nothing is drawn); it is fitted when it is opened.
     if (!this.activeIs(univerId)) return;
     const had = this.autofitPending.has(univerId);
@@ -1088,11 +1086,27 @@ export class SheetController {
       }, 60),
     );
   }
-  /** A sheet that was not on screen when the file opened is fitted the first time it is shown (a few passes while it settles). */
-  private fitWhenOpened(univerId: string) {
-    if (!univerId) return;
-    // Every time a sheet is shown (a fit while it was hidden does nothing), a few passes while it is drawn.
-    for (const delay of [0, 150, 400, 1000, 2500]) setTimeout(() => !this.destroyed && this.activeIs(univerId) && this.autofitRows(univerId), delay);
+  /** Sheets whose row heights have been fitted once; a sheet is fitted only the first time it is shown. */
+  private fitted = new Set<string>();
+  private fitScheduled = new Set<string>();
+  private fitSheetOnce(univerId: string) {
+    if (!univerId || this.fitted.has(univerId) || this.fitScheduled.has(univerId)) return;
+    this.fitScheduled.add(univerId);
+    const run = (last: boolean) => {
+      if (this.destroyed) return;
+      if (!this.activeIs(univerId)) {
+        // switched away before it was drawn (a hidden sheet cannot be fitted): try again when it is shown
+        if (last) this.fitScheduled.delete(univerId);
+        return;
+      }
+      this.autofitRows(univerId);
+      if (last) {
+        this.fitted.add(univerId);
+        this.fitScheduled.delete(univerId);
+      }
+    };
+    setTimeout(() => run(false), 0);
+    setTimeout(() => run(true), 700);
   }
   private activeIs(univerId: string) {
     try {
@@ -1143,19 +1157,36 @@ export class SheetController {
     }
     for (const [row, h] of need) if (h > (fSheet.getRowHeight(row) ?? 0)) fSheet.setRowHeightsForced(row, 1, Math.ceil(h));
   }
+  private fitting = false;
+  /** Index of the last row that holds anything (-1 for an empty sheet). */
+  private lastUsedRow(univerId: string): number {
+    const cd = (this.sheetData(univerId) as any)?.cellData as Record<string, Record<string, unknown> | undefined> | undefined;
+    let last = -1;
+    for (const k in cd) {
+      const r = Number(k);
+      if (r > last && cd[k] && Object.keys(cd[k]!).length) last = r;
+    }
+    return last;
+  }
   private autofitRows(univerId: string, from?: number, to?: number) {
+    if (this.fitting) return;
+    this.fitting = true;
     try {
       const fSheet = this.fSheet(univerId);
       const n = this.sheetData(univerId)?.rowCount ?? 0;
       if (fSheet && n > 0) {
         const a = from === undefined ? 0 : Math.max(0, Math.min(from, n - 1));
         const b = to === undefined ? n - 1 : Math.max(a, Math.min(to, n - 1));
-        fSheet.setRowAutoHeight(a, b - a + 1);
-        this.fitMergedRows(univerId, fSheet, a, b);
+        // A whole-sheet fit only measures the rows that hold something; the empty rows below stay as they are.
+        const fitTo = to === undefined ? Math.max(a, Math.min(b, this.lastUsedRow(univerId))) : b;
+        fSheet.setRowAutoHeight(a, fitTo - a + 1);
+        this.fitMergedRows(univerId, fSheet, a, fitTo);
         if (this.compactOn) this.tightenRows(fSheet, b + 1, a);
       }
     } catch (err) {
       if (import.meta.env.DEV) console.error('autofit failed', err);
+    } finally {
+      this.fitting = false;
     }
   }
 
@@ -1165,6 +1196,7 @@ export class SheetController {
    */
   setCompact(on: boolean, opts: { silent?: boolean } = {}) {
     this.compactOn = on;
+    this.fitted.clear();
     try {
       for (const id of this.states.keys()) {
         this.applyCompact(id);
@@ -1185,6 +1217,7 @@ export class SheetController {
   private laterWidth: number | null = null;
   setLaterColumnWidth(px: number | null, opts: { apply?: boolean; silent?: boolean } = {}) {
     this.laterWidth = px === null ? null : Math.max(40, Math.min(800, Math.round(px)));
+    this.fitted.clear();
     if (opts.apply === false) return;
     try {
       for (const id of this.states.keys()) {
