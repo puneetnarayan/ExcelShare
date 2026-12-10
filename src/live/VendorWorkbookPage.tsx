@@ -18,10 +18,10 @@ import { PageMenu } from './PageMenu';
 import { CommentColumnButtons } from './CommentColumnButtons';
 import { paintReviewColumns, type Palette } from './compare-docs';
 import { ensureSettings } from '@/lib/app-settings';
-/** A vendor with "Hide tints from vendors" ticked sees what they type in their own column on white, and the Admin column on white when "Hide the Admin column colour" is ticked (the Admin always sees the Config colours). */
+/** A vendor with "Hide tints from vendors" ticked sees what they type in their own column on white, and the Admin column on white when "Hide the Admin column colour" is ticked (the Admin always sees the Config colours); the headings keep their colour. */
 const paletteOf = async (admin: boolean): Promise<Palette> => {
   const s = await ensureSettings();
-  return { vendor: !admin && s.hideVendorTints ? '#ffffff' : s.vendorColour, admin: !admin && s.hideAdminColumnTint ? '#ffffff' : s.adminColour };
+  return { vendor: !admin && s.hideVendorTints ? '#ffffff' : s.vendorColour, admin: !admin && s.hideAdminColumnTint ? '#ffffff' : s.adminColour, headVendor: s.vendorColour, headAdmin: s.adminColour };
 };
 import { useWorkbookActivity } from './use-workbook-activity';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';

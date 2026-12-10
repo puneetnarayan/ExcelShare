@@ -15,6 +15,9 @@ export const RED_BG = '#fdeeee';
 export interface Palette {
   vendor: string;
   admin: string;
+  /** The headings of the added columns always keep these colours, even when the cells are shown white. */
+  headVendor?: string;
+  headAdmin?: string;
 }
 export const DEFAULT_PALETTE: Palette = { vendor: DEFAULT_SETTINGS.vendorColour, admin: DEFAULT_SETTINGS.adminColour };
 /** A slightly deeper shade of a pastel, for the column heading so it stands out from the cells below it. */
@@ -283,8 +286,8 @@ export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAU
   const headStyle = '__comment_head';
   const vendorHeadStyle = '__vendor_comment_head';
   const headBase = { tb: 3, vt: 2, ht: 2, bl: 1, ff: 'Calibri', fs: 9, cl: { rgb: '#000000' }, t: line, b: line, r: line, l: line };
-  styles[headStyle] = { ...headBase, bg: { rgb: palette.admin } };
-  styles[vendorHeadStyle] = { ...headBase, bg: { rgb: palette.vendor } };
+  styles[headStyle] = { ...headBase, bg: { rgb: palette.headAdmin ?? palette.admin } };
+  styles[vendorHeadStyle] = { ...headBase, bg: { rgb: palette.headVendor ?? palette.vendor } };
   const out = cells.filter(() => true);
   for (const c of [...idx, ...commentIdx]) {
     const { title, dateLine } = splitHeaderDate(doc.columns[c]!.header);
