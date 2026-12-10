@@ -108,6 +108,15 @@ export function LiveConfigPage() {
             <p className="text-xs text-navy-600">Looks like: <strong data-testid="stamp-sample">{stampText(now, form)}</strong></p>
           </div>
         </Card>
+        <Card title="Blinking">
+          <div className="space-y-2 p-3 text-sm">
+            <p className="text-xs text-navy-500">Texts such as “Syncing…” and “Saved on this device · syncing soon”, and buttons that are working (“Publishing…”, “Assigning…”), blink while they work. Normally they beat slowly like a heart.</p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="fast-blink" checked={form.fastBlink} onChange={(e) => set('fastBlink', e.target.checked)} />
+              Blink fast
+            </label>
+          </div>
+        </Card>
         <div className="flex items-center gap-3">
           <Button data-testid="config-save" onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : 'Save config'}</Button>
           {saved && <span className="text-sm text-emerald-700">Saved. Open workbooks pick up the new settings when they are reloaded.</span>}

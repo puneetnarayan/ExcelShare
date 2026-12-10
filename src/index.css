@@ -71,8 +71,18 @@
   animation: heartbeat 1.3s ease-in-out infinite;
   border-color: rgb(244 63 94 / 0.6) !important;
 }
+/* The Config page's "Blink fast" setting (html[data-blink='fast']) shortens every blink. */
+html[data-blink='fast'] .heartbeat { animation-duration: 0.55s; }
+
+/* A button that is working (Publishing…, Assigning…): a soft, bright glow that does not move or resize. */
+@keyframes busy-blink {
+  0%, 100% { filter: brightness(1); box-shadow: 0 0 0 0 rgb(251 146 60 / 0); }
+  50% { filter: brightness(1.12); box-shadow: 0 0 0 3px rgb(251 146 60 / 0.35); }
+}
+.busy-blink { animation: busy-blink 1.4s ease-in-out infinite; }
+html[data-blink='fast'] .busy-blink { animation-duration: 0.6s; }
 @media (prefers-reduced-motion: reduce) {
-  .heartbeat { animation: none; }
+  .heartbeat, .busy-blink { animation: none; }
 }
 
 /* Vendors cannot format cells: no fill-colour or text-colour buttons in their toolbar. */

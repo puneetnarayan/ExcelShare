@@ -34,6 +34,8 @@ export interface ImportedSheet {
   stats: { rows: number; columns: number; cells: number; formulas: number; merges: number; styledCells: number; dropdowns: number };
   /** Reasons this sheet cannot be imported as-is. A sheet with errors is excluded unless fixed. */
   errors: string[];
+  /** Set when the sheet is hidden in Excel ('hidden', or 'veryHidden' = only visible from the macro editor). */
+  hidden?: 'hidden' | 'veryHidden';
 }
 export interface ImportResult {
   fileName: string;
@@ -263,7 +265,7 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
     if (base.length > 100) result.warnings.push({ sheet: ws.name, message: 'The sheet name was shortened to 100 characters.' });
     for (let i = 2; usedNames.has(name.toLowerCase()); i++) name = `${(base || 'Sheet').slice(0, 94).trim()} (${i})`;
     usedNames.add(name.toLowerCase());
-    if (ws.state && ws.state !== 'visible') result.warnings.push({ sheet: name, message: `The sheet is ${ws.state} in Excel; it is imported as a normal visible sheet.` });
+    if (ws.state && ws.state !== 'visible') result.warnings.push({ sheet: name, message: `The sheet is ${ws.state} in Excel; if you import it, it becomes a normal visible sheet.` });
 
     const rowCount = Math.max(ws.actualRowCount ? ws.rowCount : 0, 0);
     const colCount = Math.max(ws.actualColumnCount ? ws.columnCount : 0, 0);
@@ -440,6 +442,7 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
 
     result.sheets.push({
       name,
+      ...(ws.state === 'hidden' || ws.state === 'veryHidden' ? { hidden: ws.state as 'hidden' | 'veryHidden' } : {}),
       stats,
       errors,
       doc: {

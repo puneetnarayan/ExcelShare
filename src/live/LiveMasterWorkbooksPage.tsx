@@ -34,6 +34,7 @@ export function LiveMasterWorkbooksPage() {
   const [importing, setImporting] = useState(false);
   const [toArchive, setToArchive] = useState<AdminMasterWorkbook | null>(null);
   const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
   const { toasts, push, dismiss } = useToasts();
 
   const categories = useLoad(() => adminApi.listCategories(), []);
@@ -47,6 +48,7 @@ export function LiveMasterWorkbooksPage() {
 
   async function setPublished(w: AdminMasterWorkbook, publish: boolean) {
     setBusy(true);
+    setWorking(w.id);
     try {
       await adminApi.updateWorkbook(w.id, { publish });
       push('success', publish ? `“${w.name}” published.` : `“${w.name}” unpublished. Its data is kept; publish it again at any time.`);
@@ -55,6 +57,7 @@ export function LiveMasterWorkbooksPage() {
       push('error', errorMessage(e));
     } finally {
       setBusy(false);
+      setWorking(null);
     }
   }
 
@@ -169,11 +172,12 @@ export function LiveMasterWorkbooksPage() {
                     <Button
                       variant={w.status === 'PUBLISHED' ? 'secondary' : 'primary'}
                       disabled={busy}
+                      busy={working === w.id}
                       data-testid={`publish-${w.code}`}
                       title={w.status === 'PUBLISHED' ? 'Take this workbook back to draft' : 'Publish the current saved content'}
                       onClick={() => void setPublished(w, w.status !== 'PUBLISHED')}
                     >
-                      {w.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                      {working === w.id ? (w.status === 'PUBLISHED' ? 'Unpublishing…' : 'Publishing…') : w.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
                     </Button>
                   )}
                   {w.status === 'ARCHIVED' ? (

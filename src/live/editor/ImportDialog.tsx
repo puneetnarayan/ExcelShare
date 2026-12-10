@@ -35,7 +35,8 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
       const { parseWorkbook } = await import('../sheet/xlsx-import');
       const result = await parseWorkbook(await file.arrayBuffer(), file.name, undefined, (detail) => setStep({ kind: 'reading', fileName: file.name, detail }));
       setName((n) => n || file.name.replace(/\.xlsx$/i, '').slice(0, 200));
-      setExcluded(new Set(result.sheets.flatMap((s, i) => (s.errors.length ? [i] : []))));
+      // Sheets with errors and sheets hidden in Excel start unticked; the Admin decides about hidden ones.
+      setExcluded(new Set(result.sheets.flatMap((s, i) => (s.errors.length || s.hidden ? [i] : []))));
       setStep({ kind: 'preview', result });
     } catch (e) {
       setError(`The file could not be read: ${errorMessage(e)}`);
@@ -193,6 +194,16 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
                 </ul>
               </div>
             )}
+            {preview.sheets.some((s) => s.hidden) && (
+              <div role="alert" data-testid="import-hidden" className="rounded-md border border-blue-300 bg-blue-50 p-3 text-sm text-blue-900">
+                <p className="font-medium">
+                  {preview.sheets.filter((s) => s.hidden).length} hidden worksheet{preview.sheets.filter((s) => s.hidden).length === 1 ? '' : 's'} found in this file
+                </p>
+                <p>
+                  Hidden in Excel: {preview.sheets.filter((s) => s.hidden).map((s) => s.name).join(', ')}. They are not ticked. Tick “Import” in the table below for any you want to add; they will be shown as normal worksheets.
+                </p>
+              </div>
+            )}
             {preview.warnings.length > 0 && (
               <div data-testid="import-warnings" className="rounded-md border border-amber-200 bg-amber-50/60 p-3 text-sm text-amber-900">
                 <p className="font-medium">Imported approximately</p>
@@ -242,6 +253,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
                       </td>
                       <td className="pr-2 font-medium">
                         {s.name}
+                        {s.hidden && <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-normal text-blue-800">{s.hidden === 'veryHidden' ? 'Very hidden' : 'Hidden'} in Excel</span>}
                         {s.errors.map((m, j) => (
                           <p key={j} className="text-xs font-normal text-red-700">
                             {m} This worksheet will be skipped.

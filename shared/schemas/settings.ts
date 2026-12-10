@@ -14,6 +14,8 @@ export interface AppSettings {
   dateOnly: boolean;
   /** Semi-colon separated texts that are centred in the cell whenever they are entered (a cell whose whole text is one of them). */
   centerTexts: string;
+  /** Blinking status texts and busy buttons ("Syncing…", "Publishing…") blink fast instead of beating slowly like a heart. */
+  fastBlink: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -23,6 +25,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showSeconds: false,
   dateOnly: false,
   centerTexts: 'Noted; Agreed; Accepted; Accepted for compliance',
+  fastBlink: false,
 };
 
 /** "Noted; Agreed" -> ["noted", "agreed"]: trimmed, lower-cased, without empty or repeated entries. */
@@ -54,6 +57,7 @@ export const appSettingsSchema = z.object({
   showSeconds: z.boolean(),
   dateOnly: z.boolean(),
   centerTexts: z.string().max(500, 'Keep the list under 500 characters'),
+  fastBlink: z.boolean().default(false),
 });
 
 /** Merges a stored (possibly partial or invalid) object over the defaults. */
@@ -67,5 +71,6 @@ export function withDefaults(stored: unknown): AppSettings {
     showSeconds: typeof o.showSeconds === 'boolean' ? o.showSeconds : DEFAULT_SETTINGS.showSeconds,
     dateOnly: typeof o.dateOnly === 'boolean' ? o.dateOnly : DEFAULT_SETTINGS.dateOnly,
     centerTexts: typeof o.centerTexts === 'string' ? o.centerTexts.slice(0, 500) : DEFAULT_SETTINGS.centerTexts,
+    fastBlink: typeof o.fastBlink === 'boolean' ? o.fastBlink : DEFAULT_SETTINGS.fastBlink,
   };
 }

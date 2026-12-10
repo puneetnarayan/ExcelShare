@@ -30,6 +30,7 @@ export function WorkbookEditorPage() {
   const [exporting, setExporting] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
   const workbook = wb.data?.workbook;
   useTabName(workbook?.name);
@@ -154,8 +155,9 @@ export function WorkbookEditorPage() {
                   data-testid="publish-open"
                   onClick={() => setConfirmPublish(true)}
                   disabled={busy}
+                  busy={busy && publishing}
                 >
-                  {workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
+                  {busy && publishing ? 'Publishing…' : workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
                 </Button>
               )}
               <Button size="sm" data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
@@ -226,7 +228,8 @@ export function WorkbookEditorPage() {
           onCancel={() => setConfirmPublish(false)}
           onConfirm={() => {
             setConfirmPublish(false);
-            void act(() => adminApi.updateWorkbook(id, { publish: true }), 'Workbook published');
+            setPublishing(true);
+            void act(() => adminApi.updateWorkbook(id, { publish: true }), 'Workbook published').finally(() => setPublishing(false));
           }}
         >
           Marks the current saved content as the published version (status PUBLISHED). Unsaved changes in the sheet are not included, so use Save first. You can keep editing and publish again later.

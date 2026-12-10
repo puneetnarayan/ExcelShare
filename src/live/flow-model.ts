@@ -92,13 +92,17 @@ export interface TrainStates {
 }
 
 const DAY = 86_400_000;
-/** Whole days from one ISO time to another (never negative); null when either is missing. */
+/** Calendar days (local time) from one ISO time to another, so something from yesterday evening is "1 day" this morning (never negative); null when either is missing. */
 export function daysBetween(from: string | null, to: string | number | null): number | null {
   if (!from || to === null) return null;
   const end = typeof to === 'number' ? to : Date.parse(to);
   const start = Date.parse(from);
   if (Number.isNaN(start) || Number.isNaN(end)) return null;
-  return Math.max(0, Math.floor((end - start) / DAY));
+  const midnight = (t: number) => {
+    const d = new Date(t);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  };
+  return Math.max(0, Math.round((midnight(end) - midnight(start)) / DAY));
 }
 const dayWord = (n: number) => (n === 0 ? 'same day' : `${n} day${n === 1 ? '' : 's'}`);
 /** "(after 5 days)" style text; '' when the days are unknown. */

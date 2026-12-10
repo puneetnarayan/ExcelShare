@@ -9,6 +9,7 @@ let inflight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const publish = (s: AppSettings) => {
   current = s;
+  if (typeof document !== 'undefined') document.documentElement.dataset.blink = s.fastBlink ? 'fast' : 'normal';
   loaded = true;
   listeners.forEach((l) => l());
 };
