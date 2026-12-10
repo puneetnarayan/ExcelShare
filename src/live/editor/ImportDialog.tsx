@@ -81,7 +81,16 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
           firstSheetId = null;
           await adminApi.updateSheet(sheetId, { name: s.name });
         } else {
-          sheetId = (await adminApi.createSheet(workbookId, s.name)).sheetId;
+          // A name clash can only come from the new workbook itself; never stop the import for it.
+          let made: string | null = null;
+          for (let n = 1; !made && n <= 5; n++) {
+            try {
+              made = (await adminApi.createSheet(workbookId, n === 1 ? s.name : `${s.name.slice(0, 90)} (${n})`)).sheetId;
+            } catch (e) {
+              if (n === 5 || !/already exists/i.test(errorMessage(e))) throw e;
+            }
+          }
+          sheetId = made!;
         }
         setStep({ kind: 'saving', done: i, total: chosen.length, sheetName: s.name });
         const d = s.doc;

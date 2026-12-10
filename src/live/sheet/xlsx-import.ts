@@ -257,9 +257,11 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
   for (const [wsIndex, ws] of toRead.entries()) {
     await tell(`Reading worksheet ${wsIndex + 1} of ${toRead.length}: ${String(ws.name)}`);
     const errors: string[] = [];
-    let name = String(ws.name).slice(0, 100) || 'Sheet';
-    if (name !== ws.name) result.warnings.push({ sheet: ws.name, message: 'The sheet name was shortened to 100 characters.' });
-    for (let i = 2; usedNames.has(name.toLowerCase()); i++) name = `${String(ws.name).slice(0, 94)} (${i})`;
+    // The server trims names, so compare trimmed names (e.g. "Data" and "Data " would otherwise collide when saved).
+    const base = String(ws.name).trim();
+    let name = base.slice(0, 100) || 'Sheet';
+    if (base.length > 100) result.warnings.push({ sheet: ws.name, message: 'The sheet name was shortened to 100 characters.' });
+    for (let i = 2; usedNames.has(name.toLowerCase()); i++) name = `${(base || 'Sheet').slice(0, 94).trim()} (${i})`;
     usedNames.add(name.toLowerCase());
     if (ws.state && ws.state !== 'visible') result.warnings.push({ sheet: name, message: `The sheet is ${ws.state} in Excel; it is imported as a normal visible sheet.` });
 
