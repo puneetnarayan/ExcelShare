@@ -942,7 +942,61 @@ export class SheetController {
   private touchedStaticSig = '';
   private touchedSheet = '';
   /** One overlay per tinted cell. Only the ones that changed are drawn or removed; every overlay costs the renderer a full pass. */
-  private touchedCells = new Map<string, { fill: string; d: { dispose(): void } }>();
+  private touchedCells = new Map<string, { sig: string; d: { dispose(): void } }>();
+  /** Tinted cells -> the fewest rectangles (a column of 70 identical tints is ONE overlay). One overlay per cell made a sheet with 70 tints take many seconds to open. */
+  private static tintRects(cells: { layer: number; r: number; c: number; fill: string }[]): Map<string, { r1: number; c1: number; r2: number; c2: number; fill: string }> {
+    const out = new Map<string, { r1: number; c1: number; r2: number; c2: number; fill: string }>();
+    const groups = new Map<string, Map<number, number[]>>(); // layer|fill -> column -> rows
+    for (const t of cells) {
+      const g = `${t.layer}|${t.fill}`;
+      let cols = groups.get(g);
+      if (!cols) groups.set(g, (cols = new Map()));
+      const rows = cols.get(t.c);
+      if (rows) rows.push(t.r);
+      else cols.set(t.c, [t.r]);
+    }
+    for (const [g, cols] of groups) {
+      const [layer, ...rest] = g.split('|');
+      const fill = rest.join('|');
+      // vertical runs per column, then neighbouring columns with the same run become one wider rectangle
+      const runs = new Map<string, number[]>(); // 'r1-r2' -> columns
+      for (const [c, rows] of cols) {
+        rows.sort((a, b) => a - b);
+        let start = rows[0]!;
+        let prev = start;
+        const close = () => {
+          const k = `${start}-${prev}`;
+          const l = runs.get(k);
+          if (l) l.push(c);
+          else runs.set(k, [c]);
+        };
+        for (const r of rows.slice(1)) {
+          if (r === prev + 1) prev = r;
+          else {
+            close();
+            start = prev = r;
+          }
+        }
+        close();
+      }
+      for (const [k, list] of runs) {
+        const [r1, r2] = k.split('-').map(Number) as [number, number];
+        list.sort((a, b) => a - b);
+        let c1 = list[0]!;
+        let c2 = c1;
+        const flush = () => out.set(`${layer}:${r1},${c1},${r2},${c2}`, { r1, c1, r2, c2, fill });
+        for (const c of list.slice(1)) {
+          if (c === c2 + 1) c2 = c;
+          else {
+            flush();
+            c1 = c2 = c;
+          }
+        }
+        flush();
+      }
+    }
+    return out;
+  }
   private clearTouchedCells() {
     for (const v of this.touchedCells.values()) v.d.dispose();
     this.touchedCells.clear();
@@ -1513,7 +1567,7 @@ export class SheetController {
         }
       }
       // The tints wanted now, then only the difference to what is drawn.
-      const want = new Map<string, { r: number; c: number; fill: string }>();
+      const wantCells: { layer: number; r: number; c: number; fill: string }[] = [];
       if (this.showChanges || this.o.mode !== 'admin') {
         const rowIdx = new Map<string, number>();
         const colIdx = new Map<string, number>();
@@ -1529,7 +1583,7 @@ export class SheetController {
           if (r === undefined || c === undefined) continue;
           if (okWord(r, c)) continue; // light-green words keep their own colour
           if (n++ >= SheetController.MAX_TINTED) break;
-          want.set(`0:${r},${c}`, { r, c, fill: readableTint('#ffee00', 0.7) });
+          wantCells.push({ layer: 0, r, c, fill: readableTint('#ffee00', 0.7) });
         }
         // The Admin sees what the vendor wrote since the last decision, in the vendor's colour (server-side, so it shows on any device).
         const vendorTint = readableTint(extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR, 0.85);
@@ -1540,7 +1594,7 @@ export class SheetController {
           if (r === undefined || c === undefined) continue;
           if (okWord(r, c)) continue;
           if (n++ >= SheetController.MAX_TINTED * 2) break;
-          want.set(`1:${r},${c}`, { r, c, fill: vendorTint });
+          wantCells.push({ layer: 1, r, c, fill: vendorTint });
         }
         const set = this.marksOf(id);
         const own = readableTint(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
@@ -1551,19 +1605,28 @@ export class SheetController {
           if (r === undefined || c === undefined) continue; // row or column no longer here
           if (okWord(r, c)) continue;
           if (n++ >= SheetController.MAX_TINTED * 2) break;
-          want.set(`2:${r},${c}`, { r, c, fill: own });
+          wantCells.push({ layer: 2, r, c, fill: own });
         }
       }
-      for (const [k, v] of this.touchedCells) {
-        const w = want.get(k);
-        if (!w || w.fill !== v.fill) {
+      // One highlightRanges call per colour and layer (many separate overlays make the renderer crawl); redrawn only when its cells change.
+      const wantGroups = new Map<string, { fill: string; sig: string; rects: { r1: number; c1: number; r2: number; c2: number }[] }>();
+      for (const [k, rect] of [...SheetController.tintRects(wantCells)].sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
+        const g = `${k.split(':')[0]}|${rect.fill}`;
+        const grp = wantGroups.get(g) ?? { fill: rect.fill, sig: '', rects: [] };
+        grp.sig += `${k};`;
+        grp.rects.push(rect);
+        wantGroups.set(g, grp);
+      }
+      for (const [g, v] of this.touchedCells) {
+        if (wantGroups.get(g)?.sig !== v.sig) {
           v.d.dispose();
-          this.touchedCells.delete(k);
+          this.touchedCells.delete(g);
         }
       }
-      for (const [k, w] of want) {
-        if (this.touchedCells.has(k)) continue;
-        this.touchedCells.set(k, { fill: w.fill, d: fSheet.getRange(w.r, w.c, 1, 1).highlight({ ...none, fill: w.fill }) });
+      for (const [g, grp] of wantGroups) {
+        if (this.touchedCells.has(g)) continue;
+        const ranges = grp.rects.map((x) => fSheet.getRange(x.r1, x.c1, x.r2 - x.r1 + 1, x.c2 - x.c1 + 1));
+        this.touchedCells.set(g, { sig: grp.sig, d: fSheet.highlightRanges(ranges, { ...none, fill: grp.fill }) });
       }
     } catch (err) {
       if (import.meta.env.DEV) console.error('change tint failed', err);
