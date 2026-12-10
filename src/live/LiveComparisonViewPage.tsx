@@ -3,7 +3,6 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { GlobalSearch } from './GlobalSearch';
 import { useTabName } from '@/lib/tab-identity';
 import { useSearchParams } from 'react-router-dom';
-import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
@@ -17,7 +16,6 @@ import { useUnsavedGuard } from './editor/use-unsaved-guard';
 import type { SheetController } from './sheet/controller';
 import { HoverSidebar } from './HoverSidebar';
 import { LazySheetEngine } from './sheet';
-import { ReviewActions } from './editor/ReviewActions';
 import { ErrorNote } from './ui';
 import { exportComparisonView } from '@/lib/export/run';
 
@@ -31,7 +29,6 @@ export function LiveComparisonViewPage() {
   const vendorIds = useMemo(() => (params.get('vendors') ?? '').split(',').filter(Boolean), [params]);
   const [count, setCount] = useState(3);
   const [showClosed, setShowClosed] = useState(true);
-  const [reviewOpen, setReviewOpen] = useState(false);
   const { data, error, loading, reload } = useLoad(() => (workbookId ? adminApi.compare(workbookId, vendorIds) : Promise.resolve(null)), [workbookId, vendorIds.join(',')]);
   // After "Add Admin column" the fresh comparison is fetched right away and shown at once (no page refresh needed).
   const [fresh, setFresh] = useState<{ base: unknown; comparison: NonNullable<typeof data>['comparison'] } | null>(null);
@@ -183,15 +180,15 @@ export function LiveComparisonViewPage() {
               saveLabel="Save"
               onReload={() => location.reload()}
               toolbarLeading={
-                <div className="flex items-center gap-3 text-xs text-navy-700">
+                <div className="flex items-center gap-2 whitespace-nowrap text-xs text-navy-700">
                   <HoverSidebar />
                   <GlobalSearch compact />
                   <span className="text-sm font-semibold text-navy-900" data-testid="compare-title">
                     Compare · {comparison.master.name}
                   </span>
                   <span className="flex items-center gap-1.5">
-                    Columns per vendor
-                    <HoverSelect label="Columns per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={setCount} />
+                    Colm per vendor
+                    <HoverSelect label="Colm per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={setCount} />
                   </span>
                   {colState && (
                     <>
@@ -216,9 +213,6 @@ export function LiveComparisonViewPage() {
                   <Button size="sm" variant="secondary" data-testid="download-excel" disabled={downloading} onClick={() => void downloadExcel()}>
                     {downloading ? 'Preparing…' : 'Download to Excel'}
                   </Button>
-                  <Button size="sm" variant="secondary" data-testid="review-panel-toggle" onClick={() => setReviewOpen((o) => !o)}>
-                    Review ▾
-                  </Button>
                   <label className="flex items-center gap-1.5">
                     <input type="checkbox" data-testid="show-closed" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
                     Show rows that end in green
@@ -228,37 +222,6 @@ export function LiveComparisonViewPage() {
             />
           </Suspense>
         )
-      )}
-      {reviewOpen && comparison && (
-        <div className="fixed right-3 top-12 z-50 w-[28rem] max-w-[95vw] rounded-lg border border-navy-200 bg-white p-3 shadow-xl" data-testid="review-panel">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-semibold text-navy-900">Review by vendor</p>
-            <button type="button" className="text-xs text-navy-500 hover:text-navy-900" onClick={() => setReviewOpen(false)}>
-              Close
-            </button>
-          </div>
-          <p className="mb-2 text-[11px] text-navy-500">A row is complete when its last cell says "Point closed" (written by the Admin). Final approval opens when every row is complete.</p>
-          <ul className="space-y-2">
-            {comparison.vendors.map((v) => (
-              <li key={v.vendorWorkbookId} className="rounded border border-navy-100 p-2" data-testid="review-vendor">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-navy-900">{v.vendorName}</span>
-                  <Badge tone={statusTone(v.status)}>{v.status.replace('_', ' ').toLowerCase()}</Badge>
-                </div>
-                <p className="mb-1 text-xs text-navy-600">
-                  Rows closed: {v.rowsClosed} of {v.rowsTotal}
-                </p>
-                <ReviewActions
-                  workbookId={v.vendorWorkbookId}
-                  status={v.status}
-                  rows={{ closed: v.rowsClosed, total: v.rowsTotal }}
-                  alwaysShow
-                  onDone={() => reload()}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
     </div>
   );

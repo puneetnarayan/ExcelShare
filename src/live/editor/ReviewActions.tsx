@@ -44,17 +44,17 @@ export function ReviewActions({ workbookId, status, size = 'sm', onDone, rows, a
       <span className="inline-flex gap-1">
         {(status === 'SUBMITTED' || alwaysShow) && (
           <Button size={size} data-testid="review-approve" disabled={!canApprove} title={approveWhy} onClick={() => setAction('approve')}>
-            {rows ? 'Final approval' : 'Approve'}
+            Final approval
           </Button>
         )}
         <Button size={size} variant="secondary" data-testid="review-reopen" disabled={!reviewable} title={reviewable ? undefined : 'Available once the vendor has submitted.'} onClick={() => setAction('reopen')}>
-          {status === 'ACCEPTED' ? 'Reopen' : 'Request changes'}
+          {status === 'ACCEPTED' ? 'Reopen' : 'Push to Vendor'}
         </Button>
       </span>
       {action && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-navy-900/40 p-4" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <div role="dialog" aria-modal="true" data-testid="review-dialog" className="w-full max-w-md rounded-lg bg-white p-3 shadow-xl">
-            <h2 className="text-base font-semibold text-navy-900">{action === 'approve' ? 'Approve this workbook?' : status === 'SUBMITTED' ? 'Request changes' : 'Reopen this workbook'}</h2>
+            <h2 className="text-base font-semibold text-navy-900">{action === 'approve' ? 'Approve this workbook?' : status === 'SUBMITTED' ? 'Push to Vendor' : 'Reopen this workbook'}</h2>
             <p className="mt-1 text-sm text-navy-600">
               {action === 'approve' ? 'It stays read-only for the vendor.' : 'The vendor can edit again. Everything they entered so far is kept, and the next submission becomes a new round.'}
             </p>
