@@ -115,6 +115,10 @@ export function LiveConfigPage() {
               <input type="checkbox" data-testid="hide-vendor-tints" checked={form.hideVendorTints} onChange={(e) => set('hideVendorTints', e.target.checked)} />
               Hide tints from vendors (untick to show tints to vendors too)
             </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="hide-admin-tint" checked={form.hideAdminColumnTint} onChange={(e) => set('hideAdminColumnTint', e.target.checked)} />
+              Hide the Admin column colour from vendors (the Admin comment cells stay white for them; the heading keeps its colour)
+            </label>
           </div>
         </Card>
         <Card title="Blinking">

@@ -259,6 +259,7 @@ export class SheetController {
     this.adminColour = appSettings.adminColour;
     this.vendorColour = appSettings.vendorColour;
     this.hideVendorTints = appSettings.hideVendorTints;
+    this.hideAdminColumnTint = appSettings.hideAdminColumnTint;
     docs = docs.map((d) => normaliseDocument(d, this.centerWords));
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
@@ -821,7 +822,7 @@ export class SheetController {
           } else if (added) {
             // An added Admin / vendor column: white until something is written, then the Config colour (the same in every view).
             const has = val !== undefined && val !== null && val !== '';
-            range.setBackground(has && !(colMeta?.vendorComment && this.vendorTintsHidden()) ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
+            range.setBackground(has && !(colMeta?.vendorComment && this.vendorTintsHidden()) && !(colMeta?.adminReview && this.o.mode === 'vendor' && !this.o.adminView && this.hideAdminColumnTint) ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
             range.setFontColor(TEXT_ON_FILL);
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
           // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
@@ -944,6 +945,7 @@ export class SheetController {
   private touchedSheet = '';
   /** A vendor (not the Admin looking at the vendor's workbook) sees only the master's yellow changes, not the tints of their own work. */
   private hideVendorTints = true;
+  private hideAdminColumnTint = true;
   private vendorTintsHidden(): boolean {
     return this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints;
   }
