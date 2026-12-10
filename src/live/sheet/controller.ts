@@ -309,6 +309,7 @@ export class SheetController {
     for (const d of this.disposers) d.dispose();
     this.disposers = [];
     for (const d of [...this.guideDisposers, ...this.touchedDisposers]) d.dispose();
+    this.clearTouchedCells();
     clearTimeout(this.guideTimer);
     clearTimeout(this.touchedTimer);
     try {
@@ -713,8 +714,8 @@ export class SheetController {
     if (e.id === 'sheet.mutation.set-range-values' && e.params?.cellValue && !this.applyingStyle) {
       // Typing or pasting only changes the rows that were touched: fit just those, not the whole sheet.
       const rows = Object.keys(e.params.cellValue).map(Number).filter((n) => Number.isFinite(n));
-      if (rows.length) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId(), Math.min(...rows), Math.max(...rows));
-    } else if (/set-range-values|clear-selection|delete-range|insert-(row|col|range)|remove-(row|col)|move-(rows|cols|range)|set-style|set-text-wrap|merge|set-(bold|italic|underline|strike|font)|numfmt/i.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
+      if (rows.length && this.editNeedsFit(e.params?.subUnitId ?? this.activeSheetId(), e.params.cellValue)) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId(), Math.min(...rows), Math.max(...rows));
+    } else if (!this.applyingStyle && /set-range-values|clear-selection|delete-range|insert-(row|col|range)|remove-(row|col)|move-(rows|cols|range)|set-style|set-text-wrap|merge|set-(bold|italic|underline|strike|font)|numfmt/i.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
     if (/row-auto-height|row-is-auto-height|set-worksheet-row-height/.test(String(e.id))) return; // sizes are display only, never an edit
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
@@ -936,7 +937,16 @@ export class SheetController {
   private guideTimer: ReturnType<typeof setTimeout> | undefined;
   /** Changed cells per sheet as `${rowId}|${columnId}` (stable across reordering); persisted per user and sheet. */
   private touched = new Map<string, Set<string>>();
+  /** The frozen-area overlays (redrawn only when the frozen area or the sheet size changes). */
   private touchedDisposers: { dispose(): void }[] = [];
+  private touchedStaticSig = '';
+  private touchedSheet = '';
+  /** One overlay per tinted cell. Only the ones that changed are drawn or removed; every overlay costs the renderer a full pass. */
+  private touchedCells = new Map<string, { fill: string; d: { dispose(): void } }>();
+  private clearTouchedCells() {
+    for (const v of this.touchedCells.values()) v.d.dispose();
+    this.touchedCells.clear();
+  }
   private touchedTimer: ReturnType<typeof setTimeout> | undefined;
   private static readonly MAX_TINTED = 400;
 
@@ -1164,6 +1174,34 @@ export class SheetController {
     for (const [row, h] of need) if (h > (fSheet.getRowHeight(row) ?? 0)) fSheet.setRowHeightsForced(row, 1, Math.ceil(h));
   }
   private fitting = false;
+  /**
+   * A typed or pasted value only needs the row fitted again when it could change the row's height: it has a line break, rich text, may
+   * not fit on one line of its column, or the row is taller than one line now (it may shrink). Short text in a one-line row skips the
+   * two height changes (and the repaint each one costs).
+   */
+  private editNeedsFit(univerId: string, cellValue: Record<string, Record<string, any>>): boolean {
+    try {
+      const fs = this.fSheet(univerId);
+      if (!fs) return true;
+      for (const [rk, rowData] of Object.entries(cellValue ?? {})) {
+        const r = Number(rk);
+        if ((fs.getRowHeight(r) ?? 0) > SINGLE_LINE_MAX) return true;
+        for (const [ck, cell] of Object.entries(rowData ?? {})) {
+          if (!cell) continue;
+          if (!('v' in cell) && !cell.p) continue;
+          // The cell editor reports the typed text as rich text (v is null); it is turned into plain text right after, so measure the text.
+          const typed = typeof cell.p?.body?.dataStream === 'string' ? String(cell.p.body.dataStream).replace(/\r\n$/, '') : undefined;
+          const text = typed ?? (cell.v === null || cell.v === undefined ? '' : String(cell.v));
+          if (/[\r\n]/.test(text)) return true;
+          const width = fs.getColumnWidth(Number(ck)) ?? 0;
+          if (text.length * MERGED_CHAR_PX > Math.max(0, width - 10) * 0.8) return true;
+        }
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  }
   /** Index of the last row that holds anything (-1 for an empty sheet). */
   private lastUsedRow(univerId: string): number {
     const cd = (this.sheetData(univerId) as any)?.cellData as Record<string, Record<string, unknown> | undefined> | undefined;
@@ -1367,13 +1405,19 @@ export class SheetController {
   }
 
   /** The row and column of the active cell get a light tint; the cell itself a slightly stronger one. */
+  private guideKey = '';
   private paintGuides() {
-    for (const d of this.guideDisposers) d.dispose();
-    this.guideDisposers = [];
     if (this.destroyed) return;
     try {
       const fSheet = this.wb.getActiveSheet();
       const cell = fSheet.getSelection()?.getCurrentCell?.();
+      const data0 = cell ? this.sheetData(fSheet.getSheetId()) : undefined;
+      // Same cell on the same sheet as already drawn: nothing to do (each overlay costs the renderer a full pass).
+      const key = cell && data0 ? `${fSheet.getSheetId()}|${cell.actualRow}|${cell.actualColumn}|${data0.rowCount}|${data0.columnCount}` : '';
+      if (key && key === this.guideKey && this.guideDisposers.length) return;
+      for (const d of this.guideDisposers) d.dispose();
+      this.guideDisposers = [];
+      this.guideKey = key;
       if (!cell) return;
       const data = this.sheetData(fSheet.getSheetId());
       const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
@@ -1438,62 +1482,88 @@ export class SheetController {
    * light red for anyone else).
    */
   private paintTouched() {
-    for (const d of this.touchedDisposers) d.dispose();
-    this.touchedDisposers = [];
     if (this.destroyed) return;
     try {
       const fSheet = this.wb.getActiveSheet();
       const id = fSheet.getSheetId();
       const data = this.sheetData(id);
       const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
+      if (id !== this.touchedSheet) {
+        for (const d of this.touchedDisposers) d.dispose();
+        this.touchedDisposers = [];
+        this.touchedStaticSig = '';
+        this.clearTouchedCells();
+        this.touchedSheet = id;
+      }
       const frozenRows = Math.max(0, data.freeze?.ySplit ?? 0);
       const frozenCols = Math.max(0, data.freeze?.xSplit ?? 0);
       const bold = { stroke: '#1f2937', strokeWidth: 3 };
       // plain: the document colours its frozen cells itself (comparison view), so only the bold boundary lines are drawn.
       const shade = 'rgba(0, 0, 0, 0)'; // the frozen part has no colour of its own; only the bold boundary lines are drawn
-      if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
-      if (frozenCols > 0) {
-        // Same shade as the frozen rows: the boundary line spans the full height, the shade only the part below the frozen rows (no double shading in the corner).
-        this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: 'rgba(0, 0, 0, 0)' }));
-        if (data.rowCount > frozenRows) this.touchedDisposers.push(fSheet.getRange(frozenRows, 0, data.rowCount - frozenRows, frozenCols).highlight({ ...none, fill: shade }));
+      const sig = `${frozenRows}|${frozenCols}|${data.rowCount}|${data.columnCount}`;
+      if (sig !== this.touchedStaticSig) {
+        for (const d of this.touchedDisposers) d.dispose();
+        this.touchedDisposers = [];
+        this.touchedStaticSig = sig;
+        if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
+        if (frozenCols > 0) {
+          // Same shade as the frozen rows: the boundary line spans the full height, the shade only the part below the frozen rows (no double shading in the corner).
+          this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: 'rgba(0, 0, 0, 0)' }));
+          if (data.rowCount > frozenRows) this.touchedDisposers.push(fSheet.getRange(frozenRows, 0, data.rowCount - frozenRows, frozenCols).highlight({ ...none, fill: shade }));
+        }
       }
-      if (!this.showChanges && this.o.mode === 'admin') return;
-      const rowIdx = new Map<string, number>();
-      const colIdx = new Map<string, number>();
-      for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
-      for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
-      let n = 0;
-      const extra = this.extras.get(id);
-      for (const key of extra?.changed ?? []) {
-        const [rid, cid] = key.split('|') as [string, string];
-        const r = rowIdx.get(rid);
-        const c = colIdx.get(cid);
-        if (r === undefined || c === undefined) continue;
-        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue; // light-green words keep their own colour
-        if (n++ >= SheetController.MAX_TINTED) break;
-        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: readableTint('#ffee00', 0.7) }));
+      // The tints wanted now, then only the difference to what is drawn.
+      const want = new Map<string, { r: number; c: number; fill: string }>();
+      if (this.showChanges || this.o.mode !== 'admin') {
+        const rowIdx = new Map<string, number>();
+        const colIdx = new Map<string, number>();
+        for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
+        for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
+        let n = 0;
+        const extra = this.extras.get(id);
+        const okWord = (r: number, c: number) => isOkWord(fSheet.getRange(r, c, 1, 1).getValue());
+        for (const key of extra?.changed ?? []) {
+          const [rid, cid] = key.split('|') as [string, string];
+          const r = rowIdx.get(rid);
+          const c = colIdx.get(cid);
+          if (r === undefined || c === undefined) continue;
+          if (okWord(r, c)) continue; // light-green words keep their own colour
+          if (n++ >= SheetController.MAX_TINTED) break;
+          want.set(`0:${r},${c}`, { r, c, fill: readableTint('#ffee00', 0.7) });
+        }
+        // The Admin sees what the vendor wrote since the last decision, in the vendor's colour (server-side, so it shows on any device).
+        const vendorTint = readableTint(extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR, 0.85);
+        for (const key of extra?.edited ?? []) {
+          const [rid, cid] = key.split('|') as [string, string];
+          const r = rowIdx.get(rid);
+          const c = colIdx.get(cid);
+          if (r === undefined || c === undefined) continue;
+          if (okWord(r, c)) continue;
+          if (n++ >= SheetController.MAX_TINTED * 2) break;
+          want.set(`1:${r},${c}`, { r, c, fill: vendorTint });
+        }
+        const set = this.marksOf(id);
+        const own = readableTint(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
+        for (const key of set) {
+          const [rid, cid] = key.split('|') as [string, string];
+          const r = rowIdx.get(rid);
+          const c = colIdx.get(cid);
+          if (r === undefined || c === undefined) continue; // row or column no longer here
+          if (okWord(r, c)) continue;
+          if (n++ >= SheetController.MAX_TINTED * 2) break;
+          want.set(`2:${r},${c}`, { r, c, fill: own });
+        }
       }
-      // The Admin sees what the vendor wrote since the last decision, in the vendor's colour (server-side, so it shows on any device).
-      const vendorTint = readableTint(extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR, 0.85);
-      for (const key of extra?.edited ?? []) {
-        const [rid, cid] = key.split('|') as [string, string];
-        const r = rowIdx.get(rid);
-        const c = colIdx.get(cid);
-        if (r === undefined || c === undefined) continue;
-        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue;
-        if (n++ >= SheetController.MAX_TINTED * 2) break;
-        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: vendorTint }));
+      for (const [k, v] of this.touchedCells) {
+        const w = want.get(k);
+        if (!w || w.fill !== v.fill) {
+          v.d.dispose();
+          this.touchedCells.delete(k);
+        }
       }
-      const set = this.marksOf(id);
-      const own = readableTint(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
-      for (const key of set) {
-        const [rid, cid] = key.split('|') as [string, string];
-        const r = rowIdx.get(rid);
-        const c = colIdx.get(cid);
-        if (r === undefined || c === undefined) continue; // row or column no longer here
-        if (isOkWord(fSheet.getRange(r, c, 1, 1).getValue())) continue;
-        if (n++ >= SheetController.MAX_TINTED * 2) break;
-        this.touchedDisposers.push(fSheet.getRange(r, c, 1, 1).highlight({ ...none, fill: own }));
+      for (const [k, w] of want) {
+        if (this.touchedCells.has(k)) continue;
+        this.touchedCells.set(k, { fill: w.fill, d: fSheet.getRange(w.r, w.c, 1, 1).highlight({ ...none, fill: w.fill }) });
       }
     } catch (err) {
       if (import.meta.env.DEV) console.error('change tint failed', err);
