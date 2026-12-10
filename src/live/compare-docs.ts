@@ -31,7 +31,7 @@ export function deeper(hex: string, by = 0.1): string {
 export const EDITED_BG = '#fff59d';
 export const CHANGED_BG = '#fff466';
 const GRID_LINE = '#94a3b8';
-const BLOCK_LINE = '#475569';
+const BLOCK_LINE = '#1e293b';
 
 const text = (v: CompareValue) => (v === null ? '' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' ? v.toLocaleString() : v);
 
@@ -219,6 +219,15 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
       }
       heights.push(Math.max(24, lines * LINE_H + 8));
     });
+
+    // The line between vendors is drawn from both sides: the left edge of a vendor's first column and the right edge of the column
+    // before it (a thin neighbouring border can otherwise win over it).
+    const blockLine = { s: 8, cl: { rgb: BLOCK_LINE } };
+    for (const cell of cells) {
+      if (cell.c < F - 1 || (cell.c + 1 - F) % B !== 0 || !cell.s) continue;
+      const st = styles[cell.s];
+      if (st) cell.s = sty(st, { bd: { ...(st.bd ?? {}), r: blockLine } });
+    }
 
     const rows: DocRow[] = Array.from({ length: rowsOut.length + H }, (_, i) => ({ id: `${g.sheetId}:r${i}`, height: heights[i] ?? null, vendorEditable: false, isRequired: false, allowVendorDelete: false, isLocked: true }));
     const merges: { r1: number; r2: number; c1: number; c2: number }[] = [];
