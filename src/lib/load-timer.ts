@@ -47,3 +47,36 @@ export function stageReport(): string {
   parts.push(`display ${Math.max(0, (performance.now() - prev) / 1000).toFixed(1)}`);
   return parts.join(' · ');
 }
+
+/** The last workbook opening times, kept on this device for the Admin's Activity log page. */
+export interface LoadLogEntry {
+  at: string;
+  page: string;
+  took: number;
+  detail: string;
+}
+const LOAD_LOG_KEY = 'bhq-load-log';
+export function recordLoad(entry: LoadLogEntry): void {
+  try {
+    const list = readLoadLog();
+    list.unshift(entry);
+    localStorage.setItem(LOAD_LOG_KEY, JSON.stringify(list.slice(0, 30)));
+  } catch {
+    /* private mode: just not kept */
+  }
+}
+export function readLoadLog(): LoadLogEntry[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOAD_LOG_KEY) ?? '[]');
+    return Array.isArray(v) ? (v as LoadLogEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+export function clearLoadLog(): void {
+  try {
+    localStorage.removeItem(LOAD_LOG_KEY);
+  } catch {
+    /* ignore */
+  }
+}

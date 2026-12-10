@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi, type ActivityItem } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { clearLoadLog, readLoadLog } from '@/lib/load-timer';
 import { ErrorNote, SelectField, formatDate } from './ui';
 import { SortTh } from '@/components/ui/SortHeader';
 import { useSort, type SortKey } from '@/lib/use-sort';
@@ -225,9 +226,38 @@ export function LiveActivityPage() {
           )}
         </Card>
       </div>
+      <OpeningTimes />
       <p className="mt-3 text-xs text-navy-500">
         Working time counts only time with real keyboard/mouse activity in the workbook; several open tabs are counted once. “Last closed” for a browser that was shut down is the last moment the vendor was seen online.
       </p>
+    </div>
+  );
+}
+
+/** Admin: how long this device took to open workbooks, and where the time went (kept on this device only). */
+function OpeningTimes() {
+  const [log, setLog] = useState(readLoadLog);
+  return (
+    <div className="mt-4">
+      <Card title="Workbook opening times (this device)">
+        {log.length === 0 ? (
+          <p className="px-3 py-3 text-sm text-navy-500">Nothing recorded yet. Open a workbook as Admin and its opening time is listed here.</p>
+        ) : (
+          <div className="px-3 py-2" data-testid="load-log">
+            <ul className="divide-y divide-navy-100 text-xs text-navy-700">
+              {log.map((e, i) => (
+                <li key={`${e.at}-${i}`} className="py-1">
+                  <span className="font-semibold text-navy-900">{formatDate(e.at)}</span> · {e.page} · <span className="font-semibold">Loaded in {e.took.toFixed(1)} s</span>
+                  <span className="block text-navy-600">{e.detail}</span>
+                </li>
+              ))}
+            </ul>
+            <Button size="sm" variant="ghost" onClick={() => { clearLoadLog(); setLog([]); }}>
+              Clear this list
+            </Button>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }
