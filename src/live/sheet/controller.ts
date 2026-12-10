@@ -273,7 +273,8 @@ export class SheetController {
     void (document as any).fonts?.ready?.then(() => !this.destroyed && this.autofitRows(this.activeSheetId()));
     // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
     for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
-    for (const id of this.states.keys()) this.refreshHeaders(id);
+    this.refreshHeaders(this.activeSheetId());
+    this.ensureValidation(this.activeSheetId());
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
     this.unregister = registerPending({ flush: () => this.flush(), hasUnsynced: () => this.hasUnsavedChanges() });
     if (this.staleKeys.length) this.o.onStale?.(this.staleKeys.length);
@@ -380,7 +381,7 @@ export class SheetController {
     }
     this.lastSheetOrder = docs.map((d) => d.sheetId);
     this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets });
-    for (const doc of docs) this.refreshValidation(doc.sheetId);
+    // Dropdown rules are drawn for a sheet the first time it is shown (ActiveSheetChanged), not for all of them while opening.
     return restored;
   }
 
@@ -674,6 +675,7 @@ export class SheetController {
     on(E.SelectionChanged, () => this.reportSelection());
     on(E.ActiveSheetChanged, () => {
       this.fitSheetOnce(this.activeSheetId());
+      this.ensureValidation(this.activeSheetId());
       this.refreshHeaders(this.activeSheetId());
       this.reportSelection();
       this.scheduleGuides();
@@ -1105,7 +1107,11 @@ export class SheetController {
         this.fitScheduled.delete(univerId);
       }
     };
-    setTimeout(() => run(false), 0);
+    // First the rows on screen (quick), then the whole sheet a moment later.
+    setTimeout(() => {
+      if (this.destroyed || !this.activeIs(univerId)) return;
+      this.autofitRows(univerId, 0, 60);
+    }, 0);
     setTimeout(() => run(true), 700);
   }
   private activeIs(univerId: string) {
@@ -1882,9 +1888,14 @@ export class SheetController {
 
   // ================================================================ validation dropdowns
   /** Redraws dropdown lists from the column/cell settings. The settings, not the drawn rules, are what is saved. */
+  private validated = new Set<string>();
+  private ensureValidation(univerId: string) {
+    if (univerId && !this.validated.has(univerId)) this.refreshValidation(univerId);
+  }
   refreshValidation(univerId: string) {
     const fs = this.fSheet(univerId);
     if (!fs?.getDataValidations) return;
+    this.validated.add(univerId);
     this.applyingValidation = true;
     try {
       for (const rule of fs.getDataValidations()) rule.delete();
