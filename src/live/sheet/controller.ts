@@ -821,7 +821,7 @@ export class SheetController {
           } else if (added) {
             // An added Admin / vendor column: white until something is written, then the Config colour (the same in every view).
             const has = val !== undefined && val !== null && val !== '';
-            range.setBackground(has ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
+            range.setBackground(has && !(colMeta?.vendorComment && this.vendorTintsHidden()) ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
             range.setFontColor(TEXT_ON_FILL);
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
           // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
@@ -944,6 +944,9 @@ export class SheetController {
   private touchedSheet = '';
   /** A vendor (not the Admin looking at the vendor's workbook) sees only the master's yellow changes, not the tints of their own work. */
   private hideVendorTints = true;
+  private vendorTintsHidden(): boolean {
+    return this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints;
+  }
   /** One overlay per tinted cell. Only the ones that changed are drawn or removed; every overlay costs the renderer a full pass. */
   private touchedCells = new Map<string, { sig: string; d: { dispose(): void } }>();
   /** Tinted cells -> the fewest rectangles (a column of 70 identical tints is ONE overlay). One overlay per cell made a sheet with 70 tints take many seconds to open. */
@@ -1588,7 +1591,7 @@ export class SheetController {
           if (n++ >= SheetController.MAX_TINTED) break;
           wantCells.push({ layer: 0, r, c, fill: readableTint('#ffee00', 0.7) });
         }
-        const vendorView = this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints;
+        const vendorView = this.vendorTintsHidden();
         // The Admin sees what the vendor wrote since the last decision, in the vendor's colour (server-side, so it shows on any device).
         const vendorTint = readableTint(extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR, 0.85);
         for (const key of vendorView ? [] : (extra?.edited ?? [])) {

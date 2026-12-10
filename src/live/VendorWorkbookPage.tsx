@@ -18,9 +18,10 @@ import { PageMenu } from './PageMenu';
 import { CommentColumnButtons } from './CommentColumnButtons';
 import { paintReviewColumns, type Palette } from './compare-docs';
 import { ensureSettings } from '@/lib/app-settings';
-const paletteOf = async (): Promise<Palette> => {
+/** A vendor with "Hide tints from vendors" ticked sees what they type in their own column on white (the Admin always sees the Config colour). */
+const paletteOf = async (admin: boolean): Promise<Palette> => {
   const s = await ensureSettings();
-  return { vendor: s.vendorColour, admin: s.adminColour };
+  return { vendor: !admin && s.hideVendorTints ? '#ffffff' : s.vendorColour, admin: s.adminColour };
 };
 import { useWorkbookActivity } from './use-workbook-activity';
 import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
@@ -42,7 +43,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   useWorkbookActivity(id, !admin);
   const loaded = useLoad<Loaded>(async () => {
     // The workbook, the palette and every sheet are requested at the same time (one after another made 18 sheets take 18 round trips).
-    const [detail, palette] = await Promise.all([vapi.get(id), paletteOf()]);
+    const [detail, palette] = await Promise.all([vapi.get(id), paletteOf(admin)]);
     const fetched = await Promise.all(detail.workbook.sheets.map((sheet) => vapi.document(id, sheet.id)));
     const docs: LoadedDocument[] = [];
     const versions: Record<string, Map<string, number>> = {};
@@ -73,7 +74,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
     () => ({
       saveResponses: async (sheetId, edits, opts) => ({ versions: (await vapi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
       loadSheet: async (sheetId) => {
-        const palette = await paletteOf();
+        const palette = await paletteOf(admin);
         const d = (await vapi.document(id, sheetId)).document;
         const versions = new Map<string, number>();
         for (const c of d.cells) {
@@ -84,7 +85,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
         return { doc: paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config, edited: d.edited, changeColour: d.changeColour }, palette), versions };
       },
     }),
-    [id, vapi],
+    [id, vapi, admin],
   );
   const reload = useCallback(() => {
     setMissing(null);
