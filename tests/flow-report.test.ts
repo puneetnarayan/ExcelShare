@@ -217,6 +217,10 @@ describe('{{date}} in the added columns', () => {
     const vIdx = vdoc.columns.findIndex((c) => c.id === vCol.id);
     expect(vdoc.cells.some((c) => c.c === vIdx && typeof c.v === 'string' && c.v.includes('dt:'))).toBe(false);
     await db.update(s.vendorResponses).set({ value: 'ok' }).where(eq(s.vendorResponses.masterColumnId, vCol.id));
+    // Text saved AFTER the only submission (a late edit) must not blank the date: it falls back to the first submission after the column was added.
+    await db.update(s.vendorResponses).set({ updatedAt: new Date(Date.now() + 10_800_000) }).where(eq(s.vendorResponses.masterColumnId, vCol.id));
+    const late = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
+    expect(late.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     await db.update(s.submissions).set({ reviewedAt: null, reopenedAt: null }).where(eq(s.submissions.vendorWorkbookId, wb.id)); // leave the data as the next test expects it
     expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
   });

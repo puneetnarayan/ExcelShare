@@ -232,7 +232,8 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       for (const [k, v] of vsId ? (responsesBySheet.get(vsId) ?? new Map()) : []) if (k.endsWith(`|${col.id}`)) work = Math.max(work, v.at);
       const added = col.addedAt ? new Date(col.addedAt).getTime() : col.changedAt ? new Date(col.changedAt).getTime() : 0;
       const from = Math.max(work, added);
-      const at = (submitTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= from);
+      const subs = submitTimes.get(p.vendorWorkbookId) ?? [];
+      const at = subs.find((t) => t >= from) ?? subs.find((t) => t >= added); // text saved after the last submission must not blank the date
       return at === undefined ? '' : stampText(new Date(at), settings);
     };
     // An Admin column's date is when the Admin approved / asked for changes on that vendor's submission (empty until then).

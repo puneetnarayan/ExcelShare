@@ -64,8 +64,10 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
     } else {
       // Written in the column: the submission that carried it. Nothing written: the first submission after the column was added.
       const written = colWork.get(c.id);
-      const base = Math.max(written ?? 0, addedAt.get(c.id) ?? (c.changedAt ? new Date(c.changedAt).getTime() : 0));
-      at = submitTimes.find((t) => t >= base);
+      const added = addedAt.get(c.id) ?? (c.changedAt ? new Date(c.changedAt).getTime() : 0);
+      // Text saved after the last submission (a late edit, or the Admin working in the vendor's file) must not blank the date: fall back to
+      // the first submission made after the column was added.
+      at = submitTimes.find((t) => t >= Math.max(written ?? 0, added)) ?? submitTimes.find((t) => t >= added);
     }
     const date = at !== undefined ? stampText(new Date(at), settings) : '';
     return { ...c, header: c.header.replace(/\{\{\s*date\s*\}\}/gi, date).replace(/\s+$/, '') };
