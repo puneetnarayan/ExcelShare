@@ -4,6 +4,7 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "regions": ["sin1"],
   "crons": [{ "path": "/api/admin/cron/notifications", "schedule": "0 3 * * *" }],
   "rewrites": [
     { "source": "/api/admin/:path*", "destination": "/api/admin/[...path]" },
