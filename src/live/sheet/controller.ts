@@ -1,6 +1,7 @@
 import type { ExportSheet } from '../../lib/export/types.js';
 import { OK_BG, OK_TEXT, isOkShorthand, isOkWord } from '../../../shared/ok-words.js';
 import { isCenterText, parseCenterTexts } from '../../../shared/schemas/settings.js';
+import { markStage } from '@/lib/load-timer';
 import { ensureSettings } from '../../lib/app-settings';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
@@ -230,6 +231,7 @@ export class SheetController {
 
   // ================================================================ lifecycle
   async init(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>) {
+    markStage('start');
     const [{ createUniver, LocaleType, mergeLocales }, core, coreEn, dv, dvEn, find, findEn] = await Promise.all([
       import('@univerjs/presets'),
       import('@univerjs/preset-sheets-core'),
@@ -243,6 +245,7 @@ export class SheetController {
       import('@univerjs/preset-sheets-find-replace/lib/index.css'),
     ]);
     if (this.destroyed) return;
+    markStage('engine code');
     const { univer, univerAPI } = createUniver({
       locale: LocaleType.EN_US,
       locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default) },
@@ -254,6 +257,7 @@ export class SheetController {
     });
     this.univer = univer;
     this.api = univerAPI;
+    markStage('engine setup');
     const appSettings = await ensureSettings();
     this.centerWords = parseCenterTexts(appSettings.centerTexts);
     this.adminColour = appSettings.adminColour;
@@ -261,8 +265,10 @@ export class SheetController {
     this.hideVendorTints = appSettings.hideVendorTints;
     this.hideAdminColumnTint = appSettings.hideAdminColumnTint;
     docs = docs.map((d) => normaliseDocument(d, this.centerWords));
+    markStage('settings');
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
+    markStage('sheets built');
     for (const d of docs) this.rememberDates(d);
     this.settleUntil = Date.now() + 1200;
     this.wire();
@@ -940,6 +946,11 @@ export class SheetController {
   /** Changed cells per sheet as `${rowId}|${columnId}` (stable across reordering); persisted per user and sheet. */
   private touched = new Map<string, Set<string>>();
   /** The frozen-area overlays (redrawn only when the frozen area or the sheet size changes). */
+  private tintInfo: { sheet: string; cells: number; rects: number; drawn: number; ms: number } | null = null;
+  /** Tinted cells on the sheet last painted, how many rectangles they became, and how long drawing the new ones took (ms). */
+  tintStats() {
+    return this.tintInfo;
+  }
   private touchedDisposers: { dispose(): void }[] = [];
   private touchedStaticSig = '';
   private touchedSheet = '';
@@ -1632,11 +1643,16 @@ export class SheetController {
           this.touchedCells.delete(g);
         }
       }
+      const t0 = performance.now();
+      let drawn = 0;
       for (const [g, grp] of wantGroups) {
         if (this.touchedCells.has(g)) continue;
         const ranges = grp.rects.map((x) => fSheet.getRange(x.r1, x.c1, x.r2 - x.r1 + 1, x.c2 - x.c1 + 1));
         this.touchedCells.set(g, { sig: grp.sig, d: fSheet.highlightRanges(ranges, { ...none, fill: grp.fill }) });
+        drawn += ranges.length;
       }
+      // For the Admin's "Loaded in" details: how many cells are tinted on this sheet, as how many rectangles, and what drawing them cost.
+      this.tintInfo = { sheet: id, cells: wantCells.length, rects: [...wantGroups.values()].reduce((a, g) => a + g.rects.length, 0), drawn, ms: Math.round(performance.now() - t0) };
     } catch (err) {
       if (import.meta.env.DEV) console.error('change tint failed', err);
     }

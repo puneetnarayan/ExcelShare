@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useClickAway } from '@/lib/use-click-away';
 import { formatDateTime } from '@shared/format-datetime';
 import { Button } from '@/components/ui/Button';
-import { secondsSincePress } from '@/lib/load-timer';
+import { resetStages, secondsSincePress, stageReport } from '@/lib/load-timer';
 import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
 import { ConfigPanel } from './ConfigPanel';
@@ -92,6 +92,8 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [ready, setReady] = useState(false);
   // Admin only: how long it took from pressing the link to seeing the workbook.
   const [loadedIn, setLoadedIn] = useState<number | null>(null);
+  // Admin only: where that time went, and how many cells are tinted on the sheet shown.
+  const [loadDetail, setLoadDetail] = useState('');
   // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
   const [toolsOpen, setToolsOpen] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
@@ -150,6 +152,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
     });
     controller.current = c;
     let cancelled = false;
+    resetStages();
     c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs, vendorVersions)
       .then(() => {
         if (cancelled) return;
@@ -159,6 +162,14 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         setPanelController(c);
         const took = secondsSincePress();
         setLoadedIn(took);
+        const stages = stageReport(); // taken now, so the later refresh does not count the waiting time as "display"
+        const detail = () => {
+          const t = c.tintStats();
+          return `${stages}${t ? ` · tints: ${t.cells} cells in ${t.rects} rectangles, drawn in ${t.ms} ms` : ''}`;
+        };
+        setLoadDetail(detail());
+        // The tints are drawn a moment after the sheet is shown; refresh the line once they are.
+        setTimeout(() => !cancelled && setLoadDetail(detail()), 2500);
         onLoaded?.(took);
         setReady(true);
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
@@ -332,6 +343,11 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           {auth.status === 'authenticated' && auth.user.role === 'ADMIN' && loadedIn !== null && (
             <span data-testid="load-time" className="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-navy-900 ring-1 ring-orange-300" title="Time from pressing the link to the workbook being displayed">
               ⏱ Loaded in {loadedIn.toFixed(1)} s
+            </span>
+          )}
+          {auth.status === 'authenticated' && auth.user.role === 'ADMIN' && loadDetail && (
+            <span data-testid="load-detail" className="max-w-[28rem] text-[11px] leading-tight text-navy-600" title="Seconds spent in each step of opening this workbook">
+              {loadDetail}
             </span>
           )}
           <Button
