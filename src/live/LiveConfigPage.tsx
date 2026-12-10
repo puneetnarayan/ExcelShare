@@ -108,6 +108,15 @@ export function LiveConfigPage() {
             <p className="text-xs text-navy-600">Looks like: <strong data-testid="stamp-sample">{stampText(now, form)}</strong></p>
           </div>
         </Card>
+        <Card title="Tints (changed cells)">
+          <div className="space-y-2 p-3 text-sm">
+            <p className="text-xs text-navy-500">Cells that were changed are tinted. The Admin always sees every tint. Ticked: vendors see no tints of their own work, only the few yellow cells the master changed after the sheet was allotted. Showing every tint to vendors makes sheets with many changes slower to open.</p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="hide-vendor-tints" checked={form.hideVendorTints} onChange={(e) => set('hideVendorTints', e.target.checked)} />
+              Hide tints from vendors (untick to show tints to vendors too)
+            </label>
+          </div>
+        </Card>
         <Card title="Blinking">
           <div className="space-y-2 p-3 text-sm">
             <p className="text-xs text-navy-500">Texts such as “Syncing…” and “Saved on this device · syncing soon”, and buttons that are working (“Publishing…”, “Assigning…”), blink while they work. Normally they beat slowly like a heart.</p>

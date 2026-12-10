@@ -258,6 +258,7 @@ export class SheetController {
     this.centerWords = parseCenterTexts(appSettings.centerTexts);
     this.adminColour = appSettings.adminColour;
     this.vendorColour = appSettings.vendorColour;
+    this.hideVendorTints = appSettings.hideVendorTints;
     docs = docs.map((d) => normaliseDocument(d, this.centerWords));
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
@@ -941,6 +942,8 @@ export class SheetController {
   private touchedDisposers: { dispose(): void }[] = [];
   private touchedStaticSig = '';
   private touchedSheet = '';
+  /** A vendor (not the Admin looking at the vendor's workbook) sees only the master's yellow changes, not the tints of their own work. */
+  private hideVendorTints = true;
   /** One overlay per tinted cell. Only the ones that changed are drawn or removed; every overlay costs the renderer a full pass. */
   private touchedCells = new Map<string, { sig: string; d: { dispose(): void } }>();
   /** Tinted cells -> the fewest rectangles (a column of 70 identical tints is ONE overlay). One overlay per cell made a sheet with 70 tints take many seconds to open. */
@@ -1585,9 +1588,10 @@ export class SheetController {
           if (n++ >= SheetController.MAX_TINTED) break;
           wantCells.push({ layer: 0, r, c, fill: readableTint('#ffee00', 0.7) });
         }
+        const vendorView = this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints;
         // The Admin sees what the vendor wrote since the last decision, in the vendor's colour (server-side, so it shows on any device).
         const vendorTint = readableTint(extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR, 0.85);
-        for (const key of extra?.edited ?? []) {
+        for (const key of vendorView ? [] : (extra?.edited ?? [])) {
           const [rid, cid] = key.split('|') as [string, string];
           const r = rowIdx.get(rid);
           const c = colIdx.get(cid);
@@ -1598,7 +1602,7 @@ export class SheetController {
         }
         const set = this.marksOf(id);
         const own = readableTint(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
-        for (const key of set) {
+        for (const key of vendorView ? [] : set) {
           const [rid, cid] = key.split('|') as [string, string];
           const r = rowIdx.get(rid);
           const c = colIdx.get(cid);

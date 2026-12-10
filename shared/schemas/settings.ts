@@ -16,6 +16,8 @@ export interface AppSettings {
   centerTexts: string;
   /** Blinking status texts and busy buttons ("Syncing…", "Publishing…") blink fast instead of beating slowly like a heart. */
   fastBlink: boolean;
+  /** Vendors do not see the changed-cell tints of their own work (only the few yellow cells the master changed). The Admin always sees every tint. */
+  hideVendorTints: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -26,6 +28,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dateOnly: false,
   centerTexts: 'Noted; Agreed; Accepted; Accepted for compliance',
   fastBlink: false,
+  hideVendorTints: true,
 };
 
 /** "Noted; Agreed" -> ["noted", "agreed"]: trimmed, lower-cased, without empty or repeated entries. */
@@ -58,6 +61,7 @@ export const appSettingsSchema = z.object({
   dateOnly: z.boolean(),
   centerTexts: z.string().max(500, 'Keep the list under 500 characters'),
   fastBlink: z.boolean().default(false),
+  hideVendorTints: z.boolean().default(true),
 });
 
 /** Merges a stored (possibly partial or invalid) object over the defaults. */
@@ -72,5 +76,6 @@ export function withDefaults(stored: unknown): AppSettings {
     dateOnly: typeof o.dateOnly === 'boolean' ? o.dateOnly : DEFAULT_SETTINGS.dateOnly,
     centerTexts: typeof o.centerTexts === 'string' ? o.centerTexts.slice(0, 500) : DEFAULT_SETTINGS.centerTexts,
     fastBlink: typeof o.fastBlink === 'boolean' ? o.fastBlink : DEFAULT_SETTINGS.fastBlink,
+    hideVendorTints: typeof o.hideVendorTints === 'boolean' ? o.hideVendorTints : DEFAULT_SETTINGS.hideVendorTints,
   };
 }
