@@ -446,7 +446,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           <div ref={host} data-testid="univer-host" data-tools={toolsOpen ? 'open' : 'closed'} className="absolute inset-0" />
           {notice && (
             // An overlay, not a banner: a banner would push the grid down and move the column headers under the pointer.
-            <div role="status" data-testid="engine-notice" className="pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[90%] -translate-x-1/2 rounded-md bg-navy-900/90 px-3 py-2 text-sm text-white shadow-lg">
+            <div role="status" data-testid="engine-notice" className="pointer-events-none absolute top-2 left-1/2 z-50 max-w-[90%] -translate-x-1/2 rounded-md bg-navy-900/90 px-3 py-2 text-sm text-white shadow-lg">
               {notice}
             </div>
           )}
