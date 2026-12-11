@@ -9,7 +9,7 @@ dotnet publish "$root/host/PnDragHost/PnDragHost.csproj" -c Release -r win-x64 -
 rm -f "$dist"/*.pdb
 cp -r "$root/extension" "$dist/extension"
 rm -rf "$dist/extension/test-results"
-cp "$root/scripts/install.ps1" "$root/scripts/uninstall.ps1" "$root/scripts/run-e2e.ps1" "$dist/scripts/"
+cp "$root"/scripts/*.ps1 "$root"/scripts/*.bat "$dist/scripts/"; rm -f "$dist/scripts/build.ps1"
 cp "$root/README.md" "$dist/README.md"; cp -r "$root/docs" "$dist/docs"
 (cd "$root/dist" && rm -f "PN-Outlook-DragDrop-$ver.zip" && python3 - <<PY
 import zipfile, os

@@ -17,10 +17,10 @@ $cases = @(
   @{ n='A4 CF_HDROP 1 file';        a=@('--selftest-explorer','--mode','hdrop','--files','1') }
 )
 if (-not $SkipChrome) { $cases += @(
-  @{ n='B1 chrome 1 file';          a=@('--e2e-chrome','--files','1') },
-  @{ n='B2 chrome 2 files';         a=@('--e2e-chrome','--files','2') },
-  @{ n='B3 chrome duplicate names'; a=@('--e2e-chrome','--files','2','--dup') },
-  @{ n='B4 chrome 100 MB';          a=@('--e2e-chrome','--files','1','--len','104857600') }
+  @{ n='B1 chrome 1 file';          a=@('--e2e-chrome','--files','1','--mode','hdrop') },
+  @{ n='B2 chrome 2 files';         a=@('--e2e-chrome','--files','2','--mode','hdrop') },
+  @{ n='B3 chrome duplicate names'; a=@('--e2e-chrome','--files','2','--dup','--mode','hdrop') },
+  @{ n='B4 chrome 100 MB';          a=@('--e2e-chrome','--files','1','--len','104857600','--mode','hdrop') }
 ) }
 $all = @()
 foreach ($c in $cases) {

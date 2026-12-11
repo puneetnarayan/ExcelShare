@@ -4,6 +4,8 @@
   if (window.__pnDragIso) return; window.__pnDragIso = true;
   const LOG = (...a) => console.debug('[PN DragDrop]', ...a);
   const MAX_CACHE = 300 * 1024 * 1024, DRAG_PX = 3;
+  // 'hdrop' = real temp files (works with Explorer and web/desktop drop targets). 'virtual' = in-memory virtual files (Explorer only, no disk).
+  const DRAG_MODE = 'hdrop';
 
   // -------- messaging to the background worker -> native host
   let epoch = -1;
@@ -174,12 +176,12 @@
       if (!gest.down) { toast('Released before the attachment was ready - try again'); return; }
       const names = entries.map(e => e.name).join(', ');
       LOG('native drag', names);
-      const r = await client.startDrag(entries.map(e => e.id), 'virtual');
+      const r = await client.startDrag(entries.map(e => e.id), DRAG_MODE);
       LOG('drag result', r);
       if (r.status === 'button_not_down') toast('Mouse button was released before the drag could start');
       else if (r.status === 'cancelled') { /* user pressed Esc or dropped outside: nothing to report */ }
       else if (r.status === 'error') toast('Drag failed: ' + (r.detail || r.hr));
-      else if (r.status === 'dropped' && r.contentReads === 0) toast('Dropped, but the target did not read the file');
+      else if (r.status === 'dropped_rejected') toast('The drop target did not accept the file');
     } catch (err) {
       LOG('drag error', err.code, err.message);
       const msg = {

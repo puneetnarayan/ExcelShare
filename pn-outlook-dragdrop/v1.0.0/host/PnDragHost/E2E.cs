@@ -34,7 +34,7 @@ internal static class E2E
                     Console.WriteLine(Convert.ToHexString(SHA256.HashData(Payload.Generate(uint.Parse(a[1]), int.Parse(a[2])))).ToLowerInvariant());
                     return 0;
                 case "--selftest-explorer": return SelfTestExplorer(Opt("--mode", "virtual"), int.Parse(Opt("--files", "1")), int.Parse(Opt("--len", "3000000")));
-                case "--e2e-chrome": return ChromeE2E(Opt("--mode", "virtual"), int.Parse(Opt("--files", "1")), int.Parse(Opt("--len", "3000000")), Opt("--chrome", ""), a.Contains("--dup"));
+                case "--e2e-chrome": return ChromeE2E(Opt("--mode", "hdrop"), int.Parse(Opt("--files", "1")), int.Parse(Opt("--len", "3000000")), Opt("--chrome", ""), a.Contains("--dup"));
                 default: Console.Error.WriteLine("unknown option " + cmd); return 2;
             }
         }

@@ -30,7 +30,7 @@ public sealed class DragEngine
     readonly List<(FileDataObject obj, DateTime until)> _lingering = new();
     readonly List<System.Threading.Timer> _timers = new();
     uint _tid; readonly ManualResetEventSlim _ready = new();
-    public static readonly TimeSpan Linger = TimeSpan.FromSeconds(120);
+    public static readonly TimeSpan Linger = TimeSpan.FromMinutes(10); // web targets may read the temp file lazily after the drop
     const uint WM_CLEANUP = W.WM_APP + 1;
 
     public DragEngine()

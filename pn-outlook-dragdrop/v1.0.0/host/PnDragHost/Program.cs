@@ -63,6 +63,7 @@ public static class Program
     {
         _out = Console.OpenStandardOutput();
         var input = Console.OpenStandardInput();
+        SweepStaleTempDirs();
         _engine = new DragEngine();
         try
         {
@@ -80,6 +81,17 @@ public static class Program
         }
         finally { Store.Clear(); _engine.Shutdown(); }
         return 0;
+    }
+
+    /// <summary>Remove temp folders left by a crashed/killed helper (older than 1 hour).</summary>
+    static void SweepStaleTempDirs()
+    {
+        try
+        {
+            foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "PnDragHost-*"))
+                if (Directory.GetCreationTimeUtc(d) < DateTime.UtcNow.AddHours(-1)) try { Directory.Delete(d, true); } catch { }
+        }
+        catch { }
     }
 
     static void Handle(JsonObject m, string? req)

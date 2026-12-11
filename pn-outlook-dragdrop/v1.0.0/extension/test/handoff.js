@@ -1,6 +1,6 @@
 // Test 1B harness: cards with draggable=true (like Outlook's own cards may be) -> Chrome mouse gesture -> native OLE drag.
 const q = new URLSearchParams(location.search);
-const N = +(q.get('n') || 1), LEN = +(q.get('len') || 3000000), MODE = q.get('mode') || 'virtual', DUP = q.has('dup');
+const N = +(q.get('n') || 1), LEN = +(q.get('len') || 3000000), MODE = q.get('mode') || 'hdrop', DUP = q.has('dup');
 const logEl = document.getElementById('log');
 const log = (...a) => { logEl.textContent += a.join(' ') + '\n'; logEl.scrollTop = 1e9; };
 let epoch = -1;
