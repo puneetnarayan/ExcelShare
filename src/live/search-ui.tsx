@@ -67,7 +67,7 @@ export function SearchField({
         autoComplete="off"
         spellCheck={false}
         autoFocus={autoFocus}
-        placeholder="Search…  ( / )"
+        placeholder="Search for uploaded files  ( / )"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onFocus={onFocus}

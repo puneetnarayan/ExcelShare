@@ -2,6 +2,7 @@ import type { ExportSheet } from '../../lib/export/types.js';
 import { OK_BG, OK_TEXT, isOkShorthand, isOkWord } from '../../../shared/ok-words.js';
 import { isCenterText, parseCenterTexts } from '../../../shared/schemas/settings.js';
 import { markStage } from '@/lib/load-timer';
+import { matchesSearch, parseSearch } from '../../../shared/search-query.js';
 import { ensureSettings } from '../../lib/app-settings';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
@@ -714,6 +715,7 @@ export class SheetController {
     }
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
     if (e?.type !== 2) return;
+    if (this.rowFilterBusy) return; // hiding/showing rows for the filter box is a view change, never an edit
     // The cell editor (opened just by moving onto a cell) reports its own text-editor mutations: not a change to the sheet. A typed edit
     // counts when it is committed (sheet.mutation.set-range-values).
     if (String(e.id).startsWith('doc.')) return;
@@ -1515,6 +1517,58 @@ export class SheetController {
       this.paintTouched();
     }
     return cleared;
+  }
+
+  /** True while setRowFilter hides or shows rows, so those view changes are not taken for edits. */
+  private rowFilterBusy = false;
+  /**
+   * The "Filter within view" box: on every sheet of the workbook, rows (below the frozen header rows) with no cell that holds the
+   * typed words are hidden. Words are ANDed, OR between words ORs them. An empty text shows every row again. Display only: nothing is
+   * saved and no cell changes. Returns how many rows match on the active sheet (all rows when the text is empty).
+   */
+  setRowFilter(text: string): number {
+    const parsed = parseSearch(text);
+    const on = parsed.groups.some((g) => g.length > 0);
+    let activeMatches = 0;
+    this.rowFilterBusy = true;
+    try {
+      const active = this.activeSheetId();
+      for (const fs of this.wb.getSheets() as any[]) {
+        const id: string = fs.getSheetId();
+        const data = this.sheetData(id);
+        if (!data) continue;
+        const head = Math.max(0, data.freeze?.ySplit ?? 0);
+        const total = data.rowCount ?? 0;
+        if (total <= head) continue;
+        fs.showRows(head, total - head);
+        let matches = 0;
+        let runStart = -1;
+        const flush = (end: number) => {
+          if (runStart >= 0) fs.hideRows(runStart, end - runStart);
+          runStart = -1;
+        };
+        for (let r = head; r < total; r++) {
+          let hit = !on;
+          if (on) {
+            const row = data.cellData?.[r] as Record<string, { v?: unknown }> | undefined;
+            const hay = row ? Object.values(row).map((c) => (c?.v === undefined || c?.v === null ? '' : String(c.v))).join(' ') : '';
+            hit = hay.trim() !== '' && matchesSearch(parsed, hay);
+          }
+          if (hit) {
+            matches++;
+            flush(r);
+          } else if (runStart < 0) runStart = r;
+        }
+        flush(total);
+        if (id === active) activeMatches = matches;
+      }
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('row filter failed', err);
+    } finally {
+      this.rowFilterBusy = false;
+    }
+    this.scheduleAutofit(this.activeSheetId());
+    return activeMatches;
   }
 
   /** Opens Univer's own find dialog (also Ctrl+F). */

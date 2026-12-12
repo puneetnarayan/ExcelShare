@@ -235,6 +235,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
     <div ref={root} className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
       <div className="flex flex-wrap items-center gap-1 border-b border-navy-100 bg-white px-1.5 py-0 lg:flex-nowrap">
         {toolbarLeading}
+        <FilterBox ready={ready} onFilter={(t) => controller.current?.setRowFilter(t) ?? 0} />
         <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]} ${['dirty', 'local', 'saving'].includes(state.phase) ? 'heartbeat' : ''}`}>
           {PHASE_TEXT[state.phase]}
           {state.phase === 'saved' && state.savedAt ? ` · ${formatDateTime(state.savedAt)}` : ''}
@@ -475,6 +476,43 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           </aside>
         )}
       </div>
+    </div>
+  );
+}
+
+/** "Filter within view for all sheets": hides the rows that do not hold the typed words, on every sheet tab. */
+function FilterBox({ ready, onFilter }: { ready: boolean; onFilter: (text: string) => number }) {
+  const [value, setValue] = useState('');
+  const [matches, setMatches] = useState<number | null>(null);
+  const apply = (v: string) => {
+    setValue(v);
+    setMatches(v.trim() ? onFilter(v) : (onFilter(''), null));
+  };
+  return (
+    <div className="relative w-44 transition-[width] focus-within:w-60" data-testid="view-filter">
+      <input
+        type="text"
+        aria-label="Filter within view for all sheets"
+        data-testid="view-filter-input"
+        autoComplete="off"
+        spellCheck={false}
+        disabled={!ready}
+        placeholder="Filter within view for all sheets"
+        title="Hides the rows that do not contain the words, on every sheet. Words are ANDed; use OR between words for either."
+        value={value}
+        onChange={(e) => apply(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') apply('');
+          e.stopPropagation();
+        }}
+        className="h-8 w-full rounded-md border border-navy-200 bg-white px-2 pr-14 text-sm text-navy-900 outline-none placeholder:text-navy-400 focus:bg-[#fff3b0]"
+      />
+      {value && (
+        <span className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1 text-[10px] text-navy-500">
+          {matches !== null && <span data-testid="view-filter-count">{matches}</span>}
+          <button type="button" aria-label="Clear filter" title="Clear filter" onClick={() => apply('')} className="px-0.5 text-xs text-navy-400 hover:text-navy-700">×</button>
+        </span>
+      )}
     </div>
   );
 }
