@@ -484,13 +484,10 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
 function FilterBox({ ready, onFilter }: { ready: boolean; onFilter: (text: string) => number }) {
   const [value, setValue] = useState('');
   const [matches, setMatches] = useState<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  // The rows are filtered shortly after the last keystroke, not on every key.
+  // The sheet on screen is filtered at once on every key; the other sheets follow, one per turn (a newer key cancels the rest).
   const apply = (v: string) => {
     setValue(v);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMatches(v.trim() ? onFilter(v) : (onFilter(''), null)), v.trim() ? 250 : 0);
+    setMatches(v.trim() ? onFilter(v) : (onFilter(''), null));
   };
   return (
     <div className="relative w-44 transition-[width] focus-within:w-60" data-testid="view-filter">
