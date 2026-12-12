@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "PN Outlook DragDrop",
+  "version": "1.0.0",
+  "description": "Drag attachments from Outlook on the web straight into Windows File Explorer (requires the PN native helper).",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA046y+PkiNhPsrAQ+kHwHNWRtr385rEuotre2reO7hdcd1OF8MVE3BsR81OehVVa1N81zE0rurCUqaVkDuON1qK5jyMvfVCSmuYrPamI2i/H7LL3ikp9+x86he8qleOI7b5RYbIm22YLHJotDgqe4Oq7eT4jMYFTXP2kXbu1p+K/d5xjFsdl4zy0tXzukTDLcPtnGeZfrKIW1Lygv9fLJmomRmaE/zwKz7Wov3sAZY0QuilGAztyeNOV1KwnuzNrKkEQmuYb3SMWLVrOz1tSkw7LAOpMVXMabt94KB8Yqexf8JrXKGoxFA1ztPlNNPlyRAIjSeIq8fQA46PAnepSRGQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging"],
+  "host_permissions": ["https://outlook.office.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://outlook.office.com/*"],
+      "js": ["content-main.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://outlook.office.com/*"],
+      "js": ["lib/names.js", "lib/drag-client.js", "content-isolated.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
