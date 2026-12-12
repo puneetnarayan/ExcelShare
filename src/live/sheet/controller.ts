@@ -1524,6 +1524,16 @@ export class SheetController {
   /** Rows the filter hides now, per sheet: only the difference to the new filter is applied, and only for the sheet on screen at once. */
   private filterHidden = new Map<string, Set<number>>();
   private filterRun = 0;
+  /** Puts the view back on the given sheet if filtering another sheet moved it. */
+  private stayOn(sheetId: string) {
+    try {
+      if (this.activeSheetId() === sheetId) return;
+      const back = (this.wb.getSheets() as any[]).find((x) => x.getSheetId() === sheetId);
+      if (back) this.wb.setActiveSheet(back);
+    } catch {
+      /* the sheet is gone: nothing to go back to */
+    }
+  }
   /**
    * The "Filter within view" box: on every sheet of the workbook, rows (below the frozen header rows) with no cell that holds the
    * typed words are hidden. Words are ANDed, OR between words ORs them. An empty text shows every row again. Display only: nothing is
@@ -1536,6 +1546,7 @@ export class SheetController {
     const run = ++this.filterRun;
     const snap = this.snapshotApi();
     const active = this.activeSheetId();
+    const start = active;
     const ids = (this.wb.getSheets() as any[]).map((fs) => fs.getSheetId() as string);
     ids.sort((x, y) => (x === active ? -1 : y === active ? 1 : 0));
     const apply = (id: string): number => {
@@ -1580,6 +1591,8 @@ export class SheetController {
       } finally {
         this.rowFilterBusy = false;
       }
+      // The view stays on the sheet the search was started in, whichever sheet was just filtered.
+      this.stayOn(start);
       this.filterHidden.set(id, hidden);
       return matches;
     };
