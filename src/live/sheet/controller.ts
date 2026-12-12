@@ -1521,54 +1521,78 @@ export class SheetController {
 
   /** True while setRowFilter hides or shows rows, so those view changes are not taken for edits. */
   private rowFilterBusy = false;
+  /** Rows the filter hides now, per sheet: only the difference to the new filter is applied, and only for the sheet on screen at once. */
+  private filterHidden = new Map<string, Set<number>>();
+  private filterRun = 0;
   /**
    * The "Filter within view" box: on every sheet of the workbook, rows (below the frozen header rows) with no cell that holds the
    * typed words are hidden. Words are ANDed, OR between words ORs them. An empty text shows every row again. Display only: nothing is
-   * saved and no cell changes. Returns how many rows match on the active sheet (all rows when the text is empty).
+   * saved and no cell changes. The sheet on screen is done first, the others one after another (each in its own turn, so typing stays
+   * smooth), and only rows whose state changes are touched. Returns how many rows match on the active sheet.
    */
   setRowFilter(text: string): number {
     const parsed = parseSearch(text);
     const on = parsed.groups.some((g) => g.length > 0);
-    let activeMatches = 0;
-    this.rowFilterBusy = true;
-    try {
-      const active = this.activeSheetId();
-      for (const fs of this.wb.getSheets() as any[]) {
-        const id: string = fs.getSheetId();
-        const data = this.sheetData(id);
-        if (!data) continue;
-        const head = Math.max(0, data.freeze?.ySplit ?? 0);
-        const total = data.rowCount ?? 0;
-        if (total <= head) continue;
-        fs.showRows(head, total - head);
-        let matches = 0;
-        let runStart = -1;
-        const flush = (end: number) => {
-          if (runStart >= 0) fs.hideRows(runStart, end - runStart);
-          runStart = -1;
-        };
-        for (let r = head; r < total; r++) {
-          let hit = !on;
-          if (on) {
-            const row = data.cellData?.[r] as Record<string, { v?: unknown }> | undefined;
-            const hay = row ? Object.values(row).map((c) => (c?.v === undefined || c?.v === null ? '' : String(c.v))).join(' ') : '';
+    const run = ++this.filterRun;
+    const snap = this.snapshotApi();
+    const active = this.activeSheetId();
+    const ids = (this.wb.getSheets() as any[]).map((fs) => fs.getSheetId() as string);
+    ids.sort((x, y) => (x === active ? -1 : y === active ? 1 : 0));
+    const apply = (id: string): number => {
+      const data = snap.sheets[id];
+      const fs = this.fSheet(id);
+      if (!data || !fs) return 0;
+      const head = Math.max(0, data.freeze?.ySplit ?? 0);
+      const total = data.rowCount ?? 0;
+      const before = this.filterHidden.get(id) ?? new Set<number>();
+      const hidden = new Set<number>();
+      let matches = 0;
+      for (let r = head; r < total; r++) {
+        let hit = !on;
+        if (on) {
+          const row = data.cellData?.[r] as Record<string, { v?: unknown }> | undefined;
+          if (row) {
+            let hay = '';
+            for (const c of Object.values(row)) if (c?.v !== undefined && c?.v !== null) hay += `${c.v} `;
             hit = hay.trim() !== '' && matchesSearch(parsed, hay);
           }
-          if (hit) {
-            matches++;
-            flush(r);
-          } else if (runStart < 0) runStart = r;
         }
-        flush(total);
-        if (id === active) activeMatches = matches;
+        if (hit) matches++;
+        else hidden.add(r);
       }
-    } catch (err) {
-      if (import.meta.env.DEV) console.error('row filter failed', err);
-    } finally {
-      this.rowFilterBusy = false;
-    }
-    this.scheduleAutofit(this.activeSheetId());
-    return activeMatches;
+      const runs = (want: (r: number) => boolean, act: (start: number, n: number) => void) => {
+        let start = -1;
+        for (let r = head; r <= total; r++) {
+          if (r < total && want(r)) {
+            if (start < 0) start = r;
+          } else if (start >= 0) {
+            act(start, r - start);
+            start = -1;
+          }
+        }
+      };
+      this.rowFilterBusy = true;
+      try {
+        runs((r) => before.has(r) && !hidden.has(r), (st, n) => fs.showRows(st, n));
+        runs((r) => hidden.has(r) && !before.has(r), (st, n) => fs.hideRows(st, n));
+      } catch (err) {
+        if (import.meta.env.DEV) console.error('row filter failed', err);
+      } finally {
+        this.rowFilterBusy = false;
+      }
+      this.filterHidden.set(id, hidden);
+      return matches;
+    };
+    const first = ids[0] ? apply(ids[0]) : 0;
+    const rest = ids.slice(1);
+    const step = () => {
+      const id = rest.shift();
+      if (id === undefined || run !== this.filterRun || this.destroyed) return;
+      apply(id);
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
+    return first;
   }
 
   /** Opens Univer's own find dialog (also Ctrl+F). */
