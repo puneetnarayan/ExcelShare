@@ -169,6 +169,7 @@ export function LiveComparisonViewPage() {
               mode="vendor"
               readOnly
               sheetBar
+              loadLabel={['Compare', `${comparison.master.categoryName} (${comparison.master.categoryCode})`, `${comparison.master.code} ${comparison.master.name}`, comparison.vendors.map((v) => v.vendorName).join(', ')].filter(Boolean).join(' · ')}
               onLoaded={(s, t) => void adminApi.recordLoad('compare', workbookId, s, t).catch(() => undefined)}
               reviewCells={reviewCells}
               onController={(c) => {

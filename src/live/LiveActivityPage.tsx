@@ -251,7 +251,7 @@ function OpeningTimes() {
               <table className="w-full min-w-[1400px] border-collapse text-xs text-navy-700">
                 <thead>
                   <tr>
-                    {['Date and time', 'Page', 'Loaded in (s)', ...LOAD_COLUMNS].map((h) => (
+                    {['Date and time', 'Workbook', 'Page', 'Loaded in (s)', ...LOAD_COLUMNS].map((h) => (
                       <th key={h} scope="col" className="sticky top-0 z-10 whitespace-nowrap border-b border-navy-200 bg-navy-50 px-2 py-1.5 text-left font-semibold text-navy-800">
                         {h}
                       </th>
@@ -262,6 +262,7 @@ function OpeningTimes() {
                   {log.map((e, i) => (
                     <tr key={`${e.at}-${i}`} title={e.detail} className="odd:bg-white even:bg-navy-50/40">
                       <td className="whitespace-nowrap px-2 py-1 font-semibold text-navy-900">{formatDate(e.at)}</td>
+                      <td className="min-w-[260px] px-2 py-1 font-medium text-navy-900">{e.label ?? ''}</td>
                       <td className="break-all px-2 py-1">{e.page}</td>
                       <td className="px-2 py-1 font-semibold text-navy-900">{e.took.toFixed(1)}</td>
                       {loadColumns(e.detail).map((v, j) => (

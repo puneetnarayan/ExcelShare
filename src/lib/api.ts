@@ -39,8 +39,15 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
   } catch {
     throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection and try again.');
   }
-  noteRequest(path, startedAt, performance.now(), Number(/app;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') ?? '')?.[1] ?? NaN));
-  const payload = (await response.json().catch(() => null)) as
+  const text = await response.text().catch(() => '');
+  noteRequest(path, startedAt, performance.now(), Number(/app;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') ?? '')?.[1] ?? NaN), text.length);
+  const payload = (() => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return null;
+    }
+  })() as
     | { error?: { code?: string; message?: string; details?: unknown } }
     | null;
   if (!response.ok) {

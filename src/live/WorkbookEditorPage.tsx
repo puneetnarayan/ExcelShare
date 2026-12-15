@@ -136,6 +136,7 @@ export function WorkbookEditorPage() {
             <LazySheetEngine
               key={`${id}-${reloadKey}`}
               mode="admin"
+              loadLabel={[workbook.departmentName, `${workbook.categoryName} (${workbook.categoryCode})`, `${workbook.code} ${workbook.name}`].filter(Boolean).join(' · ')}
               onLoaded={(s, t) => void adminApi.recordLoad('master', id, s, t).catch(() => undefined)}
               docs={docs.data ?? []}
               api={engineApi}

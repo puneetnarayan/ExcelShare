@@ -219,6 +219,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               key={`${id}-${reloadKey}`}
               mode="vendor"
               adminView={admin}
+              loadLabel={[workbook.departmentName, `${workbook.packageName} (${workbook.packageCode})`, workbook.vendorName, `${workbook.code} ${workbook.fileName}`].filter(Boolean).join(' · ')}
               cacheKey={id}
               onLoaded={(s, t) => void (admin ? adminApi.recordLoad('vendor', id, s, t) : vendorApi.recordLoad(id, s, t)).catch(() => undefined)}
               docs={loaded.data?.docs ?? []}

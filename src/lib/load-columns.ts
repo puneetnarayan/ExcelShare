@@ -1,5 +1,5 @@
 /** Table columns of the opening-times list, in order: [heading, text of the cell]. Works on lines written by older versions too (missing parts stay empty). */
-export const LOAD_COLUMNS = ['View', 'Tints', 'Wait', 'Engine code', 'Engine setup', 'Settings', 'Sheets built', 'Display', 'API calls', 'API span', 'Slowest call', 'Server time', 'Page code ready', 'Tinted cells', 'Rectangles', 'Drawn (ms)'] as const;
+export const LOAD_COLUMNS = ['View', 'Tints', 'Wait', 'Engine code', 'Engine setup', 'Settings', 'Sheets built', 'Display', 'Data downloaded (KB)', 'Cells in workbook', 'API calls', 'API span', 'Slowest call', 'Server time', 'Page code ready', 'Tinted cells', 'Rectangles', 'Drawn (ms)'] as const;
 export function loadColumns(detail: string): string[] {
   const g = (re: RegExp, n = 1) => re.exec(detail)?.[n] ?? '';
   const sec = (name: string) => g(new RegExp(`(?:^|· )${name} ([\\d.]+)`));
@@ -16,6 +16,8 @@ export function loadColumns(detail: string): string[] {
     sec('settings'),
     sec('sheets built'),
     sec('display'),
+    g(/data (\d+) KB/),
+    g(/cells (\d+)/),
     api ? api[1]! : detail.includes('api: none') ? '0' : '',
     api ? api[2]! : '',
     api ? `${api[3]} ${api[4]} s` : '',

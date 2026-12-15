@@ -30,9 +30,9 @@ export function secondsSincePress(): number {
 const stages: [string, number][] = [];
 
 /** The API calls made since the link was pressed (start/end in ms on the page clock; `server` = the server's own time when it reports one). */
-const requests: { path: string; start: number; end: number; server: number }[] = [];
-export function noteRequest(path: string, start: number, end: number, server: number): void {
-  requests.push({ path, start, end, server });
+const requests: { path: string; start: number; end: number; server: number; bytes: number }[] = [];
+export function noteRequest(path: string, start: number, end: number, server: number, bytes = 0): void {
+  requests.push({ path, start, end, server, bytes });
   if (requests.length > 200) requests.splice(0, 100);
 }
 /** When named page code (the workbook page's own chunk) finished loading, in ms on the page clock. */
@@ -44,11 +44,12 @@ export function markEvent(name: string): void {
 /** "api: 3 calls over 1.2 s; slowest /api/..../document 0.9 s (server 0.6 s)" for the calls between the press and the editor starting. */
 function requestReport(until: number): string {
   const mine = requests.filter((r) => r.start >= pressedAt && r.end <= until);
-  if (!mine.length) return 'api: none';
+  if (!mine.length) return 'data 0 KB · api: none';
   const span = (Math.max(...mine.map((r) => r.end)) - Math.min(...mine.map((r) => r.start))) / 1000;
   const slow = mine.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a));
   const short = slow.path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id').split('?')[0];
-  return `api: ${mine.length} calls over ${span.toFixed(1)} s; slowest ${short} ${((slow.end - slow.start) / 1000).toFixed(1)} s${Number.isFinite(slow.server) ? ` (server ${(slow.server / 1000).toFixed(1)} s)` : ''}`;
+  const kb = Math.round(mine.reduce((n, r) => n + r.bytes, 0) / 1024);
+  return `data ${kb} KB · api: ${mine.length} calls over ${span.toFixed(1)} s; slowest ${short} ${((slow.end - slow.start) / 1000).toFixed(1)} s${Number.isFinite(slow.server) ? ` (server ${(slow.server / 1000).toFixed(1)} s)` : ''}`;
 }
 
 export function resetStages(): void {
@@ -80,6 +81,8 @@ export interface LoadLogEntry {
   page: string;
   took: number;
   detail: string;
+  /** Department, package, vendor and workbook name. */
+  label?: string;
 }
 const LOAD_LOG_KEY = 'bhq-load-log';
 export function recordLoad(entry: LoadLogEntry): void {
