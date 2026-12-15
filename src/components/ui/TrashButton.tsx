@@ -1,9 +1,11 @@
+import { TipAbove } from './IconButton';
+
 /** Small trash-can icon button. In this app "delete" means archive: nothing is erased, so it can always be restored. */
-export function TrashButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
-  return (
+export function TrashButton({ label, onClick, disabled, tipAbove }: { label: string; onClick: () => void; disabled?: boolean; tipAbove?: boolean }) {
+  const button = (
     <button
       type="button"
-      title={label}
+      {...(tipAbove ? {} : { title: label })}
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
@@ -14,4 +16,5 @@ export function TrashButton({ label, onClick, disabled }: { label: string; onCli
       </svg>
     </button>
   );
+  return tipAbove ? <TipAbove label={label}>{button}</TipAbove> : button;
 }

@@ -7,7 +7,7 @@ import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
 import { TrashButton } from '@/components/ui/TrashButton';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { AssignIcon, IconButton, LockIcon } from '@/components/ui/IconButton';
+import { ActivateIcon, AssignIcon, DeactivateIcon, EditIcon, IconButton, LockIcon } from '@/components/ui/IconButton';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
@@ -168,7 +168,7 @@ export function LiveCategoriesPage() {
                                   >
                                     <LockIcon closed={!!a.frozen} />
                                   </IconButton>
-                                  <TrashButton label={`Remove ${a.vendorName} from ${w.name}`} onClick={() => setToRemove({ assignmentId: a.assignmentId, vendor: a.vendorName, workbook: w.name })} />
+                                  <TrashButton tipAbove label={`Remove ${a.vendorName} from ${w.name}`} onClick={() => setToRemove({ assignmentId: a.assignmentId, vendor: a.vendorName, workbook: w.name })} />
                                 </li>
                               ))}
                             </ul>
@@ -185,16 +185,17 @@ export function LiveCategoriesPage() {
               header: 'Actions', sortable: false,
               cell: (c) => (
                 <div className="flex gap-1.5">
-                  <Button variant="secondary" onClick={() => setEditing(editing === c.id ? null : c.id)}>
-                    Edit
-                  </Button>
-                  <Button
-                    variant="secondary"
+                  <IconButton label="Edit package" testId={`edit-${c.code}`} onClick={() => setEditing(editing === c.id ? null : c.id)}>
+                    <EditIcon />
+                  </IconButton>
+                  <IconButton
+                    label={c.status === 'ACTIVE' ? 'Deactivate package' : 'Activate package'}
+                    testId={`toggle-${c.code}`}
                     onClick={() => void run(() => adminApi.updateCategory(c.id, { status: c.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE' }))}
                   >
-                    {c.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                  </Button>
-                  {c.status === 'ACTIVE' && <TrashButton label={`Delete package ${c.code}`} onClick={() => setToDelete({ id: c.id, name: c.name })} />}
+                    {c.status === 'ACTIVE' ? <DeactivateIcon /> : <ActivateIcon />}
+                  </IconButton>
+                  {c.status === 'ACTIVE' && <TrashButton tipAbove label={`Delete package ${c.code}`} onClick={() => setToDelete({ id: c.id, name: c.name })} />}
                 </div>
               ),
             },
