@@ -20,6 +20,7 @@ import {
   vendorWorkbooks,
   vendors,
 } from '../db/schema/index.js';
+import { assignmentFlags } from '../authz/vendor-access.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
@@ -441,4 +442,48 @@ export async function setAssignmentUsers(db: Database, assignmentId: string, use
     });
   }
   return { users: (await usersOfWorkbooks(db, [wb.id])).get(wb.id) ?? [] };
+}
+
+async function loadAssignmentForChange(db: Database, assignmentId: string) {
+  const [row] = await db
+    .select({ id: vendorAssignments.id, status: vendorAssignments.status, masterWorkbookId: vendorAssignments.masterWorkbookId, vendorId: vendorAssignments.vendorId, vendorCode: vendors.code, vendorName: vendors.name })
+    .from(vendorAssignments)
+    .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
+    .where(eq(vendorAssignments.id, assignmentId))
+    .limit(1);
+  if (!row) throw notFound();
+  assertTestCodeForChange(row.vendorCode, 'vendor');
+  return row;
+}
+
+/**
+ * Freezes (or un-freezes) one vendor's allotment: the vendor still sees the workbook but cannot edit or submit it any more.
+ * Needs migration 0013 (frozen_at). Audited.
+ */
+export async function setAssignmentFrozen(db: Database, assignmentId: string, frozen: boolean, actor: SessionUser, meta: AuditMeta): Promise<{ frozen: boolean }> {
+  const a = await loadAssignmentForChange(db, assignmentId);
+  if (a.status !== 'ACTIVE') throw conflict('This vendor is no longer assigned to the workbook.');
+  if ((await assignmentFlags(db, assignmentId)).frozen === frozen) return { frozen };
+  await db
+    .update(vendorAssignments)
+    .set({ frozenAt: frozen ? new Date() : null, frozenBy: frozen ? actor.id : null, updatedAt: new Date() })
+    .where(eq(vendorAssignments.id, assignmentId));
+  await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: frozen ? 'assignment.frozen' : 'assignment.unfrozen', entityType: 'vendor_assignment', entityId: assignmentId, masterWorkbookId: a.masterWorkbookId, metadata: { vendor: a.vendorCode }, ...meta });
+  return { frozen };
+}
+
+/**
+ * Removes one vendor from a master workbook ("delete" in the Admin's screen): the vendor loses access at once, but the vendor
+ * workbook, its data and the audit trail are kept and the vendor can be assigned again. Audited.
+ */
+export async function revokeAssignment(db: Database, assignmentId: string, actor: SessionUser, meta: AuditMeta): Promise<{ status: 'REVOKED' }> {
+  const a = await loadAssignmentForChange(db, assignmentId);
+  if (a.status === 'REVOKED') return { status: 'REVOKED' };
+  const wasFrozen = (await assignmentFlags(db, assignmentId)).frozen;
+  await db
+    .update(vendorAssignments)
+    .set({ status: 'REVOKED', revokedAt: new Date(), revokedBy: actor.id, updatedAt: new Date(), ...(wasFrozen ? { frozenAt: null, frozenBy: null } : {}) })
+    .where(eq(vendorAssignments.id, assignmentId));
+  await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'assignment.revoked', entityType: 'vendor_assignment', entityId: assignmentId, masterWorkbookId: a.masterWorkbookId, metadata: { vendor: a.vendorCode }, ...meta });
+  return { status: 'REVOKED' };
 }

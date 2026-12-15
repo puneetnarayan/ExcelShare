@@ -94,7 +94,7 @@ import {
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
 import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
-import { assignVendors, getAssignments, setAssignmentCc, setAssignmentUsers } from '../services/assignments.js';
+import { assignVendors, getAssignments, revokeAssignment, setAssignmentCc, setAssignmentFrozen, setAssignmentUsers } from '../services/assignments.js';
 import { addReviewColumn, removeReviewColumnAt, reviewColumnState, undoReviewColumn } from '../services/review-columns.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
 
@@ -488,6 +488,21 @@ const assignmentUsersRoute = defineRoute({
   }),
 }, { resources: { id: 'assignment' } });
 
+const assignmentFreezeRoute = defineRoute({
+  PUT: endpoint({
+    policy: { permission: 'assignments:write' },
+    body: z.object({ frozen: z.boolean() }),
+    handler: async (c) => ({ ...(await setAssignmentFrozen(c.db, idParam(c.params), c.body.frozen, c.auth.user, meta(c))) }),
+  }),
+}, { resources: { id: 'assignment' } });
+
+const assignmentItemRoute = defineRoute({
+  DELETE: endpoint({
+    policy: { permission: 'assignments:write' },
+    handler: async (c) => ({ ...(await revokeAssignment(c.db, idParam(c.params), c.auth.user, meta(c))) }),
+  }),
+}, { resources: { id: 'assignment' } });
+
 const adminVendorWorkbook = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
@@ -712,6 +727,8 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/master-workbooks/:id/review-column', route: reviewColumnRoute },
   { pattern: '/api/admin/assignments/:id/cc', route: assignmentCc },
   { pattern: '/api/admin/assignments/:id/users', route: assignmentUsersRoute },
+  { pattern: '/api/admin/assignments/:id/freeze', route: assignmentFreezeRoute },
+  { pattern: '/api/admin/assignments/:id', route: assignmentItemRoute },
   { pattern: '/api/admin/reports/connections', route: connectionsRoute },
   { pattern: '/api/admin/reports/flow', route: flowRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },

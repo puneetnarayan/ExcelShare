@@ -9,7 +9,7 @@ import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendo
 
 export async function connectionsReport(db: Database, departmentId: string | null = null): Promise<ConnectionsReport> {
   // Cc lists need migration 0006; until it is applied the report shows them as empty.
-  const rowsWith = (cc: SQL<string[]> | typeof vendorAssignments.ccEmails) =>
+  const rowsWith = (cc: SQL<string[]> | typeof vendorAssignments.ccEmails, frozen: SQL<boolean>) =>
     db
     .select({
       assignmentId: vendorAssignments.id,
@@ -19,6 +19,7 @@ export async function connectionsReport(db: Database, departmentId: string | nul
       vendorName: vendors.name,
       toEmail: vendors.contactEmail,
       ccEmails: cc,
+      frozen,
       packageId: masterWorkbooks.id,
       packageCode: masterWorkbooks.code,
       packageName: masterWorkbooks.name,
@@ -29,8 +30,8 @@ export async function connectionsReport(db: Database, departmentId: string | nul
     .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorAssignments.masterWorkbookId))
     .leftJoin(vendorWorkbooks, eq(vendorWorkbooks.assignmentId, vendorAssignments.id));
   const rows = await orUntilMigrated(
-    () => rowsWith(vendorAssignments.ccEmails),
-    () => rowsWith(sql<string[]>`'{}'::text[]`),
+    () => rowsWith(vendorAssignments.ccEmails, sql<boolean>`${vendorAssignments.frozenAt} is not null`),
+    () => rowsWith(sql<string[]>`'{}'::text[]`, sql<boolean>`false`),
   );
   const members = await db
     .select({ email: users.email, name: users.displayName, active: users.isActive, vendorId: vendors.id, vendorName: vendors.name })

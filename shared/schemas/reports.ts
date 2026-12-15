@@ -8,6 +8,8 @@ export interface ConnectionAssignment {
   /** To address (the vendor's configured contact e-mail). */
   toEmail: string | null;
   ccEmails: string[];
+  /** The Admin froze this allotment: the vendor can view but not edit. */
+  frozen?: boolean;
   packageId: string;
   packageCode: string;
   packageName: string;

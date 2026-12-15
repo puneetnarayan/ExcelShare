@@ -367,6 +367,54 @@ describe('Vendor + login creation is all-or-nothing; one login sees every catego
   });
 });
 
+describe('Admin freezes or removes one vendor of a master workbook', () => {
+  it('freeze: the vendor still sees the workbook but cannot edit or submit; unfreeze gives editing back', async () => {
+    const m = await master(await category('BHQ_FRZ'), 'Freeze master');
+    await db.update(s.vendors).set({ departmentId: (await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'BHQ_FRZ')))[0]!.departmentId });
+    await ok(assign(m.id, [abbId]));
+    const a = (await ok(admin(`/api/admin/master-workbooks/${m.id}/assignments`))).assignments[0];
+    const wb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_FRZ_ABB');
+    const edit = (value: number) => as(vendorCookie, `/api/vendor/workbooks/${wb.id}/sheets/${m.sheetId}/responses`, 'PUT', { edits: [{ rowId: m.rOpen.id, columnId: m.cPrice.id, value, expectedVersion: 0 }] });
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.canEdit).toBe(true);
+
+    await ok(admin(`/api/admin/assignments/${a.assignmentId}/freeze`, 'PUT', { frozen: true }));
+    const frozen = (await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook;
+    expect(frozen.canEdit).toBe(false);
+    expect(frozen.frozen).toBe(true);
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}/sheets/${m.sheetId}/document`)).status).toBe(200); // still visible
+    expect((await edit(7)).status).toBe(409);
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}/submit`, 'POST', {})).status).toBe(409);
+    const report = (await ok(admin('/api/admin/reports/connections'))).assignments.find((x: any) => x.assignmentId === a.assignmentId);
+    expect(report.frozen).toBe(true);
+
+    await ok(admin(`/api/admin/assignments/${a.assignmentId}/freeze`, 'PUT', { frozen: false }));
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.canEdit).toBe(true);
+    expect((await edit(8)).status).toBe(200);
+    // only the Admin may freeze
+    expect((await as(vendorCookie, `/api/admin/assignments/${a.assignmentId}/freeze`, 'PUT', { frozen: true })).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('remove: the vendor loses access at once, the data stays, and assigning again brings it back', async () => {
+    const m = await master(await category('BHQ_RMV'), 'Remove master');
+    await db.update(s.vendors).set({ departmentId: (await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'BHQ_RMV')))[0]!.departmentId });
+    await ok(assign(m.id, [abbId]));
+    const a = (await ok(admin(`/api/admin/master-workbooks/${m.id}/assignments`))).assignments[0];
+    const wb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_RMV_ABB');
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).status).toBe(200);
+
+    expect((await as(vendorCookie, `/api/admin/assignments/${a.assignmentId}`, 'DELETE', {})).status).toBeGreaterThanOrEqual(400);
+    expect((await admin(`/api/admin/assignments/${a.assignmentId}`, 'DELETE', {})).status).toBe(200);
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).status).toBe(404);
+    expect(((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).some((w) => w.code === 'BHQ_RMV_ABB')).toBe(false);
+    const after = (await ok(admin(`/api/admin/master-workbooks/${m.id}/assignments`))).assignments[0];
+    expect(after.assignmentStatus).toBe('REVOKED');
+    expect((await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.id, wb.id))).length).toBe(1); // kept
+
+    await ok(assign(m.id, [abbId]));
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).status).toBe(200);
+  });
+});
+
 describe('vendor e-mails follow the allotted people', () => {
   it('goes to the allotted users only, and falls back to the vendor contact when nobody is allotted', async () => {
     const { workbookRecipients } = await import('../server/services/recipients.js');

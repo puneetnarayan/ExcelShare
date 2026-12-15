@@ -22,6 +22,8 @@ export interface VendorWorkbookDetail {
   packageCode: string;
   packageName: string;
   canEdit: boolean;
+  /** The Admin froze this allotment: view only. */
+  frozen?: boolean;
   sheets: { id: string; name: string; position: number }[];
   /** Set after an Admin decision: why changes were requested, or that it was approved. */
   review?: { status: string; comment: string | null; at: string | null; round: number } | null;

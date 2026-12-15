@@ -7,9 +7,12 @@ import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
 import { TrashButton } from '@/components/ui/TrashButton';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { AssignIcon, IconButton, LockIcon } from '@/components/ui/IconButton';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
 import { ConfirmDialog } from './editor/ConfirmDialog';
+import { AssignmentEmails, useConnections } from './AllottedEmails';
 import { PackageImportExport } from './PackageImportExport';
 import { ErrorNote, FormRow } from './ui';
 
@@ -20,6 +23,24 @@ export function LiveCategoriesPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  // Vendors allotted to each master workbook (name, e-mail) with assign / freeze / remove icons.
+  const [connKey, setConnKey] = useState(0);
+  const connections = useConnections(connKey);
+  const [assigning, setAssigning] = useState<string | null>(null);
+  const [toRemove, setToRemove] = useState<{ assignmentId: string; vendor: string; workbook: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function vendorAction(fn: () => Promise<unknown>, done?: string) {
+    setActionError(null);
+    setNotice(null);
+    try {
+      await fn();
+      setConnKey((k) => k + 1);
+      if (done) setNotice(done);
+    } catch (e) {
+      setActionError(errorMessage(e));
+    }
+  }
 
   async function run(fn: () => Promise<unknown>) {
     setActionError(null);
@@ -56,6 +77,7 @@ export function LiveCategoriesPage() {
         />
       )}
       <ErrorNote message={error ?? actionError} />
+      {notice && <p role="status" data-testid="packages-notice" className="mb-2 text-sm text-emerald-700">{notice}</p>}
       <Card>
         <DataTable
           rows={data?.categories ?? []}
@@ -108,6 +130,56 @@ export function LiveCategoriesPage() {
                 );
               },
             },
+            {
+              header: 'Allotted vendors', sortable: false,
+              cell: (c) => {
+                const list = (workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id);
+                if (list.length === 0) return <span className="text-xs text-navy-500">—</span>;
+                return (
+                  <div className="space-y-1.5">
+                    {list.map((w) => {
+                      const allotted = (connections?.assignments ?? []).filter((a) => a.packageId === w.id && a.status === 'ACTIVE');
+                      return (
+                        <div key={w.id} data-testid={`allotted-${w.code}`}>
+                          <div className="flex items-center gap-1.5">
+                            {list.length > 1 && <span className="min-w-0 truncate text-xs text-navy-500">{w.name}</span>}
+                            <IconButton label={`Assign vendors to ${w.name}`} testId={`assign-${w.code}`} onClick={() => setAssigning(w.id)}>
+                              <AssignIcon />
+                            </IconButton>
+                            {!connections && <span className="text-xs text-navy-500">…</span>}
+                            {connections && allotted.length === 0 && <span className="text-xs text-navy-500">Not assigned</span>}
+                          </div>
+                          {allotted.length > 0 && (
+                            <ul className="mt-1 space-y-1">
+                              {allotted.map((a) => (
+                                <li key={a.assignmentId} className="flex items-start gap-1.5">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm">
+                                      <span className="font-medium">{a.vendorName}</span> <span className="font-mono text-xs text-navy-500">{a.vendorCode}</span>
+                                      {a.frozen && <span className="ml-1 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">Frozen</span>}
+                                    </p>
+                                    <AssignmentEmails assignment={a} />
+                                  </div>
+                                  <IconButton
+                                    label={a.frozen ? `Unfreeze ${a.vendorName}: the vendor can edit again` : `Freeze ${a.vendorName}: the vendor can see but not edit`}
+                                    testId={`freeze-${a.vendorCode}`}
+                                    active={!!a.frozen}
+                                    onClick={() => void vendorAction(() => adminApi.setAssignmentFrozen(a.assignmentId, !a.frozen), a.frozen ? `${a.vendorName} can edit again.` : `${a.vendorName} is frozen: view only.`)}
+                                  >
+                                    <LockIcon closed={!!a.frozen} />
+                                  </IconButton>
+                                  <TrashButton label={`Remove ${a.vendorName} from ${w.name}`} onClick={() => setToRemove({ assignmentId: a.assignmentId, vendor: a.vendorName, workbook: w.name })} />
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              },
+            },
             { header: 'Status', sort: (c) => c.status, cell: (c) => <Badge tone={statusTone(c.status)}>{c.status}</Badge> },
             {
               header: 'Actions', sortable: false,
@@ -129,6 +201,32 @@ export function LiveCategoriesPage() {
           ]}
         />
       </Card>
+      {assigning && (
+        <AssignVendorsDialog
+          workbookId={assigning}
+          readOnly={false}
+          onClose={() => {
+            setAssigning(null);
+            setConnKey((k) => k + 1);
+          }}
+          onAssigned={(m) => setNotice(m)}
+        />
+      )}
+      {toRemove && (
+        <ConfirmDialog
+          title={`Remove ${toRemove.vendor} from “${toRemove.workbook}”?`}
+          confirmLabel="Remove vendor"
+          danger
+          onCancel={() => setToRemove(null)}
+          onConfirm={() => {
+            const t = toRemove;
+            setToRemove(null);
+            void vendorAction(() => adminApi.revokeAssignment(t.assignmentId), `${t.vendor} was removed.`);
+          }}
+        >
+          The vendor loses access to this workbook at once. Their workbook, what they entered and the history are kept, and you can assign the vendor again later.
+        </ConfirmDialog>
+      )}
       {toDelete && (
         <ConfirmDialog
           title={`Delete package “${toDelete.name}”?`}

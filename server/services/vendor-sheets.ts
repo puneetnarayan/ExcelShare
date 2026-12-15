@@ -102,6 +102,7 @@ export async function listVendorWorkbooks(db: Database, user: SessionUser): Prom
         ? undefined
         : and(
             eq(vendorWorkbooks.vendorId, user.vendor?.id ?? '00000000-0000-0000-0000-000000000000'),
+            sql`exists (select 1 from vendor_assignments va where va.id = ${vendorWorkbooks.assignmentId} and va.status = 'ACTIVE')`,
             sql`exists (select 1 from vendor_workbook_users vwu where vwu.vendor_workbook_id = ${vendorWorkbooks.id} and vwu.user_id = ${user.id})`,
           ),
     )
@@ -138,10 +139,11 @@ export async function getVendorWorkbook(db: Database, user: SessionUser, vendorW
     name: wb.name,
     fileName: `${wb.code}.xlsx`,
     status: wb.status,
+    frozen: wb.frozen,
     review,
     packageCode: pkg?.code ?? '',
     packageName: pkg?.name ?? '',
-    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status),
+    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status) && !wb.frozen,
     sheets: await listSheetsFor(db, wb.id),
   };
 }
@@ -281,7 +283,7 @@ export async function getVendorSheetDocument(
     vendorWorkbookId: wb.id,
     masterSheetId,
     name: master.name,
-    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status),
+    canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status) && !wb.frozen,
     columns,
     rows,
     cells,
@@ -307,6 +309,7 @@ export async function saveVendorResponses(
 }> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   if (!can(user.role, 'vendorResponses:write')) throw forbidden();
+  if (wb.frozen) throw conflict('This workbook is frozen by the Admin. You can view it but not change it.');
   return writeVendorResponses(db, user, wb, masterSheetId, input, meta, false);
 }
 
@@ -558,6 +561,7 @@ export async function findMissingRequired(db: Database, user: SessionUser, vendo
 export async function submitVendorWorkbook(db: Database, user: SessionUser, vendorWorkbookId: string, meta: AuditMeta) {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   if (!can(user.role, 'vendorWorkbooks:submit')) throw forbidden();
+  if (wb.frozen) throw conflict('This workbook is frozen by the Admin. You can view it but not submit it.');
   if (!EDITABLE_STATUSES.has(wb.status)) throw conflict('This workbook has already been submitted.');
   const missing = await findMissingRequired(db, user, vendorWorkbookId);
   if (missing.length) {

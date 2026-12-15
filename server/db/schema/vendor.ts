@@ -36,6 +36,9 @@ export const vendorAssignments = pgTable(
     changeColour: text('change_colour'),
     assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'restrict' }),
     assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Admin froze this allotment: the vendor still sees the workbook but can no longer edit or submit it. NULL = not frozen. */
+    frozenAt: timestamp('frozen_at', { withTimezone: true }),
+    frozenBy: uuid('frozen_by').references(() => users.id, { onDelete: 'restrict' }),
     revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'restrict' }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     updatedAt: updatedAt(),

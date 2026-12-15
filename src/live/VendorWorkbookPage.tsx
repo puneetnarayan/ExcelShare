@@ -171,7 +171,9 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
       )}
       {!workbook.canEdit && (
         <p role="status" className="mb-3 rounded-md border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-800">
-          {workbook.status === 'ACCEPTED' ? 'This workbook has been approved and is read-only.' : 'This workbook is read-only because it has been submitted.'}
+          {workbook.frozen && ['NOT_STARTED', 'IN_PROGRESS', 'REOPENED'].includes(workbook.status)
+            ? 'This workbook has been frozen by the Admin. You can view it but not change or submit it.'
+            : workbook.status === 'ACCEPTED' ? 'This workbook has been approved and is read-only.' : 'This workbook is read-only because it has been submitted.'}
         </p>
       )}
       {mailNote && (

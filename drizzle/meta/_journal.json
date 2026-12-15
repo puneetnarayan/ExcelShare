@@ -92,6 +92,13 @@
       "when": 1796781206706,
       "tag": "0012_app_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797295577842,
+      "tag": "0013_assignment_frozen",
+      "breakpoints": true
     }
   ]
 }
