@@ -77,7 +77,9 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
       return paintReviewColumns({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, { vendor: settings.vendorColour, admin: settings.adminColour }) as never;
     }),
   };
-  return finish(await build(format, data, options), [workbook.code], format, 'vendor_workbook', id, as === 'admin');
+  // The vendor's own Excel file keeps the app's locks: only the cells the vendor may edit stay unlocked (nothing when frozen / submitted).
+  const withLocks: ExportOptions = as === 'vendor' ? { ...options, protect: { canEdit: workbook.canEdit } } : options;
+  return finish(await build(format, data, withLocks), [workbook.code], format, 'vendor_workbook', id, as === 'admin');
 }
 
 export async function exportComparison(cmp: Comparison, format: ExportFormat, options: ComparisonExportOptions, exportedBy?: string): Promise<string> {

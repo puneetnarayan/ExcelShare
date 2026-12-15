@@ -25,4 +25,9 @@ export interface WorkbookExport {
 export interface ExportOptions {
   /** Add an "Export info" sheet (xlsx) describing the workbook and each column (owner, mandatory, options). */
   infoSheet: boolean;
+  /**
+   * Excel only: protect each worksheet (no password) so the cells the app does not let the viewer edit are locked in the file.
+   * `canEdit: false` locks every cell (read-only workbook, e.g. frozen or submitted).
+   */
+  protect?: { canEdit: boolean };
 }

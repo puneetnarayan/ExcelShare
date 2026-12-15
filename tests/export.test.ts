@@ -85,6 +85,27 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getRow(2).height ?? 0).toBeGreaterThan(ws.getRow(1).height ?? 0);
   });
 
+  it('protects the worksheet and unlocks only the cells the viewer may edit', async () => {
+    const sheet = { ...sampleSheet(), rows: [row(), row(), row({ isLocked: true }), row({ vendorEditable: false })] } as ExportSheet;
+    const load = async (canEdit: boolean) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet] }, { infoSheet: false, protect: { canEdit } }));
+      return wb.worksheets[0]!;
+    };
+    const ws = await load(true);
+    expect(((ws) as unknown as { sheetProtection?: unknown }).sheetProtection).toBeTruthy();
+    expect(ws.getCell('A2').protection?.locked ?? true).toBe(true); // master-owned column
+    expect(ws.getCell('B2').protection?.locked).toBe(false); // vendor column, open row
+    expect(ws.getCell('B3').protection?.locked ?? true).toBe(true); // locked row
+    expect(ws.getCell('D4').protection?.locked ?? true).toBe(true); // row the vendor may not edit
+    const ro = await load(false);
+    expect(((ro) as unknown as { sheetProtection?: unknown }).sheetProtection).toBeTruthy();
+    expect(ro.getCell('B2').protection?.locked ?? true).toBe(true);
+    const plain = new ExcelJS.Workbook();
+    await plain.xlsx.load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet] }, { infoSheet: false }));
+    expect(((plain.worksheets[0]!) as unknown as { sheetProtection?: unknown }).sheetProtection).toBeFalsy();
+  });
+
   it('adds an info sheet that lists every column with its owner and options', async () => {
     const buf = await buildWorkbookXlsx(data(), { infoSheet: true });
     const wb = new ExcelJS.Workbook();

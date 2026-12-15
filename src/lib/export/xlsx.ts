@@ -1,7 +1,7 @@
 import type ExcelJSType from 'exceljs';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import type { Comparison, ComparisonLine, ComparisonVendor } from '../../../shared/schemas/comparison.js';
-import type { CellSettings, DocColumn, ValidationRule } from '../../../shared/sheet-document.js';
+import { effectiveCellAccess, type CellSettings, type DocColumn, type ValidationRule } from '../../../shared/sheet-document.js';
 import { excelSheetNames } from './names.js';
 import type { ExportOptions, ExportSheet, WorkbookExport } from './types.js';
 import { comparisonPending, diffLabel, lineItem, STATUS_TEXT, type ComparisonExportOptions } from './comparison-model.js';
@@ -185,11 +185,12 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   wb.created = new Date();
   const info = options.infoSheet ? ['Export info'] : [];
   const names = excelSheetNames([...data.sheets.map((s) => s.name), ...info]);
-  data.sheets.forEach((sh, i) => {
+  for (const [i, sh] of data.sheets.entries()) {
     const ws = wb.addWorksheet(names[i]!);
     writeSheet(ws, sh);
     polishSheet(ws, false); // the widths of the view are kept
-  });
+    if (options.protect) await protectSheet(ws, sh, options.protect.canEdit);
+  }
   if (options.infoSheet) {
     const ws = wb.addWorksheet(names[data.sheets.length]!);
     writeInfoSheet(ws, data, names);
@@ -198,6 +199,30 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
+
+/**
+ * Locks the worksheet the way the app does: a cell stays editable only where `effectiveCellAccess` says the viewer may edit it
+ * (locked row, master-owned column, or a cell override make it read-only). No password, so it guards against accidental edits;
+ * anyone can remove it with Review > Unprotect Sheet.
+ */
+async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean): Promise<void> {
+  if (canEdit) {
+    const byPos = new Map(sh.cells.map((c) => [`${c.r}|${c.c}`, c]));
+    const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
+    const nRows = Math.max(sh.rows.length, ...sh.cells.map((c) => c.r + 1), 0);
+    for (let r = 0; r < nRows; r++) {
+      const row = sh.rows[r];
+      if (!row) continue;
+      for (let c = 0; c < nCols; c++) {
+        const col = sh.columns[c];
+        if (!col) continue;
+        const p = byPos.get(`${r}|${c}`)?.p ?? null;
+        if (effectiveCellAccess(col, row, p).editable) ws.getCell(r + 1, c + 1).protection = { locked: false };
+      }
+    }
+  }
+  await ws.protect('', { selectLockedCells: true, selectUnlockedCells: true });
+}
 
 // ============================================================ finishing touches for every download
 const THIN_SIDE = { style: 'thin', color: { argb: 'FFBFBFBF' } } as const;
