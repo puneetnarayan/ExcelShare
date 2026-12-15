@@ -9,6 +9,9 @@ import { Field } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { useDepartment } from '@/live/department';
+import { Link } from '@/components/ui/AppLink';
+import { useSearchParams } from 'react-router-dom';
+import { ArchiveIcon, CheckIcon, IconButton, OpenIcon, RestoreIcon, UsersIcon } from '@/components/ui/IconButton';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ErrorNote, TemporaryPasswordNotice, formatDate } from './ui';
 
@@ -21,7 +24,9 @@ interface Secret {
 export function LiveDepartmentsPage() {
   const dept = useDepartment();
   const [adding, setAdding] = useState(false);
-  const [managing, setManaging] = useState<string | null>(null);
+  // "?admins=1" (the Admins number on the department list) opens the administrators of the department the tab shows.
+  const [params] = useSearchParams();
+  const [managing, setManaging] = useState<string | null>(() => (params.get('admins') ? (dept.current?.id ?? null) : null));
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<Secret | null>(null);
   const target = dept.isSuper ? managing : (dept.current?.id ?? null);
@@ -68,32 +73,33 @@ export function LiveDepartmentsPage() {
             columns={[
               { header: 'Code', sort: (d) => d.code, cell: (d) => <span className="font-mono text-xs">{d.code}</span> },
               { header: 'Department', sort: (d) => d.name, cell: (d) => <RenameCell d={d} onSave={(name) => run(() => adminApi.updateDepartment(d.id, { name }))} /> },
-              { header: 'Vendors', cell: (d) => d.vendorCount },
-              { header: 'Packages', cell: (d) => d.categoryCount },
-              { header: 'Workbooks', cell: (d) => d.workbookCount },
-              { header: 'Admins', cell: (d) => d.adminCount },
+              { header: 'Vendors', sort: (d) => d.vendorCount, cell: (d) => <Link to={`/admin/vendors?dept=${d.id}`} data-testid={`count-vendors-${d.code}`} title={`Show the vendors of ${d.name}`}>{d.vendorCount}</Link> },
+              { header: 'Packages', sort: (d) => d.categoryCount, cell: (d) => <Link to={`/admin/categories?dept=${d.id}`} data-testid={`count-packages-${d.code}`} title={`Show the packages of ${d.name}`}>{d.categoryCount}</Link> },
+              { header: 'Workbooks', sort: (d) => d.workbookCount, cell: (d) => <Link to={`/admin/workbooks?dept=${d.id}`} data-testid={`count-workbooks-${d.code}`} title={`Show the master workbooks of ${d.name}`}>{d.workbookCount}</Link> },
+              { header: 'Admins', sort: (d) => d.adminCount, cell: (d) => <Link to={`/admin/departments?dept=${d.id}&admins=1`} data-testid={`count-admins-${d.code}`} title={`Show the administrators of ${d.name}`}>{d.adminCount}</Link> },
               { header: 'Status', sort: (d) => d.status, cell: (d) => <Badge tone={statusTone(d.status)}>{d.status}</Badge> },
               {
                 header: 'Actions', sortable: false,
                 cell: (d) => (
                   <div className="flex flex-wrap gap-1.5">
                     {d.status === 'ACTIVE' && (
-                      <Button variant="secondary" data-testid={`open-${d.code}`} onClick={() => dept.select(d.id)} disabled={dept.current?.id === d.id}>
-                        {dept.current?.id === d.id ? 'Current' : 'Open'}
-                      </Button>
+                      <IconButton label={dept.current?.id === d.id ? 'Current department' : `Open ${d.name}`} testId={`open-${d.code}`} onClick={() => dept.select(d.id)} disabled={dept.current?.id === d.id}>
+                        {dept.current?.id === d.id ? <CheckIcon /> : <OpenIcon />}
+                      </IconButton>
                     )}
-                    <Button variant="secondary" data-testid={`admins-${d.code}`} onClick={() => setManaging(managing === d.id ? null : d.id)}>
-                      Administrators
-                    </Button>
-                    <Button
-                      variant="secondary"
+                    <IconButton label="Administrators" testId={`admins-${d.code}`} onClick={() => setManaging(managing === d.id ? null : d.id)}>
+                      <UsersIcon />
+                    </IconButton>
+                    <IconButton
+                      label={d.status === 'ACTIVE' ? 'Archive department' : 'Restore department'}
+                      testId={`archive-${d.code}`}
                       onClick={() => {
                         if (d.status === 'ACTIVE' && !window.confirm(`Archive department ${d.name}? Its administrators can no longer sign in. Nothing is deleted and you can restore it.`)) return;
                         void run(() => adminApi.updateDepartment(d.id, { status: d.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE' }));
                       }}
                     >
-                      {d.status === 'ACTIVE' ? 'Archive' : 'Restore'}
-                    </Button>
+                      {d.status === 'ACTIVE' ? <ArchiveIcon /> : <RestoreIcon />}
+                    </IconButton>
                   </div>
                 ),
               },

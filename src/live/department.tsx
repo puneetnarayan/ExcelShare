@@ -6,6 +6,25 @@ import { adminApi } from '@/lib/admin-api';
 import { setApiDepartment } from '@/lib/api';
 
 const KEY = 'bhq.department';
+/** The department of THIS tab only (a link such as "?dept=<id>" from the Departments page); other tabs keep theirs. */
+const TAB_KEY = 'bhq.department.tab';
+
+/** Department chosen for this tab: the ?dept= link first, then what this tab chose before, then the one remembered for the browser. */
+function initialDepartment(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    const fromLink = url.searchParams.get('dept');
+    if (fromLink) {
+      sessionStorage.setItem(TAB_KEY, fromLink);
+      url.searchParams.delete('dept');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      return fromLink;
+    }
+    return sessionStorage.getItem(TAB_KEY) ?? localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
 
 interface DepartmentContextValue {
   /** Departments the signed-in administrator can reach (all for the super admin, one for a department administrator). */
@@ -30,13 +49,7 @@ export function DepartmentProvider({ children }: { children: ReactNode }) {
   const isAdmin = user?.role === 'ADMIN';
   const isSuper = !!user && isSuperAdmin(user);
   const [departments, setDepartments] = useState<DepartmentRow[] | null>(null);
-  const [chosen, setChosen] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(KEY);
-    } catch {
-      return null;
-    }
-  });
+  const [chosen, setChosen] = useState<string | null>(initialDepartment);
   const [failed, setFailed] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
@@ -68,6 +81,7 @@ export function DepartmentProvider({ children }: { children: ReactNode }) {
   const select = useCallback((id: string) => {
     try {
       localStorage.setItem(KEY, id);
+      sessionStorage.setItem(TAB_KEY, id);
     } catch {
       /* not remembered */
     }

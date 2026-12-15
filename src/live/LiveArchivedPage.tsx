@@ -1,3 +1,4 @@
+import { IconButton, RestoreIcon } from '@/components/ui/IconButton';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge } from '@/components/ui/Badge';
@@ -123,9 +124,9 @@ function Section({ title, items, loading, onRestore, onPurge }: { title: string;
               header: 'Actions', sortable: false,
               cell: (i) => (
                 <div className="flex gap-1">
-                  <Button variant="secondary" data-testid={`restore-${i.code}`} onClick={() => onRestore(i)}>
-                    Restore
-                  </Button>
+                  <IconButton label="Restore" testId={`restore-${i.code}`} onClick={() => onRestore(i)}>
+                    <RestoreIcon />
+                  </IconButton>
                   <button
                     type="button"
                     title={`Delete ${i.code} permanently`}

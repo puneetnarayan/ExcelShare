@@ -1,3 +1,4 @@
+import { IconButton, ActivateIcon, DeactivateIcon, EditIcon, KeyIcon, OpenIcon } from '@/components/ui/IconButton';
 import { useState, type FormEvent } from 'react';
 import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
@@ -56,19 +57,18 @@ export function LiveVendorDetailPage() {
 
   const userActions = (u: AdminUser) => (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Button variant="secondary" onClick={() => void run(async () => void (await adminApi.updateUser(u.id, { isActive: !u.isActive })))}>
-        {u.isActive ? 'Deactivate' : 'Activate'}
-      </Button>
-      <Button
-        variant="secondary"
-        data-testid={`edit-user-${u.email}`}
+      <IconButton label={u.isActive ? 'Deactivate user' : 'Activate user'} onClick={() => void run(async () => void (await adminApi.updateUser(u.id, { isActive: !u.isActive })))}>
+        {u.isActive ? <DeactivateIcon /> : <ActivateIcon />}
+      </IconButton>
+      <IconButton
+        label="Edit user"
+        testId={`edit-user-${u.email}`}
         onClick={() => setEditing({ id: u.id, displayName: u.displayName, email: u.email, role: u.role === 'VENDOR_ADMIN' ? 'VENDOR_ADMIN' : 'VENDOR_MEMBER' })}
       >
-        Edit
-      </Button>
-      <Button
-        variant="secondary"
-        title="Forgot password? Creates a new temporary password for this user (shown once). Their old password stops working and they must choose a new one at next sign-in."
+        <EditIcon />
+      </IconButton>
+      <IconButton
+        label="Forgot password? Give a temporary password (shown once; the old password stops working)"
         onClick={() =>
           void run(async () => {
             if (!window.confirm(`Create a new temporary password for ${u.email}? Their current password will stop working and they will be signed out.`)) return;
@@ -77,9 +77,9 @@ export function LiveVendorDetailPage() {
           })
         }
       >
-        Forgot password · give temporary password
-      </Button>
-      {u.isActive && <TrashButton label={`Delete user ${u.email}`} onClick={() => setDeleting({ id: u.id, name: u.email })} />}
+        <KeyIcon />
+      </IconButton>
+      {u.isActive && <TrashButton tipAbove label={`Delete user ${u.email}`} onClick={() => setDeleting({ id: u.id, name: u.email })} />}
     </div>
   );
 
@@ -152,9 +152,9 @@ export function LiveVendorDetailPage() {
               cell: (w) => (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Link to={`/admin/vendor-workbooks/${w.vendorWorkbookId}`} data-plain>
-                    <Button size="sm" variant="secondary">
-                      Open
-                    </Button>
+                    <IconButton label={`Open ${w.workbookCode}`} onClick={() => undefined}>
+                      <OpenIcon />
+                    </IconButton>
                   </Link>
                   <ReviewActions workbookId={w.vendorWorkbookId} status={w.workbookStatus} onDone={() => reload()} />
                 </div>

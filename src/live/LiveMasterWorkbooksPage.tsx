@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { TrashButton } from '@/components/ui/TrashButton';
+import { AssignIcon, IconButton, OpenIcon, PublishIcon, RestoreIcon, UnpublishIcon } from '@/components/ui/IconButton';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
@@ -41,9 +42,12 @@ export function LiveMasterWorkbooksPage() {
   const { data, error, loading, reload } = useLoad(() => adminApi.listMasterWorkbooks({ q, status, categoryId }), [q, status, categoryId]);
   const filtered = q !== '' || status !== '' || categoryId !== '';
 
-  function search(e: FormEvent) {
-    e.preventDefault();
-    setQ(qInput.trim());
+  // The list follows what is typed (shortly after the last key): no Search button.
+  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function typed(text: string) {
+    setQInput(text);
+    clearTimeout(typing.current);
+    typing.current = setTimeout(() => setQ(text.trim()), 250);
   }
 
   async function setPublished(w: AdminMasterWorkbook, publish: boolean) {
@@ -89,8 +93,8 @@ export function LiveMasterWorkbooksPage() {
           </div>
         }
       />
-      <form onSubmit={search} className="mb-2.5 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" role="search">
-        <Field label="Search" value={qInput} onChange={(e) => setQInput(e.target.value)} placeholder="Name, code or description" />
+      <form onSubmit={(e) => { e.preventDefault(); clearTimeout(typing.current); setQ(qInput.trim()); }} className="mb-2.5 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end" role="search">
+        <Field label="Search" value={qInput} onChange={(e) => typed(e.target.value)} placeholder="Name, code or description" />
         <SelectField label="Category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
           <option value="">All packages</option>
           {(categories.data?.categories ?? []).map((c) => (
@@ -106,9 +110,6 @@ export function LiveMasterWorkbooksPage() {
           <option value="ARCHIVED">Archived</option>
           <option value="ALL">All</option>
         </SelectField>
-        <Button type="submit" variant="secondary">
-          Search
-        </Button>
       </form>
       <ErrorNote message={error ?? categories.error} />
       <Card>
@@ -160,32 +161,32 @@ export function LiveMasterWorkbooksPage() {
               header: 'Actions',
               cell: (w) => (
                 <div className="flex gap-1">
-                  <Link to={`/admin/workbooks/${w.id}`} data-plain className="btn btn-secondary h-8 px-3 text-sm">
-                    {w.status === 'ARCHIVED' ? 'View' : 'Open'}
+                  <Link to={`/admin/workbooks/${w.id}`} data-plain>
+                    <IconButton label={w.status === 'ARCHIVED' ? `View ${w.name}` : `Open ${w.name}`} onClick={() => undefined}>
+                      <OpenIcon />
+                    </IconButton>
                   </Link>
                   {w.status !== 'ARCHIVED' && (
-                    <Button variant="secondary" data-testid={`edit-access-${w.code}`} title="Edit who can open this workbook: add or remove e-mails" onClick={() => setEditing(w)}>
-                      Edit
-                    </Button>
+                    <IconButton label="Edit who can open this workbook: add or remove e-mails" testId={`edit-access-${w.code}`} onClick={() => setEditing(w)}>
+                      <AssignIcon />
+                    </IconButton>
                   )}
                   {w.status !== 'ARCHIVED' && (
-                    <Button
-                      variant={w.status === 'PUBLISHED' ? 'secondary' : 'primary'}
+                    <IconButton
+                      label={working === w.id ? (w.status === 'PUBLISHED' ? 'Unpublishing…' : 'Publishing…') : w.status === 'PUBLISHED' ? 'Unpublish: take this workbook back to draft' : 'Publish the current saved content'}
+                      testId={`publish-${w.code}`}
                       disabled={busy}
-                      busy={working === w.id}
-                      data-testid={`publish-${w.code}`}
-                      title={w.status === 'PUBLISHED' ? 'Take this workbook back to draft' : 'Publish the current saved content'}
                       onClick={() => void setPublished(w, w.status !== 'PUBLISHED')}
                     >
-                      {working === w.id ? (w.status === 'PUBLISHED' ? 'Unpublishing…' : 'Publishing…') : w.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
-                    </Button>
+                      {w.status === 'PUBLISHED' ? <UnpublishIcon /> : <PublishIcon />}
+                    </IconButton>
                   )}
                   {w.status === 'ARCHIVED' ? (
-                    <Button variant="ghost" onClick={() => void setArchived(w, false)}>
-                      Restore
-                    </Button>
+                    <IconButton label="Restore workbook" onClick={() => void setArchived(w, false)}>
+                      <RestoreIcon />
+                    </IconButton>
                   ) : (
-                    <TrashButton label={`Delete workbook ${w.code}`} onClick={() => setToArchive(w)} />
+                    <TrashButton tipAbove label={`Delete workbook ${w.code}`} onClick={() => setToArchive(w)} />
                   )}
                 </div>
               ),

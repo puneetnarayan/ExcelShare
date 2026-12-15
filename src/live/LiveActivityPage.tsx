@@ -1,3 +1,4 @@
+import { HistoryIcon, IconButton, SaveIcon } from '@/components/ui/IconButton';
 import { useState } from 'react';
 import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
@@ -62,9 +63,9 @@ function ReminderCell({ item, onSaved }: { item: ActivityItem; onSaved: () => vo
         disabled={!enabled}
       />
       <span className="text-xs text-navy-600">days</span>
-      <Button size="sm" variant="secondary" disabled={busy || !valid || !dirty} onClick={() => void save()} data-testid={`reminder-save-${item.code}`}>
-        Save
-      </Button>
+      <IconButton label="Save reminder" disabled={busy || !valid || !dirty} onClick={() => void save()} testId={`reminder-save-${item.code}`}>
+        <SaveIcon />
+      </IconButton>
       {msg && <span className={`text-xs ${msg === 'Saved' ? 'text-emerald-700' : 'text-red-700'}`}>{msg}</span>}
     </div>
   );
@@ -289,9 +290,9 @@ function FragmentRow({ item: i, open, onToggle, onSaved }: { item: ActivityItem;
           <ReminderCell key={`${i.vendorWorkbookId}:${i.reminder?.enabled}:${i.reminder?.days}`} item={i} onSaved={onSaved} />
         </td>
         <td className="px-3 py-2">
-          <Button size="sm" variant="ghost" onClick={onToggle} data-testid={`history-${i.code}`}>
-            {open ? 'Hide history' : 'History'}
-          </Button>
+          <IconButton label={open ? 'Hide history' : 'Show history'} active={open} onClick={onToggle} testId={`history-${i.code}`}>
+            <HistoryIcon />
+          </IconButton>
         </td>
       </tr>
       {open && (

@@ -53,3 +53,33 @@ export const EditIcon = () => <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /
 export const DeactivateIcon = () => <path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5M9.5 13.5L12 16l2.5-2.5" />;
 /** Circular arrow: activate again. */
 export const ActivateIcon = () => <path d="M4 12a8 8 0 0113.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 01-13.7 5.7L4 15.5M4 20v-4.5h4.5" />;
+/** Arrow out of a box: open. */
+export const OpenIcon = () => <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" />;
+/** Key: reset password. */
+export const KeyIcon = () => (
+  <>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M11 12l9-9M16 7l3 3M14 9l2 2" />
+  </>
+);
+/** Two people: administrators. */
+export const UsersIcon = () => (
+  <>
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5a3.2 3.2 0 010 6M18 14.8c2 .6 3.5 2.4 3.5 5.2" />
+  </>
+);
+/** Archive box: archive. */
+export const ArchiveIcon = () => <path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" />;
+/** Counter-clockwise arrow: restore. */
+export const RestoreIcon = () => <path d="M4 12a8 8 0 108-8 8 8 0 00-5.7 2.4L4 9M4 4v5h5" />;
+/** Check mark: current. */
+export const CheckIcon = () => <path d="M5 13l4 4L19 7" />;
+/** Arrow up out of a tray: publish. */
+export const PublishIcon = () => <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" />;
+/** Arrow down into a tray: take back to draft. */
+export const UnpublishIcon = () => <path d="M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" />;
+/** Clock with a counter-clockwise arrow: history. */
+export const HistoryIcon = () => <path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8M3 3v5h5M12 7v5l3 2" />;
+/** Floppy disk: save. */
+export const SaveIcon = () => <path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" />;

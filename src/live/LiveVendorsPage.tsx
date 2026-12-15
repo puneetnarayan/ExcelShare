@@ -1,5 +1,5 @@
 import { ResetPasswordDialog } from './ResetPasswordDialog';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link } from '@/components/ui/AppLink';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
 import { TrashButton } from '@/components/ui/TrashButton';
+import { IconButton, KeyIcon, LockIcon, OpenIcon } from '@/components/ui/IconButton';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
@@ -19,13 +20,21 @@ export function LiveVendorsPage() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [applied, setApplied] = useState({ q: '', status: '' });
+  // The list follows what is typed (shortly after the last key) and the chosen status: no Apply button.
+  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const apply = (next: { q: string; status: string }, wait = 0) => {
+    clearTimeout(typing.current);
+    typing.current = setTimeout(() => setApplied({ q: next.q.trim(), status: next.status }), wait);
+  };
   const { data, error, loading, reload } = useLoad(() => adminApi.listVendors(applied.q, applied.status), [applied]);
   const [showForm, setShowForm] = useState(false);
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
   const [delError, setDelError] = useState<string | null>(null);
-  const connections = useConnections();
+  const [connKey, setConnKey] = useState(0);
+  const connections = useConnections(connKey);
   const [resetFor, setResetFor] = useState<{ id: string; name: string } | null>(null);
+  const [toRemoveWb, setToRemoveWb] = useState<{ assignmentId: string; vendor: string; code: string } | null>(null);
 
   return (
     <>
@@ -53,19 +62,16 @@ export function LiveVendorsPage() {
         className="mb-2.5 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          setApplied({ q: q.trim(), status });
+          apply({ q, status });
         }}
       >
-        <Field label="Search" placeholder="Name, code or contact email" value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
-        <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="w-40">
+        <Field label="Search" placeholder="Name, code or contact email" value={q} onChange={(e) => { setQ(e.target.value); apply({ q: e.target.value, status }, 250); }} className="w-64" />
+        <SelectField label="Status" value={status} onChange={(e) => { setStatus(e.target.value); apply({ q, status: e.target.value }); }} className="w-40">
           <option value="">All</option>
           <option value="ACTIVE">Active</option>
           <option value="SUSPENDED">Suspended</option>
           <option value="ARCHIVED">Archived</option>
         </SelectField>
-        <Button type="submit" variant="secondary">
-          Apply
-        </Button>
       </form>
       <ErrorNote message={error ?? delError} />
       <Card>
@@ -84,7 +90,7 @@ export function LiveVendorsPage() {
               ),
             },
             { header: 'Contact', sort: (v) => v.contactEmail, cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
-            { header: 'Reset pwd', sortable: false, cell: (v) => (v.status !== 'ARCHIVED' ? <Button size="sm" variant="secondary" data-testid={`reset-pwd-${v.code}`} onClick={() => setResetFor({ id: v.id, name: v.name })}>Reset pwd</Button> : null) },
+            { header: 'Reset pwd', sortable: false, cell: (v) => (v.status !== 'ARCHIVED' ? <IconButton label="Reset password" testId={`reset-pwd-${v.code}`} onClick={() => setResetFor({ id: v.id, name: v.name })}><KeyIcon /></IconButton> : null) },
             { header: 'Allotted e-mails', sortable: false, cell: (v) => <VendorEmails report={connections} vendorId={v.id} contact={v.contactEmail ?? null} /> },
             { header: 'Users', sort: (v) => v.activeUserCount, cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
             {
@@ -92,17 +98,36 @@ export function LiveVendorsPage() {
               cell: (v) =>
                 v.workbooks && v.workbooks.length > 0 ? (
                   <ul className="space-y-1">
-                    {v.workbooks.map((w) => (
-                      <li key={w.id} className="flex items-center gap-2">
-                        <span className="font-mono text-xs">{w.code}</span>
-                        <Badge tone={statusTone(w.status)}>{w.status.replace('_', ' ')}</Badge>
-                        <Link to={`/admin/vendor-workbooks/${w.id}`} data-plain>
-                          <Button size="sm" variant="secondary">
-                            Open
-                          </Button>
-                        </Link>
-                      </li>
-                    ))}
+                    {v.workbooks.map((w) => {
+                      const a = connections?.assignments.find((x) => x.vendorId === v.id && x.vendorWorkbookCode === w.code && x.status === 'ACTIVE');
+                      return (
+                        <li key={w.id} className="flex items-center gap-2">
+                          <span className="font-mono text-xs">{w.code}</span>
+                          <Badge tone={statusTone(w.status)}>{w.status.replace('_', ' ')}</Badge>
+                          {a?.frozen && <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">Frozen</span>}
+                          <span className="ml-auto flex items-center gap-1">
+                            <Link to={`/admin/vendor-workbooks/${w.id}`} data-plain>
+                              <IconButton label={`Open ${w.code}`} onClick={() => undefined}>
+                                <OpenIcon />
+                              </IconButton>
+                            </Link>
+                            {a && (
+                              <>
+                                <IconButton
+                                  label={a.frozen ? `Unfreeze ${w.code}: the vendor can edit again` : `Freeze ${w.code}: the vendor can see but not edit`}
+                                  testId={`freeze-${w.code}`}
+                                  active={!!a.frozen}
+                                  onClick={() => void adminApi.setAssignmentFrozen(a.assignmentId, !a.frozen).then(() => setConnKey((k) => k + 1), (e) => setDelError(errorMessage(e)))}
+                                >
+                                  <LockIcon closed={!!a.frozen} />
+                                </IconButton>
+                                <TrashButton tipAbove label={`Remove ${v.name} from ${w.code}`} onClick={() => setToRemoveWb({ assignmentId: a.assignmentId, vendor: v.name, code: w.code })} />
+                              </>
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <span className="text-navy-500">None assigned</span>
@@ -113,6 +138,22 @@ export function LiveVendorsPage() {
           ]}
         />
       </Card>
+      {toRemoveWb && (
+        <ConfirmDialog
+          title={`Remove ${toRemoveWb.vendor} from ${toRemoveWb.code}?`}
+          confirmLabel="Remove vendor"
+          danger
+          onCancel={() => setToRemoveWb(null)}
+          onConfirm={() => {
+            const t = toRemoveWb;
+            setToRemoveWb(null);
+            setDelError(null);
+            adminApi.revokeAssignment(t.assignmentId).then(() => { setConnKey((k) => k + 1); reload(); }, (e) => setDelError(errorMessage(e)));
+          }}
+        >
+          The vendor loses access to this workbook at once. Their workbook, what they entered and the history are kept, and you can assign the vendor again later.
+        </ConfirmDialog>
+      )}
       {resetFor && <ResetPasswordDialog vendor={resetFor} onClose={() => setResetFor(null)} />}
       {toDelete && (
         <ConfirmDialog
