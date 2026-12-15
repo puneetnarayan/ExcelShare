@@ -14,7 +14,7 @@ type Props =
 export function ExportDialog(props: Props) {
   const { title, hint, onClose } = props;
   const [format, setFormat] = useState<ExportFormat>('xlsx');
-  const [infoSheet, setInfoSheet] = useState(true);
+  const [infoSheet, setInfoSheet] = useState(false);
   const [summary, setSummary] = useState(true);
   const [lines, setLines] = useState<ComparisonExportOptions['lines']>('all');
   const [pending, setPending] = useState(true);

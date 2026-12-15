@@ -205,3 +205,15 @@ export async function reviewVendorWorkbook(db: Database, admin: SessionUser, ven
   return result;
 }
 
+
+/** The Admin corrects the date the latest submission is shown with (and so the date in the vendor comment column header). */
+export async function setSubmissionDate(db: Database, admin: SessionUser, vendorWorkbookId: string, filledOn: Date, meta: AuditMeta): Promise<{ submittedAt: string }> {
+  const wb = await loadWorkbook(db, vendorWorkbookId);
+  assertTestCodeForChange(wb.code, 'workbook');
+  if (filledOn.getTime() > Date.now() + 24 * 3_600_000) throw conflict('The date cannot be in the future.');
+  const [round] = await db.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id)).orderBy(desc(submissions.roundNumber)).limit(1);
+  if (!round) throw conflict('This workbook has not been submitted yet.');
+  await db.update(submissions).set({ submittedAt: filledOn }).where(and(eq(submissions.vendorWorkbookId, wb.id), eq(submissions.roundNumber, round.roundNumber)));
+  await recordActivity(db, { actorUserId: admin.id, actorRole: admin.role, action: 'vendor_workbook.submission_date_set', entityType: 'vendor_workbook', entityId: wb.id, masterWorkbookId: wb.masterWorkbookId, metadata: { workbook: wb.code, round: round.roundNumber, was: round.submittedAt.toISOString(), now: filledOn.toISOString() }, ...meta });
+  return { submittedAt: filledOn.toISOString() };
+}

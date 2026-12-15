@@ -91,7 +91,16 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
       rows.push({ excelRow: rn, rowId, values });
     });
     if (rows.length > MAX_RETURNED_ROWS) throw new Error(`The worksheet "${info.name}" has more than ${MAX_RETURNED_ROWS} rows.`);
-    sheets.push({ sheetId, columnIds: info.columnIds, idColumnExpected: info.idCol, idColumnFound: found, rows });
+    // the header area: any text with "dt" (the vendor's date in the comment column header)
+    const dateCells: { col: number; text: string }[] = [];
+    ws.eachRow({ includeEmpty: false }, (row, rn) => {
+      if (rn > 8) return;
+      for (let c = 0; c < nCols; c++) {
+        const v = scalarOf(row.getCell(c + 1).value);
+        if (typeof v === 'string' && /\bdt\b/i.test(v)) dateCells.push({ col: c, text: v.slice(0, 200) });
+      }
+    });
+    sheets.push({ sheetId, columnIds: info.columnIds, idColumnExpected: info.idCol, idColumnFound: found, dateCells, rows });
   }
   if (!sheets.length) throw new Error('No worksheet of this file could be matched to the master (the hidden row ids are missing).');
   return { workbookId, sheets };

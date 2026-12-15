@@ -19,7 +19,7 @@ import {
 } from '../services/departments.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { returnedExcelSchema } from '../../shared/schemas/returned-excel.js';
+import { returnedExcelSchema, submissionDateSchema } from '../../shared/schemas/returned-excel.js';
 import { checkReturnedExcel } from '../services/returned-excel.js';
 import { getVendorSheetDocument } from '../services/vendor-sheets.js';
 import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
@@ -101,7 +101,7 @@ import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/aud
 import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, revokeAssignment, setAssignmentCc, setAssignmentFrozen, setAssignmentUsers } from '../services/assignments.js';
 import { addReviewColumn, removeReviewColumnAt, reviewColumnState, undoReviewColumn } from '../services/review-columns.js';
-import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses } from '../services/vendor-review.js';
+import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses, setSubmissionDate } from '../services/vendor-review.js';
 
 const idSchema = z.uuid();
 /** Path ids are validated before touching the database; malformed ids are plain 404s. */
@@ -545,6 +545,13 @@ const adminReturnedExcel = defineRoute({
     handler: async (c) => ({ report: await checkReturnedExcel(c.db, c.auth.user, idParam(c.params), c.body, meta(c)) }),
   }),
 }, { resources: { id: 'vendorWorkbook' } });
+const adminSubmissionDate = defineRoute({
+  PUT: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: submissionDateSchema,
+    handler: async (c) => ({ result: await setSubmissionDate(c.db, c.auth.user, idParam(c.params), new Date(c.body.filledOn), meta(c)) }),
+  }),
+}, { resources: { id: 'vendorWorkbook' } });
 const adminVendorResponses = defineRoute({
   PUT: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
@@ -765,6 +772,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/reports/idle', route: idleRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
+  { pattern: '/api/admin/vendor-workbooks/:id/submission-date', route: adminSubmissionDate },
   { pattern: '/api/admin/vendor-workbooks/:id/returned-excel', route: adminReturnedExcel },
   { pattern: '/api/admin/vendor-workbooks/:id/excel-password', route: vendorWorkbookExcelPassword },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },

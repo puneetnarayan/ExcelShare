@@ -583,14 +583,14 @@ export async function submitVendorWorkbook(db: Database, user: SessionUser, vend
  * The Admin records a submission for a vendor who returned the Excel file by e-mail, so the normal review (approve / request
  * changes) can follow. Required cells are not checked: the Admin has seen the returned file. Audited as such.
  */
-export async function submitVendorWorkbookByAdmin(db: Database, admin: SessionUser, vendorWorkbookId: string, meta: AuditMeta) {
+export async function submitVendorWorkbookByAdmin(db: Database, admin: SessionUser, vendorWorkbookId: string, meta: AuditMeta, filledOn?: Date) {
   const wb = await loadAccessibleVendorWorkbook(db, admin, vendorWorkbookId);
   if (admin.role !== 'ADMIN') throw forbidden();
   if (!EDITABLE_STATUSES.has(wb.status)) throw conflict('This workbook has already been submitted.');
-  return createSubmission(db, admin, wb, meta, 'vendor_workbook.submitted_by_admin');
+  return createSubmission(db, admin, wb, meta, 'vendor_workbook.submitted_by_admin', filledOn);
 }
 
-async function createSubmission(db: Database, user: SessionUser, wb: { id: string; masterWorkbookId: string; vendorId: string }, meta: AuditMeta, action: string) {
+async function createSubmission(db: Database, user: SessionUser, wb: { id: string; masterWorkbookId: string; vendorId: string }, meta: AuditMeta, action: string, submittedAt?: Date) {
   const result = await db.transaction(async (tx) => {
     const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
     if (!locked || !EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has already been submitted.');
@@ -605,6 +605,7 @@ async function createSubmission(db: Database, user: SessionUser, wb: { id: strin
       status: 'SUBMITTED',
       syncedVersion: locked.syncedVersion,
       submittedBy: user.id,
+      ...(submittedAt ? { submittedAt } : {}),
     });
     await tx
       .update(vendorWorkbooks)

@@ -11,8 +11,8 @@ import { errorMessage, useLoad } from '@/lib/use-load';
 import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-api';
 import { ExportDialog } from './editor/ExportDialog';
 import { ReviewActions } from './editor/ReviewActions';
-import { ReturnedExcelDialog } from '@/live/ReturnedExcelDialog';
-import { DownloadIcon, UploadIcon } from '@/components/ui/IconButton';
+import { ReturnedExcelDialog, ReturnedExcelDrop } from '@/live/ReturnedExcelDialog';
+import { DownloadIcon } from '@/components/ui/IconButton';
 import { ExcelPasswordButton } from '@/live/ExcelPasswordControl';
 import { exportVendorWorkbook } from '@/lib/export/run';
 import { formatDate } from './ui';
@@ -70,6 +70,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const [exporting, setExporting] = useState(false);
   const [exportingForVendor, setExportingForVendor] = useState(false);
   const [returning, setReturning] = useState(false);
+  const [returnedFile, setReturnedFile] = useState<File | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [mailNote, setMailNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [mailing, setMailing] = useState(false);
@@ -277,9 +278,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={<DownloadIcon />} onClick={() => setExportingForVendor(true)}>
                       Excel for the vendor
                     </Button>
-                    <Button data-testid="returned-open" size="sm" variant="secondary" icon={<UploadIcon />} onClick={() => setReturning(true)}>
-                      Upload returned Excel
-                    </Button>
+                    <ReturnedExcelDrop onOpen={(f) => { setReturnedFile(f); setReturning(true); }} />
                   </>
                 ) : (
                   <>
@@ -323,7 +322,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           onClose={() => setExportingForVendor(false)}
         />
       )}
-      {returning && <ReturnedExcelDialog vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} status={workbook.status} onClose={() => setReturning(false)} onImported={() => reload()} />}
+      {returning && <ReturnedExcelDialog initialFile={returnedFile} vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} status={workbook.status} submittedAt={workbook.submissions?.[0]?.submittedAt ?? null} onClose={() => { setReturning(false); setReturnedFile(null); }} onImported={() => reload()} />}
       {exporting && (
         <ExportDialog
           kind="workbook"

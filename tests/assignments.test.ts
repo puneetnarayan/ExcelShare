@@ -464,6 +464,7 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     const { buildWorkbookXlsx } = await import('../src/lib/export/xlsx.js');
     const { parseReturnedExcel } = await import('../src/lib/export/returned-excel.js');
     const m = await master(await category('BHQ_RET'), 'Returned master');
+    await ok(admin(`/api/admin/master-workbooks/${m.id}/review-column`, 'POST', { kind: 'vendor', header: 'Vendor comment dt: {{date}}' }));
     await db.update(s.vendors).set({ departmentId: (await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'BHQ_RET')))[0]!.departmentId });
     await ok(assign(m.id, [abbId]));
     const wb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_RET_ABB');
@@ -496,7 +497,12 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...parsed, workbookId: randomUUID(), apply: false })).status).toBe(409);
     expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...parsed, apply: false })).status).toBeGreaterThanOrEqual(400);
 
-    const applied = (await ok(post(true, { markSubmitted: true }))).report;
+    const { stampText } = await import('../shared/stamp.js');
+    const filled1 = new Date(Date.now() + 60_000).toISOString(); // after the column was added, as in real life
+    const filled2 = new Date(Date.now() + 3_600_000).toISOString();
+    expect((await post(true, { markSubmitted: true })).status).toBe(422); // the date the vendor filled it is required
+    expect((await post(false)).status).toBe(200); // nothing was imported by the refused call
+    const applied = (await ok(post(true, { markSubmitted: true, filledOn: filled1 }))).report;
     expect(applied).toMatchObject({ answersImported: 1, submitted: true });
     const after = (await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook;
     expect(after.status).toBe('SUBMITTED');
@@ -505,9 +511,36 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     expect(doc2.cells.find((c: any) => c.r === 0 && c.c === priceCol).v).toBe(55);
     // the locked cell of the master is untouched
     expect(doc2.cells.find((c: any) => c.r === 0 && c.c === 0).v).toBe('Cable');
+    // the date in the header of the vendor comment column is the date the vendor filled the file
+    const commentHeader = () => ok(admin(`/api/admin/vendor-workbooks/${wb.id}/sheets/${m.sheetId}/document`)).then((b) => (b.document.columns as any[]).find((c) => c.vendorComment)?.header as string);
+    expect(await commentHeader()).toContain(stampText(new Date(filled1), { seconds: false }));
+    // the submission carries the date the vendor filled the file, and the Admin can correct it later
+    const dateOf = async () => ((await ok(admin(`/api/admin/vendor-workbooks/${wb.id}`))).workbook.submissions[0].submittedAt as string);
+    expect(new Date(await dateOf()).toISOString()).toBe(filled1);
+    await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/submission-date`, 'PUT', { filledOn: filled2 }));
+    expect(new Date(await dateOf()).toISOString()).toBe(filled2);
+    expect(await commentHeader()).toContain(stampText(new Date(filled2), { seconds: false }));
+    expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/submission-date`, 'PUT', { filledOn: '2099-01-01T12:00:00+05:30' })).status).toBe(409);
+    expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${wb.id}/submission-date`, 'PUT', { filledOn: '2026-12-03T12:00:00+05:30' })).status).toBeGreaterThanOrEqual(400);
     // once submitted, importing again is refused until changes are requested
     const changedAgain = { ...parsed, sheets: parsed.sheets.map((sh: any) => ({ ...sh, rows: sh.rows.map((r: any) => ({ ...r, values: r.values.map((v: unknown, i: number) => (i === 1 && r.rowId ? 99 : v)) })) })), apply: true };
     expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', changedAgain)).status).toBe(409);
+  });
+});
+
+describe('the date a vendor wrote in the comment column header', () => {
+  it('is read only in dd-mm-yy (or dd-mm-yyyy, with an optional time); anything else is left for the Admin to enter', async () => {
+    const { findFilledOn } = await import('../server/services/returned-excel.js');
+    expect(findFilledOn(['Vendor comment\ndt: 08-12-26']).at).toBe('2026-12-08T12:00:00+05:30');
+    expect(findFilledOn(['Vendor comment\ndt: 08-12-2026 15:26:07']).at).toBe('2026-12-08T15:26:07+05:30');
+    expect(findFilledOn(['Vendor comment\ndt: 08-12-26', 'Vendor comment\ndt: 09-12-26']).at).toBe('2026-12-09T12:00:00+05:30');
+    for (const bad of ['Vendor comment\ndt: 2026-12-08', 'Vendor comment\ndt: 8 Dec', 'Vendor comment\ndt: 31-02-26', 'Vendor comment\ndt: 12-08-26x']) {
+      const r = findFilledOn([bad]);
+      expect(r.at).toBeNull();
+      expect(r.note).toBeTruthy();
+    }
+    expect(findFilledOn(['Vendor comment\ndt:']).at).toBeNull(); // nothing typed
+    expect(findFilledOn([]).note).toMatch(/did not write a date/);
   });
 });
 

@@ -7,7 +7,7 @@ import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
 import { vendorWorkbooks, vendors } from '../db/schema/index.js';
 import { eq } from 'drizzle-orm';
-import { conflict, notFound } from '../http/errors.js';
+import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
 import { getVendorSheetDocument, listSheetsFor, submitVendorWorkbookByAdmin } from './vendor-sheets.js';
@@ -44,7 +44,8 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
   const add = (i: ReturnedIssue) => {
     if (issues.length < MAX_ISSUES) issues.push(i);
   };
-  const report: ReturnedExcelReport = { checkedSheets: 0, rowsInFile: 0, rowsDeleted: 0, rowsAdded: 0, lockedChanged: 0, answersToImport: 0, answersImported: 0, submitted: false, issues, message: '' };
+  const report: ReturnedExcelReport = { checkedSheets: 0, rowsInFile: 0, rowsDeleted: 0, rowsAdded: 0, lockedChanged: 0, answersToImport: 0, answersImported: 0, submitted: false, filledOn: null, dateNote: null, issues, message: '' };
+  const dateTexts: string[] = [];
   const edits: { sheetId: string; input: SaveVendorResponsesInput }[] = [];
 
   const known = await listSheetsFor(db, wb.id);
@@ -65,6 +66,10 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
       continue;
     }
     const colIndexById = new Map(doc.columns.map((c, i) => [c.id, i]));
+    for (const dc of fileSheet.dateCells ?? []) {
+      const col = colIndexById.get(fileSheet.columnIds[dc.col] ?? '');
+      if (col !== undefined && doc.columns[col]!.vendorComment) dateTexts.push(dc.text);
+    }
     const cellByPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
     const rowIndexById = new Map(doc.rows.map((r, i) => [r.id, i]));
     const seen = new Set<string>();
@@ -116,7 +121,11 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
     if (sheetEdits.length) edits.push({ sheetId: fileSheet.sheetId, input: { edits: sheetEdits } });
   }
 
+  const found = findFilledOn(dateTexts);
+  report.filledOn = found.at;
+  report.dateNote = found.note;
   if (input.apply) {
+    if (input.markSubmitted && !input.filledOn) throw validationFailed([{ path: 'filledOn', message: 'Enter the date the vendor filled the file.' }]);
     if (edits.length && (wb.status === 'SUBMITTED' || wb.status === 'ACCEPTED')) throw conflict('This workbook is already submitted or approved. Ask for changes first (Request changes), then upload the file again.');
     for (const e of edits) {
       for (let i = 0; i < e.input.edits.length; i += 1500) {
@@ -126,7 +135,7 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
       }
     }
     if (input.markSubmitted) {
-      await submitVendorWorkbookByAdmin(db, admin, wb.id, meta);
+      await submitVendorWorkbookByAdmin(db, admin, wb.id, meta, new Date(input.filledOn!));
       report.submitted = true;
     }
     await recordActivity(db, { actorUserId: admin.id, actorRole: admin.role, action: 'vendor_workbook.excel_returned', entityType: 'vendor_workbook', entityId: wb.id, masterWorkbookId: wb.masterWorkbookId, metadata: { workbook: wb.code, imported: report.answersImported, rowsDeleted: report.rowsDeleted, rowsAdded: report.rowsAdded, lockedChanged: report.lockedChanged, submitted: report.submitted }, ...meta });
@@ -172,4 +181,27 @@ function buildMessage(vendor: string, code: string, rep: ReturnedExcelReport): s
     '',
     'Regards',
   ].join('\n');
+}
+
+/**
+ * The date the vendor typed after "dt" in the header of their comment column: dd-mm-yy or dd-mm-yyyy, optionally with hh:mm (Indian time).
+ * Anything else (empty, other order, text) is not guessed: the Admin is asked for the date.
+ */
+export function findFilledOn(texts: string[]): { at: string | null; note: string | null } {
+  const found: string[] = [];
+  for (const t of texts) {
+    const m = /\bdt\b\.?:?\s*(.*)$/is.exec(t);
+    const rest = (m?.[1] ?? '').trim();
+    if (!rest) continue;
+    const d = /^(\d{2})-(\d{2})-(\d{2}|\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(rest);
+    if (!d) return { at: null, note: `The date in the comment column header ("${rest.slice(0, 30)}") is not in dd-mm-yy form.` };
+    const year = d[3]!.length === 2 ? 2000 + Number(d[3]) : Number(d[3]);
+    const [dd, mm] = [Number(d[1]), Number(d[2])];
+    const [hh, mi, ss] = [Number(d[4] ?? 12), Number(d[5] ?? 0), Number(d[6] ?? 0)];
+    const probe = new Date(Date.UTC(year, mm - 1, dd));
+    if (mm < 1 || mm > 12 || probe.getUTCDate() !== dd || hh > 23 || mi > 59 || ss > 59) return { at: null, note: `The date in the comment column header ("${rest.slice(0, 30)}") is not a real date.` };
+    found.push(`${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}T${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(ss).padStart(2, '0')}+05:30`);
+  }
+  if (!found.length) return { at: null, note: 'The vendor did not write a date in the comment column header.' };
+  return { at: found.sort().at(-1)!, note: null };
 }
