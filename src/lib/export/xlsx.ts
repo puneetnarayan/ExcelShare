@@ -229,8 +229,9 @@ function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheet
   ws.state = 'veryHidden';
 }
 
-/** Number format that shows a padlock before the text without changing the cell's value. */
-const LOCK_FORMAT = '"\u{1F512} "@';
+/** Number formats that show a padlock after a heading's text without changing the cell's value (closed = locked column, open = the viewer fills it in). */
+const LOCK_FORMAT = '@" \u{1F512}"';
+const OPEN_FORMAT = '@" \u{1F513}"';
 
 /**
  * Locks the worksheet the way the app does: a cell stays editable only where `effectiveCellAccess` says the viewer may edit it
@@ -242,6 +243,8 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
   const byPos = new Map(sh.cells.map((c) => [`${c.r}|${c.c}`, c]));
   const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
   const nRows = Math.max(sh.rows.length, ...sh.cells.map((c) => c.r + 1), 0);
+  const headRows = Math.max(1, sh.config?.freezeRows ?? 0);
+  const open = new Set<number>(); // columns where the viewer may edit at least one cell
   for (let r = 0; r < nRows; r++) {
     const row = sh.rows[r];
     if (!row) continue;
@@ -249,10 +252,16 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
       const col = sh.columns[c];
       if (!col) continue;
       const p = byPos.get(`${r}|${c}`)?.p ?? null;
-      const cell = ws.getCell(r + 1, c + 1);
-      if (canEdit && effectiveCellAccess(col, row, p).editable) cell.protection = { locked: false };
-      else if (typeof cell.value === 'string' && cell.value !== '' && (!cell.numFmt || cell.numFmt === 'General' || cell.numFmt === '@')) cell.numFmt = LOCK_FORMAT; // a padlock in front of the text of every locked cell (the value itself is unchanged)
+      if (canEdit && effectiveCellAccess(col, row, p).editable) {
+        ws.getCell(r + 1, c + 1).protection = { locked: false };
+        if (r >= headRows) open.add(c);
+      }
     }
+  }
+  // The padlock is shown in the column heading only: closed where the column is locked, open where the viewer may fill it in. The heading text itself is unchanged.
+  for (let c = 0; c < nCols; c++) {
+    const head = ws.getCell(1, c + 1);
+    if (typeof head.value === 'string' && head.value !== '' && (!head.numFmt || head.numFmt === 'General' || head.numFmt === '@')) head.numFmt = open.has(c) ? OPEN_FORMAT : LOCK_FORMAT;
   }
   await ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: false, selectUnlockedCells: true, formatColumns: true }); // column widths stay adjustable on a locked sheet // locked cells cannot even be selected, so they cannot be copied out
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;

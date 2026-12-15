@@ -868,7 +868,7 @@ export class SheetController {
           } else if (added) {
             // An added Admin / vendor column: white until something is written, then the Config colour (the same in every view).
             const has = val !== undefined && val !== null && val !== '';
-            const wantBg = has && !(colMeta?.vendorComment && this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints) && !(colMeta?.adminReview && this.o.mode === 'vendor' && !this.o.adminView && this.hideAdminColumnTint) ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff';
+            const wantBg = has && !((this.o.mode !== 'vendor' || this.o.adminView) && this.hideAdminTints) && !(colMeta?.vendorComment && this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints) && !(colMeta?.adminReview && this.o.mode === 'vendor' && !this.o.adminView && this.hideAdminColumnTint) ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff';
             if (!sameColour(range.getBackground?.(), wantBg)) range.setBackground(wantBg);
             if (!sameColour(this.rawStyle(sid, Number(rk), Number(ck))?.cl?.rgb, TEXT_ON_FILL)) range.setFontColor(TEXT_ON_FILL);
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');

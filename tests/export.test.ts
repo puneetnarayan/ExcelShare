@@ -86,7 +86,7 @@ describe('Phase 8: Excel export of a workbook', () => {
   });
 
   it('protects the worksheet and unlocks only the cells the viewer may edit', async () => {
-    const sheet = { ...sampleSheet(), rows: [row(), row(), row({ isLocked: true }), row({ vendorEditable: false })] } as ExportSheet;
+    const sheet = { ...sampleSheet(), cells: [...sampleSheet().cells, { r: 0, c: 3, v: 'Due' }], rows: [row(), row(), row({ isLocked: true }), row({ vendorEditable: false })] } as ExportSheet;
     const load = async (canEdit: boolean) => {
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet] }, { infoSheet: false, protect: { canEdit } }));
@@ -100,8 +100,9 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getCell('D4').protection?.locked ?? true).toBe(true); // row the vendor may not edit
     expect(((ws) as unknown as { sheetProtection?: { selectLockedCells?: boolean } }).sheetProtection?.selectLockedCells).toBe(false); // locked cells cannot be selected or copied
     expect(((ws) as unknown as { sheetProtection?: { formatColumns?: boolean } }).sheetProtection?.formatColumns).toBe(true); // column widths can still be changed
-    expect(ws.getCell('A1').numFmt).toContain('\u{1F512}'); // a padlock shows in front of the text of a locked cell
-    expect(ws.getCell('B2').numFmt ?? '').not.toContain('\u{1F512}'); // ...and not in an open cell
+    expect(ws.getCell('A1').numFmt).toContain('\u{1F512}'); // a closed padlock after the heading of a locked column
+    expect(ws.getCell('D1').numFmt).toContain('\u{1F513}'); // an open padlock after the heading of a column the vendor fills in
+    expect(ws.getCell('A2').numFmt ?? '').not.toContain('\u{1F512}'); // none on the cells below
     expect(ws.getCell('A1').value).toBe('Heading'); // the value itself is unchanged
     const ro = await load(false);
     expect(((ro) as unknown as { sheetProtection?: unknown }).sheetProtection).toBeTruthy();
