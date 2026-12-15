@@ -86,3 +86,21 @@ describe('compare view block width', () => {
     expect(d.cells.some((x) => x.v === 'Vendor reply')).toBe(false);
   });
 });
+
+describe('paintReviewColumns centring (downloaded Excel)', () => {
+  it('centres "Point closed" and the Config centred texts in an added column', async () => {
+    const { paintReviewColumns } = await import('../src/live/compare-docs.js');
+    const doc = {
+      sheetId: 's', name: 'S', revision: 0,
+      columns: [{ id: 'a', header: 'Item' }, { id: 'v', header: 'Vendor comment dt: x', vendorComment: true }],
+      rows: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }],
+      cells: [{ r: 0, c: 1, v: 'Point closed' }, { r: 1, c: 1, v: 'Accepted for compliance' }, { r: 2, c: 1, v: 'free text' }],
+      styles: {}, config: { merges: [], freezeRows: 0, freezeColumns: 0 },
+    } as never;
+    const out = paintReviewColumns(doc, undefined, ['noted', 'agreed', 'accepted for compliance']);
+    const at = (r: number) => (out.styles as Record<string, { ht?: number }>)[out.cells.find((x) => x.r === r && x.c === 1)!.s!]!;
+    expect(at(0).ht).toBe(2);
+    expect(at(1).ht).toBe(2);
+    expect(at(2).ht).toBeUndefined();
+  });
+});

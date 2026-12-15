@@ -3,7 +3,7 @@ import { splitHeaderDate } from '../../shared/stamp.js';
 import type { CompareValue, Comparison, ComparisonGridCell } from '../../shared/schemas/comparison.js';
 import type { DocColumn, DocRow } from '../../shared/sheet-document.js';
 import type { LoadedDocument } from './sheet/adapter';
-import { DEFAULT_SETTINGS } from '../../shared/schemas/settings';
+import { DEFAULT_SETTINGS, isCenterText } from '../../shared/schemas/settings';
 
 export { isClosedText, isPointClosed };
 /** Pastel header colour per vendor (cycles). */
@@ -244,7 +244,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
  * A vendor workbook with an Admin review column: every cell of that column gets the comparison's look
  * (green when it says "Point closed", light red otherwise, grid border), empty cells included.
  */
-export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAULT_PALETTE): LoadedDocument {
+export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAULT_PALETTE, centerWords: readonly string[] = []): LoadedDocument {
   const idx = doc.columns.map((c, i) => (c.adminReview ? i : -1)).filter((i) => i >= 0);
   const commentIdx = doc.columns.map((c, i) => (c.vendorComment ? i : -1)).filter((i) => i >= 0);
   if (!idx.length && !commentIdx.length) return doc;
@@ -283,13 +283,13 @@ export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAU
   for (const c of commentIdx) {
     for (let r = 0; r < doc.rows.length; r++) {
       const old = doc.cells.find((x) => x.r === r && x.c === c);
-      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.vendor), isClosedText(old?.v as CompareValue)) });
+      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.vendor), isClosedText(old?.v as CompareValue) || isCenterText(old?.v, centerWords)) });
     }
   }
   for (const c of idx) {
     for (let r = 0; r < doc.rows.length; r++) {
       const old = doc.cells.find((x) => x.r === r && x.c === c);
-      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.admin), isClosedText(old?.v as CompareValue)) });
+      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.admin), isClosedText(old?.v as CompareValue) || isCenterText(old?.v, centerWords)) });
     }
   }
   // The name of an added column is written in the first rows of the sheet (title, then "dt: date" below it), not in the column bar.

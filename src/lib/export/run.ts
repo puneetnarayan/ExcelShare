@@ -80,7 +80,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     sheets: docs.map((d) => {
       const x = d.document;
       const base = normaliseDocument({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, parseCenterTexts(settings.centerTexts));
-      return { ...(paintReviewColumns(base, { vendor: settings.vendorColour, admin: settings.adminColour }) as object), sheetId: x.masterSheetId } as never;
+      return { ...(paintReviewColumns(base, { vendor: settings.vendorColour, admin: settings.adminColour }, parseCenterTexts(settings.centerTexts)) as object), sheetId: x.masterSheetId } as never;
     }),
   };
   // The vendor's own Excel file keeps the app's locks: only the cells the vendor may edit stay unlocked (nothing when frozen / submitted).
