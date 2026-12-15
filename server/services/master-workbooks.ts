@@ -216,6 +216,7 @@ const workbookSelect = {
   categoryId: procurementCategories.id,
   categoryCode: procurementCategories.code,
   categoryName: procurementCategories.name,
+  departmentName: sql<string>`coalesce((select d.name from departments d where d.id = ${procurementCategories.departmentId}), '')`,
   sheetCount: sql<number>`(select count(*)::int from ${masterSheets} where ${masterSheets.masterWorkbookId} = ${masterWorkbooks.id} and ${masterSheets.archivedAt} is null)`,
 };
 const toWorkbook = (

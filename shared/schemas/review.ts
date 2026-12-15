@@ -32,6 +32,8 @@ export interface AdminVendorWorkbookDetail {
   masterWorkbookName: string;
   packageCode: string;
   packageName: string;
+  /** The department the package belongs to (used in the downloaded file's name). */
+  departmentName?: string;
   canEdit: true;
   sheets: { id: string; name: string; position: number }[];
   submissions: SubmissionHistoryItem[];

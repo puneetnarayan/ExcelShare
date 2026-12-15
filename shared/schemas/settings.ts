@@ -20,6 +20,8 @@ export interface AppSettings {
   hideVendorTints: boolean;
   /** Vendors see no Config colour on the cells of the Admin comment column (the heading keeps its colour). The Admin always sees it. */
   hideAdminColumnTint: boolean;
+  /** The Admin sees no changed-cell tints either (the yellow master changes stay). Off by default: the Admin sees every tint. */
+  hideAdminTints: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fastBlink: false,
   hideVendorTints: true,
   hideAdminColumnTint: true,
+  hideAdminTints: false,
 };
 
 /** "Noted; Agreed" -> ["noted", "agreed"]: trimmed, lower-cased, without empty or repeated entries. */
@@ -66,6 +69,7 @@ export const appSettingsSchema = z.object({
   fastBlink: z.boolean().default(false),
   hideVendorTints: z.boolean().default(true),
   hideAdminColumnTint: z.boolean().default(true),
+  hideAdminTints: z.boolean().default(false),
 });
 
 /** Merges a stored (possibly partial or invalid) object over the defaults. */
@@ -82,5 +86,6 @@ export function withDefaults(stored: unknown): AppSettings {
     fastBlink: typeof o.fastBlink === 'boolean' ? o.fastBlink : DEFAULT_SETTINGS.fastBlink,
     hideVendorTints: typeof o.hideVendorTints === 'boolean' ? o.hideVendorTints : DEFAULT_SETTINGS.hideVendorTints,
     hideAdminColumnTint: typeof o.hideAdminColumnTint === 'boolean' ? o.hideAdminColumnTint : DEFAULT_SETTINGS.hideAdminColumnTint,
+    hideAdminTints: typeof o.hideAdminTints === 'boolean' ? o.hideAdminTints : DEFAULT_SETTINGS.hideAdminTints,
   };
 }

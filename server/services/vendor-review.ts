@@ -2,7 +2,7 @@ import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { ensureReviewColumn } from './review-columns.js';
 import { compareWorkbook } from './comparison.js';
 import { overlayWorkDates } from './work-dates.js';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { effectiveCellAccess, type CellSettings, type SaveVendorResponsesInput, type VendorSheetDocument, type VendorCell } from '../../shared/sheet-document.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { AdminVendorWorkbookDetail, ReviewInput, SubmissionHistoryItem } from '../../shared/schemas/review.js';
@@ -48,7 +48,7 @@ export async function listSubmissionHistory(db: Database, vendorWorkbookId: stri
 export async function getAdminVendorWorkbook(db: Database, id: string): Promise<AdminVendorWorkbookDetail> {
   const wb = await loadWorkbook(db, id);
   const [info] = await db
-    .select({ vendorCode: vendors.code, vendorName: vendors.name, masterName: masterWorkbooks.name, pkgCode: procurementCategories.code, pkgName: procurementCategories.name })
+    .select({ vendorCode: vendors.code, vendorName: vendors.name, masterName: masterWorkbooks.name, pkgCode: procurementCategories.code, pkgName: procurementCategories.name, deptName: sql<string>`coalesce((select d.name from departments d where d.id = ${procurementCategories.departmentId}), '')` })
     .from(vendorWorkbooks)
     .innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId))
     .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
@@ -68,6 +68,7 @@ export async function getAdminVendorWorkbook(db: Database, id: string): Promise<
     masterWorkbookName: info?.masterName ?? '',
     packageCode: info?.pkgCode ?? '',
     packageName: info?.pkgName ?? '',
+    departmentName: info?.deptName ?? '',
     canEdit: true,
     sheets: await listSheetsFor(db, wb.id),
     submissions: await listSubmissionHistory(db, wb.id),

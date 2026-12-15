@@ -233,7 +233,8 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       const added = col.addedAt ? new Date(col.addedAt).getTime() : col.changedAt ? new Date(col.changedAt).getTime() : 0;
       const from = Math.max(work, added);
       const subs = submitTimes.get(p.vendorWorkbookId) ?? [];
-      const at = subs.find((t) => t >= from) ?? subs.find((t) => t >= added); // text saved after the last submission must not blank the date
+      // Written but not yet submitted: the date is when it was written, so it shows straight away.
+      const at = subs.find((t) => t >= from) ?? (work > 0 && work >= added ? work : subs.find((t) => t >= added));
       return at === undefined ? '' : stampText(new Date(at), settings);
     };
     // An Admin column's date is when the Admin approved / asked for changes on that vendor's submission (empty until then).
@@ -309,7 +310,8 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
         const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${commentCol.id}`) : undefined;
         return (resp && !isEmpty(resp.value) ? resp.value : null) as CompareValue;
       });
-      if (needsClosing) {
+      // The heading rows (the frozen top rows, where the column titles and their dates sit) are not points to close.
+      if (needsClosing && r >= doc.config.freezeRows) {
         perVendor.forEach((cells, vi) => {
           rowStats[vi]!.total++;
           // With an Admin review column, the row is complete when the Admin wrote "Point closed" there.

@@ -252,7 +252,7 @@ function DropArea({ label, busy, onFile, onClick, compact = false }: { label: st
         const f = e.dataTransfer.files[0];
         if (isExcel(f)) onFile(f!);
       }}
-      className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-dashed text-center text-xs ${compact ? 'h-8 px-3' : 'px-3 py-5'} ${busy ? 'opacity-60' : ''} ${over ? 'border-sky-500 bg-sky-50 text-sky-800' : 'border-navy-300 bg-white text-navy-600 hover:border-navy-500'}`}
+      className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-dashed text-center text-xs ${compact ? 'h-8 px-3' : 'px-3 py-5'} ${busy ? 'opacity-60' : ''} ${over || busy ? 'border-orange-400 bg-orange-100 text-orange-900' : 'border-navy-300 bg-white text-navy-600 hover:border-navy-500'}`}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <UploadIcon />

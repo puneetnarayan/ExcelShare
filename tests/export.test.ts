@@ -37,8 +37,8 @@ const data = (): WorkbookExport => ({ info: { title: 'PLC master', facts: [['Wor
 
 describe('Phase 8: file names', () => {
   it('builds clear, safe names', () => {
-    expect(exportFileName(['BHQ_PLC_ABB'], 'xlsx', new Date(2026, 11, 5))).toBe('BHQ_PLC_ABB_2026-12-05.xlsx');
-    expect(exportFileName(['BHQ PLC', 'vendor comparison'], 'pdf', new Date(2026, 0, 9))).toBe('BHQ_PLC_vendor_comparison_2026-01-09.pdf');
+    expect(exportFileName(['BHQ_PLC_ABB'], 'xlsx', new Date(2026, 11, 5, 14, 7))).toBe('BHQ_PLC_ABB_2026-12-05_14-07.xlsx');
+    expect(exportFileName(['BHQ PLC', 'vendor comparison'], 'pdf', new Date(2026, 0, 9, 9, 5))).toBe('BHQ_PLC_vendor_comparison_2026-01-09_09-05.pdf');
     expect(exportFileName(['../../etc/passwd'], 'xlsx', new Date(2026, 0, 1))).not.toContain('/');
   });
   it('makes Excel-legal unique sheet names', () => {
@@ -99,6 +99,10 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getCell('B3').protection?.locked ?? true).toBe(true); // locked row
     expect(ws.getCell('D4').protection?.locked ?? true).toBe(true); // row the vendor may not edit
     expect(((ws) as unknown as { sheetProtection?: { selectLockedCells?: boolean } }).sheetProtection?.selectLockedCells).toBe(false); // locked cells cannot be selected or copied
+    expect(((ws) as unknown as { sheetProtection?: { formatColumns?: boolean } }).sheetProtection?.formatColumns).toBe(true); // column widths can still be changed
+    expect(ws.getCell('A1').numFmt).toContain('\u{1F512}'); // a padlock shows in front of the text of a locked cell
+    expect(ws.getCell('B2').numFmt ?? '').not.toContain('\u{1F512}'); // ...and not in an open cell
+    expect(ws.getCell('A1').value).toBe('Heading'); // the value itself is unchanged
     const ro = await load(false);
     expect(((ro) as unknown as { sheetProtection?: unknown }).sheetProtection).toBeTruthy();
     expect(ro.getCell('B2').protection?.locked ?? true).toBe(true);

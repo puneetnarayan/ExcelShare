@@ -22,6 +22,7 @@ export interface VendorWorkbookDetail {
   status: string;
   packageCode: string;
   packageName: string;
+  departmentName?: string;
   canEdit: boolean;
   /** The Admin froze this allotment: view only. */
   frozen?: boolean;

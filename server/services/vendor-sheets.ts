@@ -124,6 +124,7 @@ export async function getVendorWorkbook(db: Database, user: SessionUser, vendorW
     .select({
       code: procurementCategories.code,
       name: procurementCategories.name,
+      deptName: sql<string>`coalesce((select d.name from departments d where d.id = ${procurementCategories.departmentId}), '')`,
     })
     .from(masterWorkbooks)
     .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
@@ -146,6 +147,7 @@ export async function getVendorWorkbook(db: Database, user: SessionUser, vendorW
     review,
     packageCode: pkg?.code ?? '',
     packageName: pkg?.name ?? '',
+    departmentName: pkg?.deptName ?? '',
     canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status) && !wb.frozen,
     sheets: await listSheetsFor(db, wb.id),
   };

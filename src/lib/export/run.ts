@@ -47,7 +47,7 @@ export async function exportMasterWorkbook(id: string, format: ExportFormat, opt
     },
     sheets: exportSheets,
   };
-  return finish(await build(format, data, options), [workbook.code, 'master'], format, 'master_workbook', id);
+  return finish(await build(format, data, options), [...(workbook.departmentName ? [workbook.departmentName] : []), workbook.code, 'master'], format, 'master_workbook', id);
 }
 
 /** The vendor's own download (`as` = 'vendor') reads through the vendor API and is not written to the Admin export log. */
@@ -86,7 +86,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     const { password } = await adminApi.getExcelPassword(id);
     withLocks = { ...withLocks, protect: { canEdit: true, ...(password ? { password } : {}) } };
   }
-  return finish(await build(format, data, withLocks), [workbook.code], format, 'vendor_workbook', id, as !== 'vendor');
+  return finish(await build(format, data, withLocks), [...(workbook.departmentName ? [workbook.departmentName] : []), workbook.code], format, 'vendor_workbook', id, as !== 'vendor');
 }
 
 export async function exportComparison(cmp: Comparison, format: ExportFormat, options: ComparisonExportOptions, exportedBy?: string): Promise<string> {

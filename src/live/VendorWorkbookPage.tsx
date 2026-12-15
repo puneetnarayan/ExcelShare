@@ -275,7 +275,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
                       Export to Excel / PDF
                     </Button>
-                    <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={<DownloadIcon />} onClick={() => setExportingForVendor(true)}>
+                    <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={<DownloadIcon />} title="Downloads the Excel file exactly as the vendor would download it (locked cells, padlocks, password) so you can send it without logging in as the vendor" onClick={() => setExportingForVendor(true)}>
                       Excel for the vendor
                     </Button>
                     <ReturnedExcelDrop onOpen={(f) => { setReturnedFile(f); setReturning(true); }} />

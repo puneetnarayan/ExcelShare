@@ -110,14 +110,18 @@ export function LiveConfigPage() {
         </Card>
         <Card title="Tints (changed cells)">
           <div className="space-y-2 p-3 text-sm">
-            <p className="text-xs text-navy-500">Cells that were changed are tinted. The Admin always sees every tint. Ticked: vendors see no tints of their own work, only the few yellow cells the master changed after the sheet was allotted. Showing every tint to vendors makes sheets with many changes slower to open.</p>
+            <p className="text-xs text-navy-500">Cells that were changed are tinted. Tick a box to show the tints to that person; untick it to hide them. The yellow cells the master changed after the sheet was allotted always show. Showing every tint makes sheets with many changes slower to open.</p>
             <label className="flex items-center gap-2">
-              <input type="checkbox" data-testid="hide-vendor-tints" checked={form.hideVendorTints} onChange={(e) => set('hideVendorTints', e.target.checked)} />
-              Hide tints from vendors (untick to show tints to vendors too)
+              <input type="checkbox" data-testid="hide-vendor-tints" checked={!form.hideVendorTints} onChange={(e) => set('hideVendorTints', !e.target.checked)} />
+              Show tints to vendors
             </label>
             <label className="flex items-center gap-2">
-              <input type="checkbox" data-testid="hide-admin-tint" checked={form.hideAdminColumnTint} onChange={(e) => set('hideAdminColumnTint', e.target.checked)} />
-              Hide the Admin column colour from vendors (the Admin comment cells stay white for them; the heading keeps its colour)
+              <input type="checkbox" data-testid="hide-admin-tints" checked={!form.hideAdminTints} onChange={(e) => set('hideAdminTints', !e.target.checked)} />
+              Show tints to the Admin
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="hide-admin-tint" checked={!form.hideAdminColumnTint} onChange={(e) => set('hideAdminColumnTint', !e.target.checked)} />
+              Show the Admin column colour to vendors (otherwise the Admin comment cells stay white for them; the heading keeps its colour)
             </label>
           </div>
         </Card>

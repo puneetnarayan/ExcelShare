@@ -148,6 +148,18 @@ interface SheetState {
 }
 
 // Univer command groups the vendor guard must stop. Matched on the command id.
+/** Two colours written differently (#FFF, #ffffff, rgb(255,255,255)) are the same colour. */
+const sameColour = (a: unknown, b: unknown): boolean => {
+  const norm = (v: unknown) => {
+    const t = String(v ?? '').trim().toLowerCase().replace(/\s+/g, '');
+    const m = /^rgba?\((\d+),(\d+),(\d+)/.exec(t);
+    if (m) return '#' + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+    if (t === '' || t === 'white' || t === 'transparent') return '#ffffff'; // no fill is white
+    return /^#[0-9a-f]{3}$/.test(t) ? '#' + [...t.slice(1)].map((ch) => ch + ch).join('') : t;
+  };
+  return norm(a) === norm(b);
+};
+
 const VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-range|move-(rows|cols|range)|merge|frozen|freeze|set-worksheet-(name|hide|order)|remove-sheet|insert-sheet|copy-sheet|set-style|numfmt|border|set-(bold|italic|underline|strike|font|text|horizontal|vertical|wrap|background|rotation|overline)|(^|\.)add-|auto-fill|data-validation|sort|filter|set-range-theme|clear-selection-(format|all)|set-defined|set-col-data|set-row-data/i;
 
 /** Admin viewing a vendor's workbook: only structural changes stay blocked; formatting and every cell of the table are open. */
@@ -215,6 +227,9 @@ export class SheetController {
   private applyingValidation = false;
   /** True while the engine itself restyles a cell (light green words); such changes are not user edits. */
   private applyingStyle = false;
+  /** True while Undo / Redo runs: the clean-up styling below must not add new entries to the undo stack then, or Undo would never get past them. */
+  private undoRunning = false;
+  private undoTimer: ReturnType<typeof setTimeout> | undefined;
   private destroyed = false;
   private lastSheetOrder: string[] = [];
   private lastNames = new Map<string, string>();
@@ -265,6 +280,7 @@ export class SheetController {
     this.vendorColour = appSettings.vendorColour;
     this.hideVendorTints = appSettings.hideVendorTints;
     this.hideAdminColumnTint = appSettings.hideAdminColumnTint;
+    this.hideAdminTints = appSettings.hideAdminTints;
     docs = docs.map((d) => normaliseDocument(d, this.centerWords));
     markStage('settings');
     const restored = await this.openDocuments(docs, vendorVersions);
@@ -404,6 +420,11 @@ export class SheetController {
   // ================================================================ reading the live grid
   private snapshotApi() {
     return this.wb.getWorkbook().getSnapshot() as { sheets: Record<string, USheet>; styles: Record<string, any>; sheetOrder: string[] };
+  }
+  /** The style object of one cell (styles are stored once in the workbook and referred to by id). */
+  private rawStyle(univerId: string, r: number, c: number): any {
+    const s = (this.sheetData(univerId) as any)?.cellData?.[r]?.[c]?.s;
+    return typeof s === 'string' ? (this.snapshotApi() as any).styles?.[s] : s;
   }
   private sheetData(univerId: string): USheet {
     return this.snapshotApi().sheets[univerId] as USheet;
@@ -674,6 +695,13 @@ export class SheetController {
     this.o.container.addEventListener('keydown', this.onKeyDownCapture, true);
     this.disposers.push({ dispose: () => this.o.container.removeEventListener('keydown', this.onKeyDownCapture, true) });
     on(E.CommandExecuted, (e: any) => this.onCommandExecuted(e));
+    on(E.BeforeCommandExecute, (e: any) => {
+      if (e?.id === 'univer.command.undo' || e?.id === 'univer.command.redo') {
+        this.undoRunning = true;
+        clearTimeout(this.undoTimer);
+        this.undoTimer = setTimeout(() => (this.undoRunning = false), 1500); // safety net
+      }
+    });
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
     // Bold, italic, underline and strike-through are switched off everywhere (menu, toolbar and Ctrl+B/I/U).
     on(E.BeforeCommandExecute, (e: any) => {
@@ -713,6 +741,11 @@ export class SheetController {
       this.scheduleGuides();
       return;
     }
+    if (e?.id === 'univer.command.undo' || e?.id === 'univer.command.redo') {
+      clearTimeout(this.undoTimer);
+      this.undoTimer = setTimeout(() => (this.undoRunning = false), 50);
+      return;
+    }
     // 2 = MUTATION: anything that changes the document. Selection, scrolling and zoom are operations.
     if (e?.type !== 2) return;
     if (this.rowFilterBusy) return; // hiding/showing rows for the filter box is a view change, never an edit
@@ -732,7 +765,8 @@ export class SheetController {
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
     if (this.applyingValidation || this.applyingStyle) return;
-    if (e.id === 'sheet.mutation.set-range-values') {
+    // Undo / redo put back what was there, styling included: tidying it again would push new entries on the stack and undo would never get further.
+    if (e.id === 'sheet.mutation.set-range-values' && !this.undoRunning) {
       this.normaliseFont(e.params);
       this.styleOkWords(e.params);
     }
@@ -814,10 +848,12 @@ export class SheetController {
             range.setValue(text);
             cell.v = text;
           }
+          // Each of these is a command on the undo stack: only run them when the cell really carries that formatting.
+          const st = this.rawStyle(sid, Number(rk), Number(ck));
           if (cell.v === undefined || (typeof cell.v === 'string' && cell.v !== '')) {
-            range.setFontWeight('normal');
-            range.setFontStyle('normal');
-            range.setFontLine('none');
+            if (st?.bl) range.setFontWeight('normal');
+            if (st?.it) range.setFontStyle('normal');
+            if (st?.ul?.s || st?.st?.s) range.setFontLine('none');
           }
           const colMeta = this.sheetData(sid).columnData?.[Number(ck)]?.custom as { adminReview?: boolean; vendorComment?: boolean } | undefined;
           // What the cell says now: typed text (also when the edit came back as rich text) or the value; ")P" already became "Point closed".
@@ -825,20 +861,21 @@ export class SheetController {
           const added = !!(colMeta?.adminReview || colMeta?.vendorComment);
           if (isOkWord(val)) {
             // "Point closed" is light green and centred wherever it is, typed or entered with the shortcut.
-            range.setBackground(OK_BG);
-            range.setFontColor(TEXT_ON_FILL);
-            range.setHorizontalAlignment('center');
-            range.setVerticalAlignment('middle');
+            if (!sameColour(range.getBackground?.(), OK_BG)) range.setBackground(OK_BG);
+            if (!sameColour(this.rawStyle(sid, Number(rk), Number(ck))?.cl?.rgb, TEXT_ON_FILL)) range.setFontColor(TEXT_ON_FILL);
+            if (range.getHorizontalAlignment?.() !== 'center') range.setHorizontalAlignment('center');
+            if (range.getVerticalAlignment?.() !== 'middle') range.setVerticalAlignment('middle');
           } else if (added) {
             // An added Admin / vendor column: white until something is written, then the Config colour (the same in every view).
             const has = val !== undefined && val !== null && val !== '';
-            range.setBackground(has && !(colMeta?.vendorComment && this.vendorTintsHidden()) && !(colMeta?.adminReview && this.o.mode === 'vendor' && !this.o.adminView && this.hideAdminColumnTint) ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff');
-            range.setFontColor(TEXT_ON_FILL);
+            const wantBg = has && !(colMeta?.vendorComment && this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints) && !(colMeta?.adminReview && this.o.mode === 'vendor' && !this.o.adminView && this.hideAdminColumnTint) ? (colMeta?.adminReview ? this.adminColour : this.vendorColour) : '#ffffff';
+            if (!sameColour(range.getBackground?.(), wantBg)) range.setBackground(wantBg);
+            if (!sameColour(this.rawStyle(sid, Number(rk), Number(ck))?.cl?.rgb, TEXT_ON_FILL)) range.setFontColor(TEXT_ON_FILL);
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
           // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
           if (!isOkWord(val) && isCenterText(val, this.centerWords)) {
-            range.setHorizontalAlignment('center');
-            range.setVerticalAlignment('middle');
+            if (range.getHorizontalAlignment?.() !== 'center') range.setHorizontalAlignment('center');
+            if (range.getVerticalAlignment?.() !== 'middle') range.setVerticalAlignment('middle');
           }
         }
       }
@@ -961,8 +998,10 @@ export class SheetController {
   /** A vendor (not the Admin looking at the vendor's workbook) sees only the master's yellow changes, not the tints of their own work. */
   private hideVendorTints = true;
   private hideAdminColumnTint = true;
+  private hideAdminTints = false;
+  /** The tints of changed cells are not drawn: for a vendor when Config says so, and for the Admin when Config says so. */
   private vendorTintsHidden(): boolean {
-    return this.o.mode === 'vendor' && !this.o.adminView && this.hideVendorTints;
+    return this.o.mode === 'vendor' && !this.o.adminView ? this.hideVendorTints : this.hideAdminTints;
   }
   /** One overlay per tinted cell. Only the ones that changed are drawn or removed; every overlay costs the renderer a full pass. */
   private touchedCells = new Map<string, { sig: string; d: { dispose(): void } }>();

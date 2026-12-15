@@ -1,4 +1,4 @@
-/** Clear, safe file names: <code>_<what>_<YYYY-MM-DD>.<ext>, e.g. BHQ_PLC_ABB_2026-12-05.xlsx */
+/** Clear, safe file names, e.g. Projects_BHQ_PLC_ABB_2026-12-05_14-30.xlsx */
 export const fileStamp = (d = new Date()): string => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -14,8 +14,15 @@ export const safePart = (s: string): string =>
 
 export type ExportFormat = 'xlsx' | 'pdf';
 
+/** The time as hh-mm: a colon cannot be used in a file name on Windows. */
+export const timeStamp = (d = new Date()): string => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}-${p(d.getMinutes())}`;
+};
+
+/** <department>_<what>_<YYYY-MM-DD>_<hh-mm>.<ext>: the department (when known) first, the date and time last. */
 export const exportFileName = (parts: string[], format: ExportFormat, date = new Date()): string =>
-  `${parts.map(safePart).filter(Boolean).join('_')}_${fileStamp(date)}.${format}`;
+  `${parts.map(safePart).filter(Boolean).join('_')}_${fileStamp(date)}_${timeStamp(date)}.${format}`;
 
 /** Excel sheet names: max 31 characters, none of []:*?/\ , unique ignoring case. */
 export function excelSheetNames(names: string[]): string[] {

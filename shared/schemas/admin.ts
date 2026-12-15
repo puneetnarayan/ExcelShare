@@ -130,6 +130,7 @@ export interface AdminMasterWorkbook {
   categoryId: string;
   categoryCode: string;
   categoryName: string;
+  departmentName?: string;
   sheetCount: number;
   createdAt: string;
   updatedAt: string;

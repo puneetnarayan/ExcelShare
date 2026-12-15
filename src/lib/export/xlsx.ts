@@ -229,6 +229,9 @@ function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheet
   ws.state = 'veryHidden';
 }
 
+/** Number format that shows a padlock before the text without changing the cell's value. */
+const LOCK_FORMAT = '"\u{1F512} "@';
+
 /**
  * Locks the worksheet the way the app does: a cell stays editable only where `effectiveCellAccess` says the viewer may edit it
  * (locked row, master-owned column, or a cell override make it read-only). Without `hash` there is no password, so it only guards
@@ -236,22 +239,22 @@ function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheet
  * Locked cells cannot be selected at all, so the viewer cannot copy them (nor use Select All to copy the sheet).
  */
 async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean, hash?: ExcelProtection, password?: string): Promise<void> {
-  if (canEdit) {
-    const byPos = new Map(sh.cells.map((c) => [`${c.r}|${c.c}`, c]));
-    const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
-    const nRows = Math.max(sh.rows.length, ...sh.cells.map((c) => c.r + 1), 0);
-    for (let r = 0; r < nRows; r++) {
-      const row = sh.rows[r];
-      if (!row) continue;
-      for (let c = 0; c < nCols; c++) {
-        const col = sh.columns[c];
-        if (!col) continue;
-        const p = byPos.get(`${r}|${c}`)?.p ?? null;
-        if (effectiveCellAccess(col, row, p).editable) ws.getCell(r + 1, c + 1).protection = { locked: false };
-      }
+  const byPos = new Map(sh.cells.map((c) => [`${c.r}|${c.c}`, c]));
+  const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
+  const nRows = Math.max(sh.rows.length, ...sh.cells.map((c) => c.r + 1), 0);
+  for (let r = 0; r < nRows; r++) {
+    const row = sh.rows[r];
+    if (!row) continue;
+    for (let c = 0; c < nCols; c++) {
+      const col = sh.columns[c];
+      if (!col) continue;
+      const p = byPos.get(`${r}|${c}`)?.p ?? null;
+      const cell = ws.getCell(r + 1, c + 1);
+      if (canEdit && effectiveCellAccess(col, row, p).editable) cell.protection = { locked: false };
+      else if (typeof cell.value === 'string' && cell.value !== '' && (!cell.numFmt || cell.numFmt === 'General' || cell.numFmt === '@')) cell.numFmt = LOCK_FORMAT; // a padlock in front of the text of every locked cell (the value itself is unchanged)
     }
   }
-  await ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: false, selectUnlockedCells: true }); // locked cells cannot even be selected, so they cannot be copied out
+  await ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: false, selectUnlockedCells: true, formatColumns: true }); // column widths stay adjustable on a locked sheet // locked cells cannot even be selected, so they cannot be copied out
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
   if (hash && prot) Object.assign(prot, hash); // the same password hash as Excel would write
 }
