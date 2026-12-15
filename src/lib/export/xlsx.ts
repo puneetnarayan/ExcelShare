@@ -247,6 +247,18 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
       }
     }
   }
+  // The last column, when its heading has "JSW" in it (the Admin's comment column), is handed over open: every cell below the heading can be written in.
+  const lastC = nCols - 1;
+  if (lastC >= 0) {
+    const headText = `${sh.columns[lastC]?.header ?? ''} ${typeof ws.getCell(1, lastC + 1).value === 'string' ? (ws.getCell(1, lastC + 1).value as string) : ''}`;
+    if (/jsw/i.test(headText)) {
+      for (let r = headRows; r < nRows; r++) {
+        if (!sh.rows[r]) continue;
+        ws.getCell(r + 1, lastC + 1).protection = { locked: false };
+        open.add(lastC);
+      }
+    }
+  }
   // The padlock is shown in the column heading only: closed where the column is locked, open where the viewer may fill it in. The heading text itself is unchanged.
   for (let c = 0; c < nCols; c++) {
     const head = ws.getCell(1, c + 1);

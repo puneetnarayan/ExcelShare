@@ -85,6 +85,19 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getRow(2).height ?? 0).toBeGreaterThan(ws.getRow(1).height ?? 0);
   });
 
+  it('leaves the last column open when its heading has JSW in it, even where the row is locked', async () => {
+    const base = sampleSheet();
+    const sheet = { ...base, columns: [...base.columns.slice(0, 3), col({ header: 'JSW comments dt 01-01-26', owner: 'MASTER' })], cells: [...base.cells, { r: 0, c: 3, v: 'JSW comments dt 01-01-26' }], rows: [row(), row(), row({ isLocked: true }), row({ vendorEditable: false })] } as unknown as ExportSheet;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet] }, { infoSheet: false, protect: { canEdit: false } }));
+    const ws = wb.worksheets[0]!;
+    expect(ws.getCell('D2').protection?.locked).toBe(false);
+    expect(ws.getCell('D3').protection?.locked).toBe(false);
+    expect(ws.getCell('D1').protection?.locked ?? true).toBe(true); // the heading stays locked
+    expect(ws.getCell('A2').protection?.locked ?? true).toBe(true);
+    expect(ws.getCell('D1').numFmt).toContain('\u{1F513}');
+  });
+
   it('protects the worksheet and unlocks only the cells the viewer may edit', async () => {
     const sheet = { ...sampleSheet(), cells: [...sampleSheet().cells, { r: 0, c: 3, v: 'Due' }], rows: [row(), row(), row({ isLocked: true }), row({ vendorEditable: false })] } as ExportSheet;
     const load = async (canEdit: boolean) => {

@@ -101,9 +101,10 @@ export async function emailAdminExcel(
     {
       dedupeKey: `admin-excel:${wb.id}:${to.join(',')}:${Math.floor(now.getTime() / 60_000)}`,
       type: 'ADMIN_EXCEL',
-      subject: `${wb.code} - Excel file`,
+      subject: fileName,
       heading: 'Excel file',
       facts: [
+        ['File', fileName],
         ['Workbook', wb.code],
         ['Sent by', user.displayName && user.displayName !== user.email ? `${user.displayName} <${user.email}>` : user.email],
       ],
