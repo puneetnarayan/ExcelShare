@@ -84,7 +84,8 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
   if (as === 'vendor') withLocks = { ...withLocks, protect: { canEdit: workbook.canEdit, ...(workbook.excelProtection ? { hash: workbook.excelProtection } : {}) } };
   if (as === 'send') {
     const { password } = await adminApi.getExcelPassword(id);
-    withLocks = { ...withLocks, protect: { canEdit: true, ...(password ? { password } : {}) } };
+    // Like the vendor's own download: once the workbook is submitted or approved nothing in it can be edited.
+    withLocks = { ...withLocks, protect: { canEdit: !['SUBMITTED', 'ACCEPTED'].includes(workbook.status), ...(password ? { password } : {}) } };
   }
   return finish(await build(format, data, withLocks), [...(workbook.departmentName ? [workbook.departmentName] : []), workbook.code], format, 'vendor_workbook', id, as !== 'vendor');
 }

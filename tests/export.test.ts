@@ -99,7 +99,8 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getCell('B3').protection?.locked ?? true).toBe(true); // locked row
     expect(ws.getCell('D4').protection?.locked ?? true).toBe(true); // row the vendor may not edit
     expect(((ws) as unknown as { sheetProtection?: { selectLockedCells?: boolean } }).sheetProtection?.selectLockedCells).toBe(false); // locked cells cannot be selected or copied
-    expect(((ws) as unknown as { sheetProtection?: { formatColumns?: boolean } }).sheetProtection?.formatColumns).toBe(true); // column widths can still be changed
+    expect(((ws) as unknown as { sheetProtection?: { formatColumns?: boolean; formatRows?: boolean } }).sheetProtection?.formatColumns).toBe(true);
+    expect(((ws) as unknown as { sheetProtection?: { formatRows?: boolean } }).sheetProtection?.formatRows).toBe(true); // ...and row heights // column widths can still be changed
     expect(ws.getCell('A1').numFmt).toContain('\u{1F512}'); // a closed padlock after the heading of a locked column
     expect(ws.getCell('D1').numFmt).toContain('\u{1F513}'); // an open padlock after the heading of a column the vendor fills in
     expect(ws.getCell('A2').numFmt ?? '').not.toContain('\u{1F512}'); // none on the cells below

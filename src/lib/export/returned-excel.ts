@@ -57,12 +57,13 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
   });
 
   const sheets: ParsedReturned['sheets'] = [];
+  const used = new Set<ExcelJSType.Worksheet>();
   for (const [sheetId, info] of sheetInfo) {
     // the worksheet is found by its hidden row ids (its name may have been changed in Excel)
     let ws: ExcelJSType.Worksheet | undefined;
     let found = -1;
     for (const cand of wb.worksheets) {
-      if (cand.name === BHQ_SHEET) continue;
+      if (cand.name === BHQ_SHEET || used.has(cand)) continue;
       let hit = -1;
       cand.eachRow({ includeEmpty: false }, (row) => {
         if (hit >= 0) return;
@@ -78,7 +79,16 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
         break;
       }
     }
+    // A worksheet with no rows has no hidden ids to find (for example an empty "Packing" sheet): it is then found by its name.
+    if (!ws) {
+      const byName = wb.worksheets.find((w) => w.name !== BHQ_SHEET && !used.has(w) && w.name.trim().toLowerCase() === info.name.trim().toLowerCase());
+      if (byName) {
+        ws = byName;
+        found = info.idCol;
+      }
+    }
     if (!ws) continue; // the server reports a sheet it could not find
+    used.add(ws);
     const rows: ParsedReturned['sheets'][number]['rows'] = [];
     const nCols = info.columnIds.length;
     ws.eachRow({ includeEmpty: false }, (row, rn) => {

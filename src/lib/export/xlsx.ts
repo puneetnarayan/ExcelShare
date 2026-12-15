@@ -190,7 +190,7 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   for (const [i, sh] of data.sheets.entries()) {
     const ws = wb.addWorksheet(names[i]!);
     writeSheet(ws, sh);
-    polishSheet(ws, false); // the widths of the view are kept
+    polishSheet(ws, !!(options.protect || options.embedIds)); // the widths of the view are kept; a vendor workbook file is widened to fit its text
     if (options.embedIds) idColumns.push(embedRowIds(ws, sh));
     if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash, options.protect.password);
   }
@@ -263,7 +263,7 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
     const head = ws.getCell(1, c + 1);
     if (typeof head.value === 'string' && head.value !== '' && (!head.numFmt || head.numFmt === 'General' || head.numFmt === '@')) head.numFmt = open.has(c) ? OPEN_FORMAT : LOCK_FORMAT;
   }
-  await ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: false, selectUnlockedCells: true, formatColumns: true }); // column widths stay adjustable on a locked sheet // locked cells cannot even be selected, so they cannot be copied out
+  await ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: false, selectUnlockedCells: true, formatColumns: true, formatRows: true }); // column widths and row heights stay adjustable on a locked sheet // locked cells cannot even be selected, so they cannot be copied out
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
   if (hash && prot) Object.assign(prot, hash); // the same password hash as Excel would write
 }

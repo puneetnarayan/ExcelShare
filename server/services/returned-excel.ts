@@ -95,6 +95,7 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
           return;
         }
         const col = doc.columns[c]!;
+        if (r === 0 && (col.vendorComment || col.adminReview)) return; // the title of an added column (with its date) is written by the app itself: not an answer, not a locked cell
         const cell = cellByPos.get(`${r}|${c}`);
         const access = effectiveCellAccess(col, row, cell?.p ?? null);
         const fileValue = fr.values[fileCol] ?? null;

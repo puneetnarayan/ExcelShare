@@ -60,7 +60,10 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
     let at: number | undefined;
     if (c.adminReview) {
       // An Admin column's date: when the Admin approved / asked for changes after the column was added.
-      at = reviewTimes.find((t) => t >= (addedAt.get(c.id) ?? masterAt.get(c.id) ?? 0));
+      // Written in the column: the decision that followed it; before any decision the date is simply when it was last written (so a file downloaded before approval has it too).
+      const added = addedAt.get(c.id) ?? masterAt.get(c.id) ?? 0;
+      const written = colWork.get(c.id);
+      at = reviewTimes.find((t) => t >= Math.max(written ?? 0, added)) ?? (written !== undefined && written >= added ? written : reviewTimes.find((t) => t >= added));
     } else {
       // Written in the column: the submission that carried it. Nothing written: the first submission after the column was added.
       const written = colWork.get(c.id);

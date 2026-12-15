@@ -240,7 +240,12 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     // An Admin column's date is when the Admin approved / asked for changes on that vendor's submission (empty until then).
     const adminDate = (col: (typeof doc.columns)[number], p: (typeof picked)[number]): string => {
       const from = col.addedAt ? new Date(col.addedAt).getTime() : col.changedAt ? new Date(col.changedAt).getTime() : 0;
-      const at = (reviewTimes.get(p.vendorWorkbookId) ?? []).find((t) => t >= from);
+      const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
+      let work = 0;
+      for (const [k, v] of vsId ? (responsesBySheet.get(vsId) ?? new Map()) : []) if (k.endsWith(`|${col.id}`)) work = Math.max(work, v.at);
+      const times = reviewTimes.get(p.vendorWorkbookId) ?? [];
+      // The decision that followed what was written; before any decision, when it was last written.
+      const at = times.find((t) => t >= Math.max(work, from)) ?? (work > 0 && work >= from ? work : times.find((t) => t >= from));
       return at === undefined ? '' : stampText(new Date(at), settings);
     };
     const commentDates = picked.map((p) => (commentCol ? vendorDate(commentCol, p) : ''));
