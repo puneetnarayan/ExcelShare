@@ -189,9 +189,9 @@ function PurgeDialog({ item, onCancel, onDone }: { item: Item; onCancel: () => v
         </label>
         <ErrorNote message={error} />
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="btn btn-secondary h-8 px-3 text-sm">
+          <Button variant="secondary" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
           <Button variant="danger" data-testid="purge-submit" disabled={!ok || busy} onClick={() => void go()}>
             {busy ? 'Deleting…' : 'Delete permanently'}
           </Button>

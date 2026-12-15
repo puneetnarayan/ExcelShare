@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CheckIcon, TrashIcon } from '@/components/ui/IconButton';
 
 /** Modal confirmation for destructive or hard-to-undo actions. Escape and "Cancel" never act. */
 export function ConfirmDialog({
@@ -34,15 +35,10 @@ export function ConfirmDialog({
         </h2>
         <div className="mt-2 text-sm text-navy-700">{children}</div>
         <div className="mt-5 flex justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            className="btn btn-secondary h-8 px-3 text-sm"
-          >
+          <Button ref={cancelRef} variant="secondary" onClick={onCancel}>
             Cancel
-          </button>
-          <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={busy}>
+          </Button>
+          <Button variant={danger ? 'danger' : 'primary'} icon={danger ? <TrashIcon /> : <CheckIcon />} onClick={onConfirm} disabled={busy} aria-label={confirmLabel}>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         </div>

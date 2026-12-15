@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from '@/components/ui/AppLink';
 import { Card } from '@/components/ui/Card';
@@ -198,7 +199,7 @@ export function LiveFlowPage() {
                 <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-red-400' : 'animate-pulse bg-green-500'}`} />
                 {error ? 'Live updates paused' : 'Live'}
                 {updatedAt && <span>· updated {updatedAt.toLocaleTimeString()}</span>}
-                <button type="button" className="btn btn-ghost h-7 px-2 text-xs" data-testid="flow-refresh" onClick={reload} disabled={loading}>Refresh now</button>
+                <Button variant="ghost" size="sm" data-testid="flow-refresh" onClick={reload} disabled={loading}>Refresh now</Button>
               </div>
               <div className="ml-auto flex flex-wrap gap-1.5 text-[11px]">
                 {STAGES.map((s) => <Chip key={s.key} fill={STAGE_COLOUR[s.key].fill} text={STAGE_COLOUR[s.key].text}>{s.label}</Chip>)}

@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import { useEffect, useState } from 'react';
 
 const BUNDLE = /\/assets\/index-[^"']+\.js/;
@@ -36,7 +37,7 @@ export function UpdateBanner() {
   return (
     <div role="status" data-testid="update-banner" className="fixed left-1/2 top-2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900 shadow-lg">
       <span>A newer version of the app is available.</span>
-      <button type="button" onClick={() => location.reload()} className="btn btn-primary h-7 px-2 text-xs">Reload</button>
+      <Button size="sm" onClick={() => location.reload()}>Reload</Button>
     </div>
   );
 }

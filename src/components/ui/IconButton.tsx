@@ -83,3 +83,40 @@ export const UnpublishIcon = () => <path d="M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 0
 export const HistoryIcon = () => <path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8M3 3v5h5M12 7v5l3 2" />;
 /** Floppy disk: save. */
 export const SaveIcon = () => <path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" />;
+/** Plus: add / new / create. */
+export const PlusIcon = () => <path d="M12 5v14M5 12h14" />;
+/** Cross: cancel / close / clear. */
+export const XIcon = () => <path d="M6 6l12 12M18 6L6 18" />;
+/** Trash can: delete / remove. */
+export const TrashIcon = () => <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" />;
+/** Arrow down into a tray: export / download. */
+export const DownloadIcon = () => <path d="M12 4v11M7 10l5 5 5-5M4 20h16" />;
+/** Arrow up out of a tray: import / upload. */
+export const UploadIcon = () => <path d="M12 15V4M7 9l5-5 5 5M4 20h16" />;
+/** Paper plane: send / submit. */
+export const SendIcon = () => <path d="M21 3L10 14M21 3l-7 18-4-7-7-4z" />;
+/** Envelope: e-mail. */
+export const MailIcon = () => (
+  <>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="M3 7l9 6 9-6" />
+  </>
+);
+/** Arrow to the left: back. */
+export const ArrowLeftIcon = () => <path d="M19 12H5M11 6l-6 6 6 6" />;
+/** Circular arrows: refresh / reload. */
+export const RefreshIcon = () => <path d="M20 11a8 8 0 00-14.5-4M4 4v4h4M4 13a8 8 0 0014.5 4M20 20v-4h-4" />;
+/** Magnifier: search / find. */
+export const SearchIcon = () => (
+  <>
+    <circle cx="11" cy="11" r="6" />
+    <path d="M20 20l-4.5-4.5" />
+  </>
+);
+/** Two sheets: copy. */
+export const CopyIcon = () => (
+  <>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 012-2h9" />
+  </>
+);

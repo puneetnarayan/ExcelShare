@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import { CHART_COLOUR, STAGES, summarise, vendorsByStage, type Focus, type FlowSelection, type FileStage } from './flow-model';
 
 function Donut({ counts, total }: { counts: [FileStage, number][]; total: number }) {
@@ -41,9 +42,9 @@ export function FlowStats({ scoped, focus, label, onClear }: { scoped: FlowSelec
           <p className="break-all text-sm font-extrabold text-navy-900" data-testid="flow-stats-title">{focus ? label : `${s.packages} package${s.packages === 1 ? '' : 's'} · ${s.vendors} vendor${s.vendors === 1 ? '' : 's'}`}</p>
         </div>
         {focus && (
-          <button type="button" className="btn btn-ghost h-7 shrink-0 px-2 text-xs" data-testid="flow-stats-clear" onClick={onClear}>
+          <Button variant="ghost" size="sm" className="shrink-0" data-testid="flow-stats-clear" onClick={onClear}>
             Show overall
-          </button>
+          </Button>
         )}
       </div>
       {!focus && <p className="mb-2 text-[11px] text-navy-500">Click a package or a vendor in the diagram to see only its numbers.</p>}

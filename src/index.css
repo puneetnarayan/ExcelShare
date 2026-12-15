@@ -176,3 +176,6 @@ html[data-blink='fast'] .busy-blink { animation-duration: 0.6s; }
   color: #0f172a !important;
   box-shadow: inset 0 0 0 1px #94a3b8 !important;
 }
+
+/* The toolbar row of a sheet sits at the very top of the screen: its icon tooltips open below the icon instead of above it. */
+[data-testid='sheet-engine'] > div:first-child [role='tooltip'] { top: 100%; bottom: auto; margin-top: 0.25rem; margin-bottom: 0; }
