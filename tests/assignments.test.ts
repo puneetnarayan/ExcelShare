@@ -465,6 +465,7 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     const { parseReturnedExcel } = await import('../src/lib/export/returned-excel.js');
     const m = await master(await category('BHQ_RET'), 'Returned master');
     await ok(admin(`/api/admin/master-workbooks/${m.id}/review-column`, 'POST', { kind: 'vendor', header: 'Vendor comment dt: {{date}}' }));
+    await ok(admin(`/api/admin/master-workbooks/${m.id}/review-column`, 'POST', { kind: 'admin', header: 'JSW comments dt: {{date}}' }));
     await db.update(s.vendors).set({ departmentId: (await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'BHQ_RET')))[0]!.departmentId });
     await ok(assign(m.id, [abbId]));
     const wb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_RET_ABB');
@@ -525,6 +526,20 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     // once submitted, importing again is refused until changes are requested
     const changedAgain = { ...parsed, sheets: parsed.sheets.map((sh: any) => ({ ...sh, rows: sh.rows.map((r: any) => ({ ...r, values: r.values.map((v: unknown, i: number) => (i === 1 && r.excelRow === 1 ? 99 : v)) })) })), apply: true };
     expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', changedAgain)).status).toBe(409);
+
+    // a JSW person writes in the last (Admin) column and the file comes back: that is imported, not reported as a locked cell, also after submission
+    const doc4 = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/sheets/${m.sheetId}/vendor-view`))).document;
+    const sentNow = await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [{ ...doc4, sheetId: m.sheetId }] }, { infoSheet: false, embedIds: { vendorWorkbookId: wb.id }, protect: { canEdit: false } });
+    const book2 = new ExcelJS.Workbook();
+    await book2.xlsx.load(sentNow);
+    book2.worksheets[0]!.getCell(2, book2.worksheets[0]!.columnCount).value = 'JSW says hello'; // row 2 (row 1 is the title row of an added column)
+    const sent2 = Buffer.from(await book2.xlsx.writeBuffer());
+    const parsed2 = await parseReturnedExcel(sent2.buffer.slice(sent2.byteOffset, sent2.byteOffset + sent2.byteLength) as ArrayBuffer);
+    const adminOnly = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...parsed2, apply: true }))).report;
+    expect(adminOnly).toMatchObject({ lockedChanged: 0, answersImported: 1 });
+    const doc3 = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/sheets/${m.sheetId}/document`))).document;
+    const jswIdx = (doc3.columns as any[]).findIndex((c) => c.adminReview);
+    expect(doc3.cells.find((c: any) => c.r === 1 && c.c === jswIdx)?.v).toBe('JSW says hello');
   });
 });
 

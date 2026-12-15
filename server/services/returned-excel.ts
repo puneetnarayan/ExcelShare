@@ -127,6 +127,7 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
   const report: ReturnedExcelReport = { checkedSheets: 0, rowsInFile: 0, rowsDeleted: 0, rowsAdded: 0, lockedChanged: 0, answersToImport: 0, answersImported: 0, submitted: false, filledOn: null, dateNote: null, issues, message: '' };
   const dateTexts: string[] = [];
   const edits: { sheetId: string; input: SaveVendorResponsesInput }[] = [];
+  let vendorEditCount = 0; // answers in the vendor's own cells (the Admin column can be filled by an authorised JSW person at any time)
 
   const known = await listSheetsFor(db, wb.id);
   const inFile = new Map(input.sheets.map((s) => [s.sheetId, s]));
@@ -200,12 +201,14 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
         const fileValue = fr.values[fileCol] ?? null;
         const now = cell && !(typeof cell.v === 'string' && isHeadingEcho(cell.v)) ? cell.v : null;
         if (norm(fileValue) === norm(now)) return;
-        if (!access.editable) {
+        // The Admin (JSW) column is meant to be written by an authorised JSW person, also on a file the vendor returned: it is imported, not reported as locked.
+        if (!access.editable && !col.adminReview) {
           if (cell?.f && norm(fileValue) === '') return; // a formula result Excel left empty
           report.lockedChanged++;
           add({ kind: 'locked_changed', sheet: name, text: `"${name}", row ${r + 1}, column "${col.header || c + 1}": a locked cell was changed (was "${clip(now)}", now "${clip(fileValue)}").` });
           return;
         }
+        if (!col.adminReview) vendorEditCount++;
         sheetEdits.push({ rowId: row.id, columnId: col.id, value: norm(fileValue) === '' ? null : fileValue, expectedVersion: cell?.ver ?? 0 });
       });
     }
@@ -226,7 +229,7 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
   report.dateNote = found.note;
   if (input.apply) {
     if (input.markSubmitted && !input.filledOn) throw validationFailed([{ path: 'filledOn', message: 'Enter the date the vendor filled the file.' }]);
-    if (edits.length && (wb.status === 'SUBMITTED' || wb.status === 'ACCEPTED')) throw conflict('This workbook is already submitted or approved. Ask for changes first (Request changes), then upload the file again.');
+    if (vendorEditCount > 0 && (wb.status === 'SUBMITTED' || wb.status === 'ACCEPTED')) throw conflict('This workbook is already submitted or approved. Ask for changes first (Request changes), then upload the file again.');
     for (const e of edits) {
       for (let i = 0; i < e.input.edits.length; i += 1500) {
         const part = { edits: e.input.edits.slice(i, i + 1500) };
