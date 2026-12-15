@@ -185,21 +185,49 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   wb.creator = 'BHQ Vendor Management';
   wb.created = new Date();
   const info = options.infoSheet ? ['Export info'] : [];
-  const names = excelSheetNames([...data.sheets.map((s) => s.name), ...info]);
+  const names = excelSheetNames([...data.sheets.map((s) => s.name), ...info, ...(options.embedIds ? [BHQ_SHEET] : [])]);
+  const idColumns: number[] = [];
   for (const [i, sh] of data.sheets.entries()) {
     const ws = wb.addWorksheet(names[i]!);
     writeSheet(ws, sh);
     polishSheet(ws, false); // the widths of the view are kept
-    if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash);
+    if (options.embedIds) idColumns.push(embedRowIds(ws, sh));
+    if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash, options.protect.password);
   }
   if (options.infoSheet) {
     const ws = wb.addWorksheet(names[data.sheets.length]!);
     writeInfoSheet(ws, data, names);
     polishSheet(ws, true);
   }
+  if (options.embedIds) writeIdSheet(wb.addWorksheet(names[names.length - 1]!), options.embedIds.vendorWorkbookId, data.sheets, names, idColumns);
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
+
+// ---- hidden IDs, so a copy that comes back by e-mail can be checked against the master -------------
+/** Name of the very-hidden sheet that lists the workbook, the sheets and the column ids. */
+export const BHQ_SHEET = '__bhq';
+/** Prefix of the hidden per-row cell: `bhq:<master sheet id>:<row id>`. */
+export const ROW_ID_PREFIX = 'bhq:';
+
+/** One hidden, locked column at the right end of the sheet that holds the id of each row. Returns its 0-based index. */
+function embedRowIds(ws: ExcelJSType.Worksheet, sh: ExportSheet): number {
+  const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
+  const nRows = Math.max(sh.rows.length, ...sh.cells.map((c) => c.r + 1), 0);
+  if (sh.sheetId) for (let r = 0; r < nRows; r++) if (sh.rows[r]) ws.getCell(r + 1, nCols + 1).value = `${ROW_ID_PREFIX}${sh.sheetId}:${sh.rows[r]!.id}`;
+  ws.getColumn(nCols + 1).hidden = true;
+  return nCols;
+}
+
+function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheets: ExportSheet[], names: string[], idColumns: number[]): void {
+  ws.addRow(['bhq', 1, vendorWorkbookId]);
+  sheets.forEach((sh, i) => {
+    if (!sh.sheetId) return;
+    ws.addRow(['sheet', sh.sheetId, names[i], idColumns[i] ?? 0]);
+    sh.columns.forEach((c, ci) => ws.addRow(['col', sh.sheetId, ci, c.id]));
+  });
+  ws.state = 'veryHidden';
+}
 
 /**
  * Locks the worksheet the way the app does: a cell stays editable only where `effectiveCellAccess` says the viewer may edit it
@@ -207,7 +235,7 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
  * against accidental edits (anyone can use Review > Unprotect Sheet); with `hash` Excel asks for the Admin's password.
  * Locked cells cannot be selected at all, so the viewer cannot copy them (nor use Select All to copy the sheet).
  */
-async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean, hash?: ExcelProtection): Promise<void> {
+async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean, hash?: ExcelProtection, password?: string): Promise<void> {
   if (canEdit) {
     const byPos = new Map(sh.cells.map((c) => [`${c.r}|${c.c}`, c]));
     const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
@@ -223,7 +251,7 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
       }
     }
   }
-  await ws.protect('', { selectLockedCells: false, selectUnlockedCells: true }); // locked cells cannot even be selected, so they cannot be copied out
+  await ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: false, selectUnlockedCells: true }); // locked cells cannot even be selected, so they cannot be copied out
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
   if (hash && prot) Object.assign(prot, hash); // the same password hash as Excel would write
 }

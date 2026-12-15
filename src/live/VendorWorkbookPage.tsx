@@ -11,6 +11,8 @@ import { errorMessage, useLoad } from '@/lib/use-load';
 import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-api';
 import { ExportDialog } from './editor/ExportDialog';
 import { ReviewActions } from './editor/ReviewActions';
+import { ReturnedExcelDialog } from '@/live/ReturnedExcelDialog';
+import { DownloadIcon, UploadIcon } from '@/components/ui/IconButton';
 import { ExcelPasswordButton } from '@/live/ExcelPasswordControl';
 import { exportVendorWorkbook } from '@/lib/export/run';
 import { formatDate } from './ui';
@@ -66,6 +68,8 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const [missing, setMissing] = useState<MissingRequired[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingForVendor, setExportingForVendor] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [mailNote, setMailNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [mailing, setMailing] = useState(false);
@@ -270,6 +274,12 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
                       Export to Excel / PDF
                     </Button>
+                    <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={<DownloadIcon />} onClick={() => setExportingForVendor(true)}>
+                      Excel for the vendor
+                    </Button>
+                    <Button data-testid="returned-open" size="sm" variant="secondary" icon={<UploadIcon />} onClick={() => setReturning(true)}>
+                      Upload returned Excel
+                    </Button>
                   </>
                 ) : (
                   <>
@@ -304,6 +314,16 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           </Suspense>
         )}
       </div>
+      {exportingForVendor && (
+        <ExportDialog
+          kind="workbook"
+          title="Excel for the vendor"
+          hint="The file as the vendor sees it: locked cells cannot be selected or edited, and it carries your Excel password (if you set one) and hidden ids so the returned copy can be checked. E-mail this file to the vendor."
+          onRun={(format, options) => exportVendorWorkbook(id, format, options, 'send')}
+          onClose={() => setExportingForVendor(false)}
+        />
+      )}
+      {returning && <ReturnedExcelDialog vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} status={workbook.status} onClose={() => setReturning(false)} onImported={() => reload()} />}
       {exporting && (
         <ExportDialog
           kind="workbook"

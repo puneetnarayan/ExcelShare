@@ -5,6 +5,8 @@ import type { CellSettings, DocColumn, DocRow, SheetConfig } from '../../../shar
 /** One worksheet to export. Both the master SheetDocument and the vendor document fit this shape. */
 export interface ExportSheet {
   name: string;
+  /** The master sheet this sheet comes from (vendor workbooks): lets a returned Excel file be matched back to it. */
+  sheetId?: string;
   columns: DocColumn[];
   rows: DocRow[];
   cells: { r: number; c: number; v: CellScalar; f?: string | null | undefined; s?: string | null | undefined; p?: CellSettings | null | undefined }[];
@@ -30,5 +32,7 @@ export interface ExportOptions {
    * Excel only: protect each worksheet (no password) so the cells the app does not let the viewer edit are locked in the file.
    * `canEdit: false` locks every cell (read-only workbook, e.g. frozen or submitted).
    */
-  protect?: { canEdit: boolean; /** Salted hash of the Admin's password for this file (never the password). */ hash?: ExcelProtection };
+  /** Vendor workbooks: hidden row / column IDs are written into the file so a returned copy can be checked against the master. */
+  embedIds?: { vendorWorkbookId: string };
+  protect?: { canEdit: boolean; /** Admin sending the file on: the plain password (Excel hashes it). */ password?: string; /** Salted hash of the Admin's password for this file (never the password). */ hash?: ExcelProtection };
 }

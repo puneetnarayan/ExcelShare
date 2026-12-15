@@ -19,6 +19,9 @@ import {
 } from '../services/departments.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { returnedExcelSchema } from '../../shared/schemas/returned-excel.js';
+import { checkReturnedExcel } from '../services/returned-excel.js';
+import { getVendorSheetDocument } from '../services/vendor-sheets.js';
 import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
 import { getExcelPassword, setExcelPassword } from '../services/excel-password.js';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
@@ -529,6 +532,19 @@ const adminVendorSheetDocument = defineRoute({
     handler: async ({ db, params }) => ({ document: await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId')) }),
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
+const adminVendorView = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    handler: async ({ db, params, auth }) => ({ document: await getVendorSheetDocument(db, auth.user, idParam(params), idParam(params, 'sheetId')) }),
+  }),
+}, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
+const adminReturnedExcel = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: returnedExcelSchema,
+    handler: async (c) => ({ report: await checkReturnedExcel(c.db, c.auth.user, idParam(c.params), c.body, meta(c)) }),
+  }),
+}, { resources: { id: 'vendorWorkbook' } });
 const adminVendorResponses = defineRoute({
   PUT: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
@@ -749,8 +765,10 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/reports/idle', route: idleRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
+  { pattern: '/api/admin/vendor-workbooks/:id/returned-excel', route: adminReturnedExcel },
   { pattern: '/api/admin/vendor-workbooks/:id/excel-password', route: vendorWorkbookExcelPassword },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },
+  { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/vendor-view', route: adminVendorView },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/responses', route: adminVendorResponses },
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },

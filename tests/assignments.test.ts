@@ -458,6 +458,59 @@ describe('Admin sets an Excel password for a vendor workbook', () => {
   });
 });
 
+describe('Admin checks and imports an Excel file the vendor returned by e-mail', () => {
+  it('reports deleted / added rows and changed locked cells, imports only the allowed answers, and records the submission', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const { buildWorkbookXlsx } = await import('../src/lib/export/xlsx.js');
+    const { parseReturnedExcel } = await import('../src/lib/export/returned-excel.js');
+    const m = await master(await category('BHQ_RET'), 'Returned master');
+    await db.update(s.vendors).set({ departmentId: (await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'BHQ_RET')))[0]!.departmentId });
+    await ok(assign(m.id, [abbId]));
+    const wb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_RET_ABB');
+
+    // the file the Admin e-mails: the vendor's view, with hidden ids
+    const doc = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/sheets/${m.sheetId}/vendor-view`))).document;
+    const sent = await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [{ ...doc, sheetId: m.sheetId }] }, { infoSheet: false, embedIds: { vendorWorkbookId: wb.id }, protect: { canEdit: true } });
+
+    // the vendor edits it outside the app
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(sent);
+    const ws = book.worksheets[0]!;
+    ws.getCell('A1').value = 'Cable CHANGED'; // locked
+    ws.getCell('B1').value = 55; // allowed answer
+    ws.spliceRows(2, 1); // deleted the Lamp row
+    ws.getCell('A3').value = 'Extra row'; // added
+    const returned = Buffer.from(await book.xlsx.writeBuffer());
+    const parsed = await parseReturnedExcel(returned.buffer.slice(returned.byteOffset, returned.byteOffset + returned.byteLength) as ArrayBuffer);
+
+    const post = (apply: boolean, extra: object = {}) => admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...parsed, apply, ...extra });
+    const check = (await ok(post(false))).report;
+    expect(check).toMatchObject({ rowsDeleted: 1, rowsAdded: 1, lockedChanged: 1, answersToImport: 1, answersImported: 0, submitted: false });
+    expect(check.message).toContain('Lamp');
+    expect(check.message).toContain('Extra row');
+    expect(JSON.stringify(check)).not.toContain('SECRET'); // the hidden column never appears
+    // a check changes nothing
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.status).toBe('NOT_STARTED');
+
+    // another workbook's file is refused; a vendor cannot use this
+    expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...parsed, workbookId: randomUUID(), apply: false })).status).toBe(409);
+    expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...parsed, apply: false })).status).toBeGreaterThanOrEqual(400);
+
+    const applied = (await ok(post(true, { markSubmitted: true }))).report;
+    expect(applied).toMatchObject({ answersImported: 1, submitted: true });
+    const after = (await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook;
+    expect(after.status).toBe('SUBMITTED');
+    const doc2 = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/sheets/${m.sheetId}/document`))).document;
+    const priceCol = doc2.columns.findIndex((c: any) => c.id === m.cPrice.id);
+    expect(doc2.cells.find((c: any) => c.r === 0 && c.c === priceCol).v).toBe(55);
+    // the locked cell of the master is untouched
+    expect(doc2.cells.find((c: any) => c.r === 0 && c.c === 0).v).toBe('Cable');
+    // once submitted, importing again is refused until changes are requested
+    const changedAgain = { ...parsed, sheets: parsed.sheets.map((sh: any) => ({ ...sh, rows: sh.rows.map((r: any) => ({ ...r, values: r.values.map((v: unknown, i: number) => (i === 1 && r.rowId ? 99 : v)) })) })), apply: true };
+    expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', changedAgain)).status).toBe(409);
+  });
+});
+
 describe('vendor e-mails follow the allotted people', () => {
   it('goes to the allotted users only, and falls back to the vendor contact when nobody is allotted', async () => {
     const { workbookRecipients } = await import('../server/services/recipients.js');

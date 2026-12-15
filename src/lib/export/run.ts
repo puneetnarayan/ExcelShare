@@ -51,8 +51,9 @@ export async function exportMasterWorkbook(id: string, format: ExportFormat, opt
 }
 
 /** The vendor's own download (`as` = 'vendor') reads through the vendor API and is not written to the Admin export log. */
-export async function exportVendorWorkbook(id: string, format: ExportFormat, options: ExportOptions, as: 'admin' | 'vendor' = 'admin'): Promise<string> {
-  const read = as === 'vendor' ? vendorApi : adminVendorApi;
+export async function exportVendorWorkbook(id: string, format: ExportFormat, options: ExportOptions, as: 'admin' | 'vendor' | 'send' = 'admin'): Promise<string> {
+  // 'send': the Admin builds exactly the file the vendor would download (the vendor's view, locked, with the password) to e-mail it.
+  const read = as === 'vendor' ? vendorApi : as === 'send' ? { get: adminVendorApi.get, document: adminVendorApi.vendorView } : adminVendorApi;
   const { workbook } = await read.get(id);
   const docs = await Promise.all(workbook.sheets.map((s) => read.document(id, s.id)));
   const last = workbook.submissions?.[0];
@@ -74,12 +75,18 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     // The added Admin / vendor columns are painted exactly as on screen (Config colours, table lines), so the file looks the same.
     sheets: docs.map((d) => {
       const x = d.document;
-      return paintReviewColumns({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, { vendor: settings.vendorColour, admin: settings.adminColour }) as never;
+      return { ...(paintReviewColumns({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, { vendor: settings.vendorColour, admin: settings.adminColour }) as object), sheetId: x.masterSheetId } as never;
     }),
   };
   // The vendor's own Excel file keeps the app's locks: only the cells the vendor may edit stay unlocked (nothing when frozen / submitted).
-  const withLocks: ExportOptions = as === 'vendor' ? { ...options, protect: { canEdit: workbook.canEdit, ...(workbook.excelProtection ? { hash: workbook.excelProtection } : {}) } } : options;
-  return finish(await build(format, data, withLocks), [workbook.code], format, 'vendor_workbook', id, as === 'admin');
+  const embed = { embedIds: { vendorWorkbookId: id } };
+  let withLocks: ExportOptions = { ...options, ...embed };
+  if (as === 'vendor') withLocks = { ...withLocks, protect: { canEdit: workbook.canEdit, ...(workbook.excelProtection ? { hash: workbook.excelProtection } : {}) } };
+  if (as === 'send') {
+    const { password } = await adminApi.getExcelPassword(id);
+    withLocks = { ...withLocks, protect: { canEdit: true, ...(password ? { password } : {}) } };
+  }
+  return finish(await build(format, data, withLocks), [workbook.code], format, 'vendor_workbook', id, as !== 'vendor');
 }
 
 export async function exportComparison(cmp: Comparison, format: ExportFormat, options: ComparisonExportOptions, exportedBy?: string): Promise<string> {

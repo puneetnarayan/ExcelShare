@@ -228,6 +228,9 @@ export async function getVendorSheetDocument(
         if (m || override) {
           const out: VendorCell = { r, c: newC, v: override ? override.value : m!.v };
           if (m?.s) out.s = m.s; // master formulas are NOT sent, only the value
+          // A cell locked by its own setting inside an otherwise editable column / row must still read as locked on the other side
+          // (the screen and the Excel file work it out from the column, the row and this cell).
+          if (!lockedComment.has(col.id) && effectiveCellAccess(columns[newC]!, row, null).editable) out.p = { vendorEditable: false };
           cells.push(out);
         }
         continue;
@@ -573,6 +576,21 @@ export async function submitVendorWorkbook(db: Database, user: SessionUser, vend
       missingCount: missing.length,
     });
   }
+  return createSubmission(db, user, wb, meta, 'vendor_workbook.submitted');
+}
+
+/**
+ * The Admin records a submission for a vendor who returned the Excel file by e-mail, so the normal review (approve / request
+ * changes) can follow. Required cells are not checked: the Admin has seen the returned file. Audited as such.
+ */
+export async function submitVendorWorkbookByAdmin(db: Database, admin: SessionUser, vendorWorkbookId: string, meta: AuditMeta) {
+  const wb = await loadAccessibleVendorWorkbook(db, admin, vendorWorkbookId);
+  if (admin.role !== 'ADMIN') throw forbidden();
+  if (!EDITABLE_STATUSES.has(wb.status)) throw conflict('This workbook has already been submitted.');
+  return createSubmission(db, admin, wb, meta, 'vendor_workbook.submitted_by_admin');
+}
+
+async function createSubmission(db: Database, user: SessionUser, wb: { id: string; masterWorkbookId: string; vendorId: string }, meta: AuditMeta, action: string) {
   const result = await db.transaction(async (tx) => {
     const [locked] = await tx.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, wb.id)).for('update').limit(1);
     if (!locked || !EDITABLE_STATUSES.has(locked.status)) throw conflict('This workbook has already been submitted.');
@@ -600,7 +618,7 @@ export async function submitVendorWorkbook(db: Database, user: SessionUser, vend
       actorUserId: user.id,
       actorRole: user.role,
       ...meta,
-      action: 'vendor_workbook.submitted',
+      action,
       entityType: 'vendor_workbook',
       entityId: wb.id,
       masterWorkbookId: wb.masterWorkbookId,
