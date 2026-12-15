@@ -186,12 +186,10 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   wb.created = new Date();
   const info = options.infoSheet ? ['Export info'] : [];
   const names = excelSheetNames([...data.sheets.map((s) => s.name), ...info, ...(options.embedIds ? [BHQ_SHEET] : [])]);
-  const idColumns: number[] = [];
   for (const [i, sh] of data.sheets.entries()) {
     const ws = wb.addWorksheet(names[i]!);
     writeSheet(ws, sh);
     polishSheet(ws, !!(options.protect || options.embedIds)); // the widths of the view are kept; a vendor workbook file is widened to fit its text
-    if (options.embedIds) idColumns.push(embedRowIds(ws, sh));
     if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash, options.protect.password);
   }
   if (options.infoSheet) {
@@ -199,7 +197,7 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
     writeInfoSheet(ws, data, names);
     polishSheet(ws, true);
   }
-  if (options.embedIds) writeIdSheet(wb.addWorksheet(names[names.length - 1]!), options.embedIds.vendorWorkbookId, data.sheets, names, idColumns);
+  if (options.embedIds) writeIdSheet(wb.addWorksheet(names[names.length - 1]!), options.embedIds.vendorWorkbookId, data.sheets, names);
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
@@ -208,22 +206,13 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
 /** Name of the very-hidden sheet that lists the workbook, the sheets and the column ids. */
 export const BHQ_SHEET = '__bhq';
 /** Prefix of the hidden per-row cell: `bhq:<master sheet id>:<row id>`. */
-export const ROW_ID_PREFIX = 'bhq:';
 
 /** One hidden, locked column at the right end of the sheet that holds the id of each row. Returns its 0-based index. */
-function embedRowIds(ws: ExcelJSType.Worksheet, sh: ExportSheet): number {
-  const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
-  const nRows = Math.max(sh.rows.length, ...sh.cells.map((c) => c.r + 1), 0);
-  if (sh.sheetId) for (let r = 0; r < nRows; r++) if (sh.rows[r]) ws.getCell(r + 1, nCols + 1).value = `${ROW_ID_PREFIX}${sh.sheetId}:${sh.rows[r]!.id}`;
-  ws.getColumn(nCols + 1).hidden = true;
-  return nCols;
-}
-
-function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheets: ExportSheet[], names: string[], idColumns: number[]): void {
+function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheets: ExportSheet[], names: string[]): void {
   ws.addRow(['bhq', 1, vendorWorkbookId]);
   sheets.forEach((sh, i) => {
     if (!sh.sheetId) return;
-    ws.addRow(['sheet', sh.sheetId, names[i], idColumns[i] ?? 0]);
+    ws.addRow(['sheet', sh.sheetId, names[i], 0]);
     sh.columns.forEach((c, ci) => ws.addRow(['col', sh.sheetId, ci, c.id]));
   });
   ws.state = 'veryHidden';

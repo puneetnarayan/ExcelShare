@@ -192,16 +192,16 @@ export function LiveComparisonViewPage() {
                   </span>
                   {colState && (
                     <>
-                      <Button size="sm" variant="secondary" data-testid="add-review-column" disabled={adding} onClick={() => setDialog('admin')}>
+                      <Button size="sm" variant="secondary" data-testid="add-review-column" icon={false} disabled={adding} onClick={() => setDialog('admin')}>
                         {adding ? 'Adding…' : '+ Add Admin column'}
                       </Button>
-                      <Button size="sm" variant="secondary" data-testid="add-vendor-column" disabled={adding} onClick={() => setDialog('vendor')}>
+                      <Button size="sm" variant="secondary" data-testid="add-vendor-column" icon={false} disabled={adding} onClick={() => setDialog('vendor')}>
                         {adding ? 'Adding…' : '+ Add vendor column'}
                       </Button>
                     </>
                   )}
                   {colState?.undo && (
-                    <Button size="sm" variant="secondary" data-testid="undo-column" disabled={adding} title={`Remove the ${colState.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void changeColumns('undo')}>
+                    <Button size="sm" variant="secondary" data-testid="undo-column" icon={false} disabled={adding} title={`Remove the ${colState.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void changeColumns('undo')}>
                       ↶ Undo {colState.undo === 'admin' ? 'Admin' : 'vendor'} column
                     </Button>
                   )}

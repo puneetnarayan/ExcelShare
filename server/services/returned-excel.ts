@@ -33,6 +33,86 @@ function norm(v: CellScalar | undefined): string {
 }
 const empty = (v: CellScalar | undefined) => norm(v) === '';
 
+/**
+ * Matches the rows of the file with the rows of the master by their locked content (no ids are written into the file).
+ * Equal rows are anchors (found with a longest-common-subsequence over the part that differs); between two anchors the left-over
+ * rows are paired in order when they still share at least half of their locked content (an edited row), otherwise they are
+ * reported as deleted / added. Rows without any locked content only match the row at the same position.
+ */
+export function alignRows(docKeys: string[][], fileKeys: string[][], filePos: number[]): { fileToDoc: (number | null)[] } {
+  const n = docKeys.length;
+  const m = fileKeys.length;
+  const sig = (k: string[]) => JSON.stringify(k);
+  const dSig = docKeys.map(sig);
+  const fSig = fileKeys.map(sig);
+  const blank = sig(docKeys[0]?.map(() => '') ?? []);
+  const same = (i: number, j: number) => dSig[i] === fSig[j] && (dSig[i] !== blank || filePos[j] === i);
+  const fileToDoc: (number | null)[] = new Array(m).fill(null);
+  const anchored = (i: number, j: number) => {
+    fileToDoc[j] = i;
+  };
+  let lo = 0;
+  while (lo < n && lo < m && same(lo, lo)) {
+    anchored(lo, lo);
+    lo++;
+  }
+  let hiD = n - 1;
+  let hiF = m - 1;
+  while (hiD >= lo && hiF >= lo && same(hiD, hiF)) {
+    anchored(hiD, hiF);
+    hiD--;
+    hiF--;
+  }
+  const dn = hiD - lo + 1;
+  const fn = hiF - lo + 1;
+  const anchors: [number, number][] = [];
+  if (dn > 0 && fn > 0 && dn * fn <= 4_000_000) {
+    const w = fn + 1;
+    const t = new Uint16Array((dn + 1) * w);
+    for (let i = dn - 1; i >= 0; i--) for (let j = fn - 1; j >= 0; j--) t[i * w + j] = same(lo + i, lo + j) ? t[(i + 1) * w + j + 1]! + 1 : Math.max(t[(i + 1) * w + j]!, t[i * w + j + 1]!);
+    let i = 0;
+    let j = 0;
+    while (i < dn && j < fn) {
+      if (same(lo + i, lo + j) && t[i * w + j] === t[(i + 1) * w + j + 1]! + 1) anchors.push([lo + i++, lo + j++]);
+      else if (t[(i + 1) * w + j]! >= t[i * w + j + 1]!) i++;
+      else j++;
+    }
+  }
+  for (const [i, j] of anchors) anchored(i, j);
+  // pair the left-overs between anchors
+  const sorted = [...anchors, [hiD + 1, hiF + 1] as [number, number]];
+  let pi = lo;
+  let pj = lo;
+  const share = (i: number, j: number) => {
+    const a = docKeys[i]!;
+    const b = fileKeys[j]!;
+    const used = a.filter((x, k) => x !== '' || b[k] !== '').length;
+    const close = (x: string, y: string) => {
+      if (x === '' || y === '') return false;
+      if (x === y || x.includes(y) || y.includes(x)) return true;
+      let n = 0;
+      while (n < x.length && n < y.length && x[n]!.toLowerCase() === y[n]!.toLowerCase()) n++;
+      return n * 10 >= Math.min(x.length, y.length) * 6; // the same beginning: an edited text
+    };
+    const equal = a.filter((x, k) => close(x, b[k] ?? '')).length;
+    return used > 0 && equal * 2 >= used;
+  };
+  for (const [ai, aj] of sorted) {
+    const us: number[] = [];
+    const vs: number[] = [];
+    for (let i = pi; i < ai; i++) us.push(i);
+    for (let j = pj; j < aj; j++) vs.push(j);
+    let u = 0;
+    for (const j of vs) {
+      while (u < us.length && !share(us[u]!, j)) u++;
+      if (u < us.length) fileToDoc[j] = us[u++]!;
+    }
+    pi = ai + 1;
+    pj = aj + 1;
+  }
+  return { fileToDoc };
+}
+
 export async function checkReturnedExcel(db: Database, admin: SessionUser, vendorWorkbookId: string, input: ReturnedExcelInput, meta: AuditMeta): Promise<ReturnedExcelReport> {
   const [wb] = await db.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, vendorWorkbookId)).limit(1);
   if (!wb) throw notFound();
@@ -61,33 +141,52 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
     const doc: VendorSheetDocument = await getVendorSheetDocument(db, admin, wb.id, fileSheet.sheetId);
     const name = doc.name;
     report.checkedSheets++;
-    if (fileSheet.idColumnExpected !== fileSheet.idColumnFound) {
-      add({ kind: 'columns_changed', sheet: name, text: `Columns were inserted or deleted in "${name}". This worksheet was not checked or imported.` });
-      continue;
-    }
     const colIndexById = new Map(doc.columns.map((c, i) => [c.id, i]));
     for (const dc of fileSheet.dateCells ?? []) {
       const col = colIndexById.get(fileSheet.columnIds[dc.col] ?? '');
       if (col !== undefined && doc.columns[col]!.vendorComment) dateTexts.push(dc.text);
     }
     const cellByPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
-    const rowIndexById = new Map(doc.rows.map((r, i) => [r.id, i]));
     const seen = new Set<string>();
     const sheetEdits: SaveVendorResponsesInput['edits'] = [];
     const goneCols = new Set<string>();
 
-    for (const fr of fileSheet.rows) {
+    // The file carries no row ids: the rows are matched with the master by their locked (master-owned) content.
+    const fileCols = fileSheet.columnIds.map((id) => colIndexById.get(id));
+    const keyCols = [...new Set(fileCols.filter((c): c is number => c !== undefined && doc.columns[c]!.owner === 'MASTER' && !doc.columns[c]!.vendorComment && !doc.columns[c]!.adminReview))];
+    const fileColOf = new Map<number, number>();
+    fileCols.forEach((c, fc) => c !== undefined && fileColOf.set(c, fc));
+    const docVal = (r: number, c: number): string => {
+      const cell = cellByPos.get(`${r}|${c}`);
+      return cell && !cell.f && !(typeof cell.v === 'string' && isHeadingEcho(cell.v)) ? norm(cell.v) : '';
+    };
+    const docKey = (r: number): string[] => keyCols.map((c) => docVal(r, c));
+    const fileKey = (vals: CellScalar[]): string[] => keyCols.map((c) => norm(vals[fileColOf.get(c)!] ?? null));
+    // Columns inserted or deleted in Excel move everything: the title row no longer matches.
+    {
+      const docSigs = new Set(doc.rows.map((_, i) => JSON.stringify(docKey(i))));
+      const blank = JSON.stringify(keyCols.map(() => ''));
+      const fileSigs = fileSheet.rows.map((fr) => JSON.stringify(fileKey(fr.values))).filter((x) => x !== blank);
+      const hits = fileSigs.filter((x) => docSigs.has(x)).length;
+      if (fileSigs.length >= 4 && hits * 10 < fileSigs.length * 3) {
+        add({ kind: 'columns_changed', sheet: name, text: `Columns were inserted, deleted or moved in "${name}" (the locked content no longer lines up with the master). This worksheet was not checked or imported.` });
+        continue;
+      }
+    }
+    const pairs = alignRows(doc.rows.map((_, i) => docKey(i)), fileSheet.rows.map((fr) => fileKey(fr.values)), fileSheet.rows.map((fr) => fr.excelRow - 1));
+
+    for (const [j, fr] of fileSheet.rows.entries()) {
       report.rowsInFile++;
-      const r = fr.rowId ? rowIndexById.get(fr.rowId) : undefined;
-      if (r === undefined) {
+      const r = pairs.fileToDoc[j];
+      if (r === undefined || r === null) {
         if (fr.values.some((x) => !empty(x))) {
           report.rowsAdded++;
           add({ kind: 'row_added', sheet: name, text: `"${name}", Excel row ${fr.excelRow}: a row was added (${preview(fr.values)}).` });
         }
         continue;
       }
-      seen.add(fr.rowId!);
       const row = doc.rows[r]!;
+      seen.add(row.id);
       fileSheet.columnIds.forEach((colId, fileCol) => {
         const c = colIndexById.get(colId);
         if (c === undefined) {

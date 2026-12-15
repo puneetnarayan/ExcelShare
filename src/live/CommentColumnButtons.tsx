@@ -48,14 +48,14 @@ export function CommentColumnButtons({ masterWorkbookId, onChanged, vendor }: { 
   if (!s) return null;
   return (
     <>
-      <Button size="sm" variant="secondary" data-testid="add-review-column" disabled={busy} onClick={() => setDialog('admin')}>
+      <Button size="sm" variant="secondary" data-testid="add-review-column" icon={false} disabled={busy} onClick={() => setDialog('admin')}>
         {busy ? 'Adding…' : '+ Add Admin column'}
       </Button>
-      <Button size="sm" variant="secondary" data-testid="add-vendor-column" disabled={busy} onClick={() => setDialog('vendor')}>
+      <Button size="sm" variant="secondary" data-testid="add-vendor-column" icon={false} disabled={busy} onClick={() => setDialog('vendor')}>
         {busy ? 'Adding…' : '+ Add vendor column'}
       </Button>
       {s.undo && (
-        <Button size="sm" variant="secondary" data-testid="undo-column" disabled={busy} title={`Remove the ${s.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void run('undo')}>
+        <Button size="sm" variant="secondary" data-testid="undo-column" icon={false} disabled={busy} title={`Remove the ${s.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void run('undo')}>
           ↶ Undo {s.undo === 'admin' ? 'Admin' : 'vendor'} column
         </Button>
       )}

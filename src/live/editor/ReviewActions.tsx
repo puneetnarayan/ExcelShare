@@ -43,11 +43,11 @@ export function ReviewActions({ workbookId, status, size = 'sm', onDone, rows, a
     <>
       <span className="inline-flex gap-1">
         {(status === 'SUBMITTED' || alwaysShow) && (
-          <Button size={size} data-testid="review-approve" disabled={!canApprove} title={approveWhy} onClick={() => setAction('approve')}>
+          <Button size={size} data-testid="review-approve" icon={false} disabled={!canApprove} title={approveWhy} onClick={() => setAction('approve')}>
             Final approval
           </Button>
         )}
-        <Button size={size} variant="secondary" data-testid="review-reopen" disabled={!reviewable} title={reviewable ? undefined : 'Available once the vendor has submitted.'} onClick={() => setAction('reopen')}>
+        <Button size={size} variant="secondary" data-testid="review-reopen" icon={false} disabled={!reviewable} title={reviewable ? undefined : 'Available once the vendor has submitted.'} onClick={() => setAction('reopen')}>
           {status === 'ACCEPTED' ? 'Reopen' : 'Push to Vendor'}
         </Button>
       </span>

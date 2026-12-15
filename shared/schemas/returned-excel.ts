@@ -4,7 +4,7 @@ const scalar = z.union([z.string().max(20_000), z.number().refine(Number.isFinit
 
 /*
  * A vendor's Excel file that came back by e-mail, read in the Admin's browser and sent here in a compact form.
- * Rows are identified by the hidden ids the app wrote into the file it sent out (`bhq:<sheet id>:<row id>`).
+ * The file holds no row ids: the server matches the rows with the master by their locked content. A very hidden sheet names the workbook, worksheets and columns.
  */
 export const MAX_RETURNED_ROWS = 6000;
 
@@ -13,8 +13,8 @@ export const returnedSheetSchema = z.object({
   /** Column ids recorded in the file, by column position (the file's own list, not today's master). */
   columnIds: z.array(z.uuid()).max(500),
   /** Where the hidden id column was written, and where it is now: different = columns were inserted or deleted. */
-  idColumnExpected: z.number().int().min(0),
-  idColumnFound: z.number().int().min(0),
+  idColumnExpected: z.number().int().min(0).optional(),
+  idColumnFound: z.number().int().min(0).optional(),
   /** Header texts that contain "dt" (the date the vendor typed in the comment column header), by column position. */
   dateCells: z.array(z.object({ col: z.number().int().min(0), text: z.string().max(200) })).max(60).optional(),
   rows: z
@@ -23,7 +23,7 @@ export const returnedSheetSchema = z.object({
         /** 1-based row number in the Excel sheet, for the report. */
         excelRow: z.number().int().min(1),
         /** Null: a row that has no hidden id (added by the vendor). */
-        rowId: z.uuid().nullable(),
+        rowId: z.uuid().nullable().optional(),
         values: z.array(scalar).max(500),
       }),
     )

@@ -523,7 +523,7 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/submission-date`, 'PUT', { filledOn: '2099-01-01T12:00:00+05:30' })).status).toBe(409);
     expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${wb.id}/submission-date`, 'PUT', { filledOn: '2026-12-03T12:00:00+05:30' })).status).toBeGreaterThanOrEqual(400);
     // once submitted, importing again is refused until changes are requested
-    const changedAgain = { ...parsed, sheets: parsed.sheets.map((sh: any) => ({ ...sh, rows: sh.rows.map((r: any) => ({ ...r, values: r.values.map((v: unknown, i: number) => (i === 1 && r.rowId ? 99 : v)) })) })), apply: true };
+    const changedAgain = { ...parsed, sheets: parsed.sheets.map((sh: any) => ({ ...sh, rows: sh.rows.map((r: any) => ({ ...r, values: r.values.map((v: unknown, i: number) => (i === 1 && r.excelRow === 1 ? 99 : v)) })) })), apply: true };
     expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', changedAgain)).status).toBe(409);
   });
 });

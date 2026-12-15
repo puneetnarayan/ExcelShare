@@ -8,8 +8,6 @@ import { BHQ_SHEET } from './xlsx.js';
  * Nothing is decided here: the server compares with the master and tells the Admin what changed.
  */
 
-const ID = /^bhq:([0-9a-f-]{36}):([0-9a-f-]{36})$/i;
-
 function scalarOf(v: ExcelJSType.CellValue): CellScalar {
   if (v === null || v === undefined) return null;
   if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -58,47 +56,20 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
 
   const sheets: ParsedReturned['sheets'] = [];
   const used = new Set<ExcelJSType.Worksheet>();
+  const candidates = wb.worksheets.filter((w) => w.name !== BHQ_SHEET);
+  const order = [...sheetInfo.keys()];
   for (const [sheetId, info] of sheetInfo) {
-    // the worksheet is found by its hidden row ids (its name may have been changed in Excel)
-    let ws: ExcelJSType.Worksheet | undefined;
-    let found = -1;
-    for (const cand of wb.worksheets) {
-      if (cand.name === BHQ_SHEET || used.has(cand)) continue;
-      let hit = -1;
-      cand.eachRow({ includeEmpty: false }, (row) => {
-        if (hit >= 0) return;
-        row.eachCell({ includeEmpty: false }, (cell, cn) => {
-          if (hit >= 0) return;
-          const m = typeof cell.value === 'string' ? ID.exec(cell.value) : null;
-          if (m && m[1]!.toLowerCase() === sheetId.toLowerCase()) hit = cn - 1;
-        });
-      });
-      if (hit >= 0) {
-        ws = cand;
-        found = hit;
-        break;
-      }
-    }
-    // A worksheet with no rows has no hidden ids to find (for example an empty "Packing" sheet): it is then found by its name.
-    if (!ws) {
-      const byName = wb.worksheets.find((w) => w.name !== BHQ_SHEET && !used.has(w) && w.name.trim().toLowerCase() === info.name.trim().toLowerCase());
-      if (byName) {
-        ws = byName;
-        found = info.idCol;
-      }
-    }
+    // The worksheet is found by the name it was sent with; if that was changed in Excel, by its place among the worksheets.
+    const ws = candidates.find((w) => !used.has(w) && w.name.trim().toLowerCase() === info.name.trim().toLowerCase()) ?? (candidates[order.indexOf(sheetId)] && !used.has(candidates[order.indexOf(sheetId)]!) ? candidates[order.indexOf(sheetId)] : undefined);
     if (!ws) continue; // the server reports a sheet it could not find
     used.add(ws);
     const rows: ParsedReturned['sheets'][number]['rows'] = [];
     const nCols = info.columnIds.length;
     ws.eachRow({ includeEmpty: false }, (row, rn) => {
-      const idCell = row.getCell(found + 1).value;
-      const m = typeof idCell === 'string' ? ID.exec(idCell) : null;
-      const rowId = m && m[1]!.toLowerCase() === sheetId.toLowerCase() ? m[2]!.toLowerCase() : null;
       const values: CellScalar[] = [];
       for (let c = 0; c < nCols; c++) values.push(scalarOf(row.getCell(c + 1).value));
-      if (!rowId && values.every((v) => v === null || String(v).trim() === '')) return;
-      rows.push({ excelRow: rn, rowId, values });
+      if (values.every((v) => v === null || String(v).trim() === '')) return;
+      rows.push({ excelRow: rn, rowId: null, values });
     });
     if (rows.length > MAX_RETURNED_ROWS) throw new Error(`The worksheet "${info.name}" has more than ${MAX_RETURNED_ROWS} rows.`);
     // the header area: any text with "dt" (the vendor's date in the comment column header)
@@ -110,8 +81,8 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
         if (typeof v === 'string' && /\bdt\b/i.test(v)) dateCells.push({ col: c, text: v.slice(0, 200) });
       }
     });
-    sheets.push({ sheetId, columnIds: info.columnIds, idColumnExpected: info.idCol, idColumnFound: found, dateCells, rows });
+    sheets.push({ sheetId, columnIds: info.columnIds, dateCells, rows });
   }
-  if (!sheets.length) throw new Error('No worksheet of this file could be matched to the master (the hidden row ids are missing).');
+  if (!sheets.length) throw new Error('No worksheet of this file could be matched to the master (their names and places do not match).');
   return { workbookId, sheets };
 }

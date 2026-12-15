@@ -66,7 +66,7 @@ export function LiveComparisonPage() {
         description="Vendor answers for the same master workbook, side by side. Only fields vendors can fill are compared."
         actions={
           comparison && comparison.vendors.length > 0 ? (
-            <Button data-testid="export-open" onClick={() => setExporting(true)}>
+            <Button data-testid="export-open" icon={false} onClick={() => setExporting(true)}>
               Export report
             </Button>
           ) : undefined

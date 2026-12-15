@@ -163,7 +163,7 @@ export function WorkbookEditorPage() {
               <Button size="sm" data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
                 Assign vendors
               </Button>
-              <Button size="sm" data-testid="export-open" variant="secondary" onClick={() => setExporting(true)}>
+              <Button size="sm" data-testid="export-open" icon={false} variant="secondary" onClick={() => setExporting(true)}>
                 Export to Excel / PDF
               </Button>
               <>

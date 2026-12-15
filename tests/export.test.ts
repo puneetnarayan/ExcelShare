@@ -266,3 +266,21 @@ describe('every Excel download: borders, fitted rows, kept widths', () => {
     expect(ws.getRow(2).height ?? 0).toBeGreaterThan(30);
   });
 });
+
+describe('vendor Excel: no id column, rows matched by their locked content', () => {
+  it('writes no id column into the worksheet', async () => {
+    const sheet = { ...sampleSheet(), sheetId: randomUUID() } as ExportSheet;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet] }, { infoSheet: false, embedIds: { vendorWorkbookId: randomUUID() } }));
+    expect(wb.worksheets[0]!.columnCount).toBe(sheet.columns.length);
+    expect(wb.worksheets.map((w) => w.state)).toContain('veryHidden');
+  });
+
+  it('aligns rows: equal rows anchor, an edited row is paired, a missing / extra row is not', async () => {
+    const { alignRows } = await import('../server/services/returned-excel.js');
+    const doc = [['Head', 'x'], ['Cable', 'a'], ['Lamp', 'b'], ['Switch', 'c']];
+    const file = [['Head', 'x'], ['Cable CHANGED', 'a'], ['Switch', 'c'], ['Extra', 'z']];
+    const { fileToDoc } = alignRows(doc, file, [0, 1, 2, 3]);
+    expect(fileToDoc).toEqual([0, 1, 3, null]);
+  });
+});

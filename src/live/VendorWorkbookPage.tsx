@@ -12,7 +12,6 @@ import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-a
 import { ExportDialog } from './editor/ExportDialog';
 import { ReviewActions } from './editor/ReviewActions';
 import { ReturnedExcelDialog, ReturnedExcelDrop } from '@/live/ReturnedExcelDialog';
-import { DownloadIcon } from '@/components/ui/IconButton';
 import { ExcelPasswordButton } from '@/live/ExcelPasswordControl';
 import { exportVendorWorkbook } from '@/lib/export/run';
 import { formatDate } from './ui';
@@ -272,10 +271,10 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     {workbook.masterWorkbookId && <CommentColumnButtons masterWorkbookId={workbook.masterWorkbookId} onChanged={reload} vendor={(workbook as { vendorId?: string }).vendorId ? { id: (workbook as { vendorId?: string }).vendorId!, name: workbook.vendorName ?? '', code: workbook.vendorCode ?? '' } : undefined} />}
                     <ExcelPasswordButton vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} />
                     <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
-                    <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
+                    <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
                       Export to Excel / PDF
                     </Button>
-                    <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={<DownloadIcon />} title="Downloads the Excel file exactly as the vendor would download it (locked cells, padlocks, password) so you can send it without logging in as the vendor" onClick={() => setExportingForVendor(true)}>
+                    <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={false} title="Downloads the Excel file exactly as the vendor would download it (locked cells, padlocks, password) so you can send it without logging in as the vendor" onClick={() => setExportingForVendor(true)}>
                       Excel for the vendor
                     </Button>
                     <ReturnedExcelDrop onOpen={(f) => { setReturnedFile(f); setReturning(true); }} />
@@ -287,7 +286,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                         {submitting ? 'Submitting…' : 'Submit workbook'}
                       </Button>
                     )}
-                    <Button data-testid="export-open" size="sm" variant="secondary" onClick={() => setExporting(true)}>
+                    <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
                       Download Excel / PDF
                     </Button>
                     <Button data-testid="email-me" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
