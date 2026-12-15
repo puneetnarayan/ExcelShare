@@ -98,6 +98,7 @@ describe('Phase 8: Excel export of a workbook', () => {
     expect(ws.getCell('B2').protection?.locked).toBe(false); // vendor column, open row
     expect(ws.getCell('B3').protection?.locked ?? true).toBe(true); // locked row
     expect(ws.getCell('D4').protection?.locked ?? true).toBe(true); // row the vendor may not edit
+    expect(((ws) as unknown as { sheetProtection?: { selectLockedCells?: boolean } }).sheetProtection?.selectLockedCells).toBe(false); // locked cells cannot be selected or copied
     const ro = await load(false);
     expect(((ro) as unknown as { sheetProtection?: unknown }).sheetProtection).toBeTruthy();
     expect(ro.getCell('B2').protection?.locked ?? true).toBe(true);

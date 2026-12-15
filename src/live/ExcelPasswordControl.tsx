@@ -137,7 +137,7 @@ function ExcelPasswordDialog({ vendorWorkbookId, vendorLabel, onClose, onSaved }
             </div>
           )}
           <p className="text-xs text-navy-500">
-            Applies to the vendor&apos;s Excel download and the Excel copy e-mailed to them. Locked cells stay locked; with a password, Excel asks for it before the sheet can be unprotected. Your own Admin exports are not protected.
+            Applies to the vendor&apos;s Excel download and the Excel copy e-mailed to them. Locked cells stay locked and cannot be selected or copied; with a password, Excel asks for it before the sheet can be unprotected. Your own Admin exports are not protected.
           </p>
           {error && (
             <p role="alert" className="text-xs text-red-700">

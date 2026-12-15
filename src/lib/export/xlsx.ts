@@ -205,6 +205,7 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
  * Locks the worksheet the way the app does: a cell stays editable only where `effectiveCellAccess` says the viewer may edit it
  * (locked row, master-owned column, or a cell override make it read-only). Without `hash` there is no password, so it only guards
  * against accidental edits (anyone can use Review > Unprotect Sheet); with `hash` Excel asks for the Admin's password.
+ * Locked cells cannot be selected at all, so the viewer cannot copy them (nor use Select All to copy the sheet).
  */
 async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean, hash?: ExcelProtection): Promise<void> {
   if (canEdit) {
@@ -222,7 +223,7 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
       }
     }
   }
-  await ws.protect('', { selectLockedCells: true, selectUnlockedCells: true });
+  await ws.protect('', { selectLockedCells: false, selectUnlockedCells: true }); // locked cells cannot even be selected, so they cannot be copied out
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
   if (hash && prot) Object.assign(prot, hash); // the same password hash as Excel would write
 }
