@@ -25,8 +25,11 @@ export const workbookLoadSchema = z.object({
   kind: z.enum(['master', 'vendor', 'compare']),
   id: z.uuid(),
   seconds: z.number().min(0).max(3600),
+  /** Who was looking and whether the tints of changed cells were shown (for comparing load times). */
+  view: z.enum(['admin', 'vendor']).optional(),
+  tints: z.enum(['on', 'off']).optional(),
 });
 export type WorkbookLoadInput = z.infer<typeof workbookLoadSchema>;
 
 /** A vendor user's own workbook load time (the workbook id is in the URL). */
-export const ownLoadSchema = z.object({ seconds: z.number().min(0).max(3600) });
+export const ownLoadSchema = z.object({ seconds: z.number().min(0).max(3600), view: z.enum(['admin', 'vendor']).optional(), tints: z.enum(['on', 'off']).optional() });

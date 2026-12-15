@@ -28,7 +28,7 @@ export interface SheetEngineProps {
   onReload: () => void;
   onController?: (c: SheetController | null) => void;
   /** Called once the workbook is displayed, with the seconds since the link was pressed. */
-  onLoaded?: (seconds: number) => void;
+  onLoaded?: (seconds: number, tint: { view: 'admin' | 'vendor'; tints: 'on' | 'off' }) => void;
   /** Placed first in the toolbar row (the page's menu button). */
   toolbarLeading?: ReactNode;
   /** Buttons shown right after Save in the toolbar (e.g. the vendor's Submit / E-mail actions). */
@@ -163,14 +163,14 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         const stages = stageReport(); // taken now, so the later refresh does not count the waiting time as "display"
         const detail = () => {
           const t = c.tintStats();
-          return `${stages}${t ? ` · tints: ${t.cells} cells in ${t.rects} rectangles, drawn in ${t.ms} ms` : ''}`;
+          return `${stages} · ${c.tintMode().view} view, tints ${c.tintMode().tints.toUpperCase()}${t ? ` · tints: ${t.cells} cells in ${t.rects} rectangles, drawn in ${t.ms} ms` : ''}`;
         };
         // The tints are drawn a moment after the sheet is shown; the line is kept (Admin: Activity log page) once they are.
         setTimeout(() => {
           if (cancelled) return;
           if (auth.status === 'authenticated' && auth.user.role === 'ADMIN') recordLoad({ at: new Date().toISOString(), page: window.location.pathname, took, detail: detail() });
         }, 2500);
-        onLoaded?.(took);
+        onLoaded?.(took, c.tintMode());
         setReady(true);
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
         onController?.(c);

@@ -169,7 +169,7 @@ export function LiveComparisonViewPage() {
               mode="vendor"
               readOnly
               sheetBar
-              onLoaded={(s) => void adminApi.recordLoad('compare', workbookId, s).catch(() => undefined)}
+              onLoaded={(s, t) => void adminApi.recordLoad('compare', workbookId, s, t).catch(() => undefined)}
               reviewCells={reviewCells}
               onController={(c) => {
                 ctrl.current = c;

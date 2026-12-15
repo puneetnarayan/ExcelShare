@@ -21,6 +21,9 @@ export interface LogEntry {
   /** For workbook.loaded entries: the file that was opened and how long it took, in seconds. */
   fileName: string | null;
   loadSeconds: number | null;
+  /** For workbook.loaded entries: who was looking and whether the tints were shown. */
+  loadView: 'admin' | 'vendor' | null;
+  loadTints: 'on' | 'off' | null;
   createdAt: string;
 }
 
@@ -36,7 +39,7 @@ export async function listLogs(db: Database, scope: LogScope, onlyLoads = false,
     .where(and(scope === 'vendor' ? inArray(activityLogs.actorRole, ['VENDOR_ADMIN', 'VENDOR_MEMBER']) : undefined, onlyLoads ? eq(activityLogs.action, 'workbook.loaded') : undefined, departmentId ? or(eq(vendors.departmentId, departmentId), eq(procurementCategories.departmentId, departmentId), eq(users.departmentId, departmentId)) : undefined))
     .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id))
     .limit(LOG_VIEW_LIMIT);
-  return { scope, limit: LOG_VIEW_LIMIT, retained: LOG_RETAIN, entries: rows.map(({ metadata, ...r }) => ({ ...r, fileName: typeof metadata?.fileName === 'string' ? metadata.fileName : null, loadSeconds: typeof metadata?.seconds === 'number' ? metadata.seconds : null, createdAt: r.createdAt.toISOString() })) };
+  return { scope, limit: LOG_VIEW_LIMIT, retained: LOG_RETAIN, entries: rows.map(({ metadata, ...r }) => ({ ...r, fileName: typeof metadata?.fileName === 'string' ? metadata.fileName : null, loadSeconds: typeof metadata?.seconds === 'number' ? metadata.seconds : null, loadView: metadata?.view === 'admin' || metadata?.view === 'vendor' ? metadata.view : null, loadTints: metadata?.tints === 'on' || metadata?.tints === 'off' ? metadata.tints : null, createdAt: r.createdAt.toISOString() })) };
 }
 
 /**
@@ -64,12 +67,12 @@ export async function recordWorkbookLoad(
     const [row] = await db.select({ code: masterWorkbooks.code, name: masterWorkbooks.name }).from(masterWorkbooks).where(eq(masterWorkbooks.id, input.id)).limit(1);
     if (!row) return false;
     const label = input.kind === 'compare' ? `Compare: ${row.code} ${row.name}` : `${row.code} ${row.name}`;
-    await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'workbook.loaded', entityType: 'master_workbook', entityId: input.id, masterWorkbookId: input.id, metadata: { fileName: label, seconds }, ...meta });
+    await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'workbook.loaded', entityType: 'master_workbook', entityId: input.id, masterWorkbookId: input.id, metadata: { fileName: label, seconds, ...(input.view ? { view: input.view } : {}), ...(input.tints ? { tints: input.tints } : {}) }, ...meta });
     return true;
   }
   const [row] = await db.select({ code: vendorWorkbooks.code, name: vendorWorkbooks.name, vendorId: vendorWorkbooks.vendorId, masterId: vendorWorkbooks.masterWorkbookId }).from(vendorWorkbooks).where(eq(vendorWorkbooks.id, input.id)).limit(1);
   if (!row) return false;
-  await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'workbook.loaded', entityType: 'vendor_workbook', entityId: input.id, vendorId: row.vendorId, masterWorkbookId: row.masterId, vendorWorkbookId: input.id, metadata: { fileName: `${row.code} ${row.name}`, seconds }, ...meta });
+  await recordActivity(db, { actorUserId: actor.id, actorRole: actor.role, action: 'workbook.loaded', entityType: 'vendor_workbook', entityId: input.id, vendorId: row.vendorId, masterWorkbookId: row.masterId, vendorWorkbookId: input.id, metadata: { fileName: `${row.code} ${row.name}`, seconds, ...(input.view ? { view: input.view } : {}), ...(input.tints ? { tints: input.tints } : {}) }, ...meta });
   return true;
 }
 
@@ -79,8 +82,9 @@ export async function recordOwnWorkbookLoad(
   user: SessionUser,
   vendorWorkbookId: string,
   seconds: number,
+  tint: { view?: 'admin' | 'vendor' | undefined; tints?: 'on' | 'off' | undefined },
   meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
 ): Promise<void> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
-  await recordActivity(db, { actorUserId: user.id, actorRole: user.role, action: 'workbook.loaded', entityType: 'vendor_workbook', entityId: wb.id, vendorId: wb.vendorId, masterWorkbookId: wb.masterWorkbookId, vendorWorkbookId: wb.id, metadata: { fileName: `${wb.code} ${wb.name}`, seconds: Math.round(seconds * 10) / 10 }, ...meta });
+  await recordActivity(db, { actorUserId: user.id, actorRole: user.role, action: 'workbook.loaded', entityType: 'vendor_workbook', entityId: wb.id, vendorId: wb.vendorId, masterWorkbookId: wb.masterWorkbookId, vendorWorkbookId: wb.id, metadata: { fileName: `${wb.code} ${wb.name}`, seconds: Math.round(seconds * 10) / 10, ...(tint.view ? { view: tint.view } : {}), ...(tint.tints ? { tints: tint.tints } : {}) }, ...meta });
 }

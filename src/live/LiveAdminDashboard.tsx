@@ -86,7 +86,7 @@ function LogCard() {
                   <td className="px-3 py-1 font-mono text-navy-800">{a.action}</td>
                   <td className="px-3 py-1">{a.actor ?? 'system'}</td>
                   <td className="px-3 py-1">{a.vendor ?? ''}</td>
-                  <td className="px-3 py-1">{a.fileName ? `${a.fileName}${a.loadSeconds !== null ? ` - loaded in ${a.loadSeconds.toFixed(1)} s` : ''}` : ''}</td>
+                  <td className="px-3 py-1">{a.fileName ? `${a.fileName}${a.loadSeconds !== null ? ` - loaded in ${a.loadSeconds.toFixed(1)} s${a.loadTints ? ` · ${a.loadView === 'vendor' ? 'Vendor' : 'Admin'} view, tints ${a.loadTints.toUpperCase()}` : ''}` : ''}` : ''}</td>
                 </tr>
               ))}
             </tbody>

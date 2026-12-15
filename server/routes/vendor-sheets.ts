@@ -108,7 +108,7 @@ const loadTime = defineRoute({
     policy: { permission: 'vendorActivity:track' },
     body: ownLoadSchema,
     handler: async (c) => {
-      await recordOwnWorkbookLoad(c.db, c.auth.user, param(c.params, 'id'), c.body.seconds, meta(c));
+      await recordOwnWorkbookLoad(c.db, c.auth.user, param(c.params, 'id'), c.body.seconds, { view: c.body.view, tints: c.body.tints }, meta(c));
       return { recorded: true };
     },
   }),

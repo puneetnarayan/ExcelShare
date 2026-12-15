@@ -63,8 +63,8 @@ export const adminApi = {
   activityHistory: (id: string) => api.get<ActivityHistory>(`/api/admin/vendor-workbooks/${id}/activity`),
   setReminder: (id: string, body: { enabled: boolean; days: number }) => api.put<{ reminder: { enabled: boolean; days: number } }>(`/api/admin/vendor-workbooks/${id}/reminder`, body),
   sendTestEmail: () => api.post<{ result: 'sent' | 'duplicate' | 'failed' | 'skipped'; error: string | null }>('/api/admin/notifications/test'),
-  recordLoad: (kind: 'master' | 'vendor' | 'compare', id: string, seconds: number) => api.post<{ recorded: boolean }>('/api/admin/workbook-loads', { kind, id, seconds }),
-  logs: (scope: 'vendor' | 'all', onlyLoads = false) => api.get<{ scope: string; limit: number; retained: number; entries: { id: string; action: string; entityType: string; actor: string | null; actorRole: string | null; vendor: string | null; fileName: string | null; loadSeconds: number | null; createdAt: string }[] }>(`/api/admin/logs?scope=${scope}${onlyLoads ? '&loads=1' : ''}`),
+  recordLoad: (kind: 'master' | 'vendor' | 'compare', id: string, seconds: number, tint?: { view: 'admin' | 'vendor'; tints: 'on' | 'off' }) => api.post<{ recorded: boolean }>('/api/admin/workbook-loads', { kind, id, seconds, ...tint }),
+  logs: (scope: 'vendor' | 'all', onlyLoads = false) => api.get<{ scope: string; limit: number; retained: number; entries: { id: string; action: string; entityType: string; actor: string | null; actorRole: string | null; vendor: string | null; fileName: string | null; loadSeconds: number | null; loadView: 'admin' | 'vendor' | null; loadTints: 'on' | 'off' | null; createdAt: string }[] }>(`/api/admin/logs?scope=${scope}${onlyLoads ? '&loads=1' : ''}`),
   dashboard: () => api.get<AdminDashboard>('/api/admin/dashboard'),
 
   listVendors: (q?: string, status?: string) => {

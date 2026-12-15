@@ -1000,6 +1000,10 @@ export class SheetController {
   private hideAdminColumnTint = true;
   private hideAdminTints = false;
   /** The tints of changed cells are not drawn: for a vendor when Config says so, and for the Admin when Config says so. */
+  /** For the load-time log: who is looking (a vendor, or the Admin) and whether the tints of changed cells are shown to them. */
+  tintMode(): { view: 'admin' | 'vendor'; tints: 'on' | 'off' } {
+    return { view: this.o.mode === 'vendor' && !this.o.adminView ? 'vendor' : 'admin', tints: this.vendorTintsHidden() ? 'off' : 'on' };
+  }
   private vendorTintsHidden(): boolean {
     return this.o.mode === 'vendor' && !this.o.adminView ? this.hideVendorTints : this.hideAdminTints;
   }
