@@ -265,8 +265,9 @@ export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAU
   };
   const cellBase = { tb: 3, vt: 1, ff: 'Calibri', fs: 9, cl: { rgb: '#000000' } };
   const keyed = new Map<string, string>();
-  const styleFor = (r: number, fill: string): string => {
-    const merged = { ...cellBase, ...bordersAt(r), bg: { rgb: fill } };
+  const styleFor = (r: number, fill: string, centre = false): string => {
+    // "Point closed" is centred as well as green (as in the sheet).
+    const merged = { ...cellBase, ...bordersAt(r), bg: { rgb: fill }, ...(centre ? { ht: 2, vt: 2 } : {}) };
     const sig = JSON.stringify(merged);
     let k = keyed.get(sig);
     if (!k) {
@@ -282,13 +283,13 @@ export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAU
   for (const c of commentIdx) {
     for (let r = 0; r < doc.rows.length; r++) {
       const old = doc.cells.find((x) => x.r === r && x.c === c);
-      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.vendor)) });
+      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.vendor), isClosedText(old?.v as CompareValue)) });
     }
   }
   for (const c of idx) {
     for (let r = 0; r < doc.rows.length; r++) {
       const old = doc.cells.find((x) => x.r === r && x.c === c);
-      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.admin)) });
+      cells.push({ ...(old ?? { r, c, v: null }), s: styleFor(r, fillOf(old?.v, palette.admin), isClosedText(old?.v as CompareValue)) });
     }
   }
   // The name of an added column is written in the first rows of the sheet (title, then "dt: date" below it), not in the column bar.

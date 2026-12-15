@@ -1,4 +1,6 @@
 import { paintReviewColumns } from '@/live/compare-docs';
+import { normaliseDocument, type LoadedDocument } from '@/live/sheet/adapter';
+import { parseCenterTexts } from '../../../shared/schemas/settings.js';
 import { ensureSettings } from '@/lib/app-settings';
 import { formatDateTime } from '../../../shared/format-datetime.js';
 import type { Comparison } from '../../../shared/schemas/comparison.js';
@@ -31,7 +33,9 @@ export async function exportMasterWorkbook(id: string, format: ExportFormat, opt
   const { workbook, sheets } = await adminApi.getWorkbook(id);
   const active = sheets.filter((s) => !s.archived).sort((a, b) => a.position - b.position);
   const docs = await Promise.all(active.map((s) => adminApi.getSheetDocument(s.id)));
-  const exportSheets: ExportSheet[] = docs.map((d) => d.document);
+  // The file looks like the sheet on screen: "Point closed" green and centred, the Config centred texts, Calibri 9 (whatever the Show tints settings say).
+  const centerWords = parseCenterTexts((await ensureSettings()).centerTexts);
+  const exportSheets: ExportSheet[] = docs.map((d) => normaliseDocument(d.document as unknown as LoadedDocument, centerWords) as unknown as ExportSheet);
   const data: WorkbookExport = {
     info: {
       title: `${workbook.name} (master workbook)`,
@@ -75,7 +79,8 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     // The added Admin / vendor columns are painted exactly as on screen (Config colours, table lines), so the file looks the same.
     sheets: docs.map((d) => {
       const x = d.document;
-      return { ...(paintReviewColumns({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, { vendor: settings.vendorColour, admin: settings.adminColour }) as object), sheetId: x.masterSheetId } as never;
+      const base = normaliseDocument({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, parseCenterTexts(settings.centerTexts));
+      return { ...(paintReviewColumns(base, { vendor: settings.vendorColour, admin: settings.adminColour }) as object), sheetId: x.masterSheetId } as never;
     }),
   };
   // The vendor's own Excel file keeps the app's locks: only the cells the vendor may edit stay unlocked (nothing when frozen / submitted).
