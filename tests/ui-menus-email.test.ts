@@ -5,6 +5,7 @@ import type { Database, OpenDatabase } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { resolveRoute } from '../server/routes/index.js';
 import { LOG_RETAIN, LOG_VIEW_LIMIT, listLogs, pruneActivityLogs } from '../server/services/audit-log.js';
+import { emailAdminExcel } from '../server/services/submission-copy.js';
 import { appBaseUrl, notifyAdmin, setEmailTransportForTests, type OutgoingEmail } from '../server/services/notifications.js';
 import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
 
@@ -57,6 +58,22 @@ describe('tint only reacts to content', () => {
   });
 });
 
+describe('admin e-mails the vendor Excel file', () => {
+  it('attaches the file, sends to the typed address, and refuses a non-Excel payload', async () => {
+    const sent: OutgoingEmail[] = [];
+    setEmailTransportForTests({ async send(m) { sent.push(m); return { id: 'x' }; } });
+    const env = { ...process.env, RESEND_API_KEY: 're_test' } as NodeJS.ProcessEnv;
+    const admin = { id: 'a', email: 'admin@example.test', displayName: 'Admin' } as never;
+    const id = graph.workbooks[0]!.id;
+    const xlsx = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), Buffer.from('rest')]).toString('base64');
+    const r = await emailAdminExcel(db, admin, id, { to: ['someone@jsw-mail.org'], fileName: 'Dept_WB_2026-01-01_10-00.xlsx', content: xlsx }, env);
+    expect(r.result).toBe('sent');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toEqual(['someone@jsw-mail.org']);
+    expect(sent[0]!.attachments?.[0]?.filename).toBe('Dept_WB_2026-01-01_10-00.xlsx');
+    await expect(emailAdminExcel(db, admin, id, { to: ['someone@jsw-mail.org'], fileName: 'x.xlsx', content: Buffer.from('not excel').toString('base64') }, env)).rejects.toThrow();
+  });
+});
 describe('admin e-mail button', () => {
   it('links to the vendor file with a pastel orange button and black text', async () => {
     const sent: OutgoingEmail[] = [];

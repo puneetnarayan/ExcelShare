@@ -24,6 +24,8 @@ import { checkReturnedExcel } from '../services/returned-excel.js';
 import { getVendorSheetDocument } from '../services/vendor-sheets.js';
 import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
 import { getExcelPassword, setExcelPassword } from '../services/excel-password.js';
+import { emailExcelSchema } from '../../shared/schemas/email-excel.js';
+import { emailAdminExcel } from '../services/submission-copy.js';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
 import { notificationLog } from '../db/schema/index.js';
 import { purgeSchema } from '../../shared/schemas/purge.js';
@@ -513,6 +515,15 @@ const vendorWorkbookExcelPassword = defineRoute({
   }),
 }, { resources: { id: 'vendorWorkbook' } });
 
+const vendorWorkbookEmailExcel = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: emailExcelSchema,
+    maxBodyBytes: 4_000_000,
+    handler: async (c) => ({ ...(await emailAdminExcel(c.db, c.auth.user, idParam(c.params), c.body)) }),
+  }),
+}, { resources: { id: 'vendorWorkbook' } });
+
 const assignmentItemRoute = defineRoute({
   DELETE: endpoint({
     policy: { permission: 'assignments:write' },
@@ -775,6 +786,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/vendor-workbooks/:id/submission-date', route: adminSubmissionDate },
   { pattern: '/api/admin/vendor-workbooks/:id/returned-excel', route: adminReturnedExcel },
   { pattern: '/api/admin/vendor-workbooks/:id/excel-password', route: vendorWorkbookExcelPassword },
+  { pattern: '/api/admin/vendor-workbooks/:id/email-excel', route: vendorWorkbookEmailExcel },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/vendor-view', route: adminVendorView },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/responses', route: adminVendorResponses },

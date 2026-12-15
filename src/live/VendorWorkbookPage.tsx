@@ -9,6 +9,7 @@ import { ApiError } from '@/lib/api';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { adminVendorApi, vendorApi, type MissingRequired } from '@/live/vendor-api';
+import { EmailExcelDialog } from './EmailExcelDialog';
 import { ExportDialog } from './editor/ExportDialog';
 import { ReviewActions } from './editor/ReviewActions';
 import { ReturnedExcelDialog, ReturnedExcelDrop } from '@/live/ReturnedExcelDialog';
@@ -68,6 +69,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   const [submitting, setSubmitting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportingForVendor, setExportingForVendor] = useState(false);
+  const [emailingExcel, setEmailingExcel] = useState(false);
   const [returning, setReturning] = useState(false);
   const [returnedFile, setReturnedFile] = useState<File | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -277,6 +279,9 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={false} title="Downloads the Excel file exactly as the vendor would download it (locked cells, padlocks, password) so you can send it without logging in as the vendor" onClick={() => setExportingForVendor(true)}>
                       Download excel for vendor
                     </Button>
+                    <Button data-testid="email-excel" size="sm" variant="secondary" icon={false} title="E-mail the Excel file (same as Download excel for vendor) through Resend" onClick={() => setEmailingExcel(true)}>
+                      E-mail Excel
+                    </Button>
                     <ReturnedExcelDrop onOpen={(f) => { setReturnedFile(f); setReturning(true); }} />
                   </>
                 ) : (
@@ -312,6 +317,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
           </Suspense>
         )}
       </div>
+      {emailingExcel && <EmailExcelDialog vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} onClose={() => setEmailingExcel(false)} />}
       {exportingForVendor && (
         <ExportDialog
           kind="workbook"

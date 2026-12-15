@@ -16,8 +16,13 @@ import type { ExportOptions, ExportSheet, WorkbookExport } from './types.js';
 
 const stamp = () => formatDateTime(new Date());
 
-async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat, kind: 'master_workbook' | 'vendor_workbook' | 'comparison', id: string, audit = true): Promise<string> {
+async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat, kind: 'master_workbook' | 'vendor_workbook' | 'comparison', id: string, audit = true, deliver?: (bytes: ArrayBuffer, fileName: string) => Promise<void>): Promise<string> {
   const fileName = exportFileName(parts, format);
+  if (deliver) {
+    // E-mail instead of download: the caller sends the very same bytes (nothing is downloaded or written to the export log).
+    await deliver(bytes, fileName);
+    return fileName;
+  }
   downloadFile(bytes, fileName, format);
   // The audit entry must never block the download the Admin already has.
   if (audit) void api.post('/api/admin/exports', { kind, id, format, fileName }).catch(() => undefined);
@@ -55,7 +60,7 @@ export async function exportMasterWorkbook(id: string, format: ExportFormat, opt
 }
 
 /** The vendor's own download (`as` = 'vendor') reads through the vendor API and is not written to the Admin export log. */
-export async function exportVendorWorkbook(id: string, format: ExportFormat, options: ExportOptions, as: 'admin' | 'vendor' | 'send' = 'admin'): Promise<string> {
+export async function exportVendorWorkbook(id: string, format: ExportFormat, options: ExportOptions, as: 'admin' | 'vendor' | 'send' = 'admin', deliver?: (bytes: ArrayBuffer, fileName: string) => Promise<void>): Promise<string> {
   // 'send': the Admin builds exactly the file the vendor would download (the vendor's view, locked, with the password) to e-mail it.
   const read = as === 'vendor' ? vendorApi : as === 'send' ? { get: adminVendorApi.get, document: adminVendorApi.vendorView } : adminVendorApi;
   const { workbook } = await read.get(id);
@@ -92,7 +97,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     // Like the vendor's own download: once the workbook is submitted or approved nothing in it can be edited.
     withLocks = { ...withLocks, protect: { canEdit: !['SUBMITTED', 'ACCEPTED'].includes(workbook.status), ...(password ? { password } : {}) } };
   }
-  return finish(await build(format, data, withLocks), [...(workbook.departmentName ? [workbook.departmentName] : []), workbook.code], format, 'vendor_workbook', id, as !== 'vendor');
+  return finish(await build(format, data, withLocks), [...(workbook.departmentName ? [workbook.departmentName] : []), workbook.code], format, 'vendor_workbook', id, as !== 'vendor', deliver);
 }
 
 export async function exportComparison(cmp: Comparison, format: ExportFormat, options: ComparisonExportOptions, exportedBy?: string): Promise<string> {

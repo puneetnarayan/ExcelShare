@@ -7,7 +7,7 @@ import type { ExportSheet } from '../../src/lib/export/types.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
 import { submissions, vendorAssignments, vendorWorkbooks, vendors } from '../db/schema/index.js';
-import { conflict } from '../http/errors.js';
+import { conflict, notFound } from '../http/errors.js';
 import { sendDirect } from './notifications.js';
 import { workbookRecipients } from './recipients.js';
 import { getVendorSheetDocument, getVendorWorkbook, listSheetsFor } from './vendor-sheets.js';
@@ -69,6 +69,48 @@ export async function emailSubmissionCopy(db: Database, user: SessionUser, vendo
       to: recipients,
       cc: opts.self ? [] : (target?.cc ?? []),
       attachments: [{ filename: fileName, content: Buffer.from(bytes) }],
+      vendorWorkbookId: wb.id,
+    },
+    env,
+  );
+  return { ...sent, fileName };
+}
+
+/**
+ * Admin only: e-mails an Excel file the Admin's browser built (the "Download excel for vendor" file) to the addresses the Admin
+ * typed. The sender is the app's Resend sender; the Admin's own address is not used. A repeat to the same addresses within the
+ * same minute is suppressed.
+ */
+export async function emailAdminExcel(
+  db: Database,
+  user: SessionUser,
+  vendorWorkbookId: string,
+  input: { to: string[]; fileName: string; content: string },
+  env: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date(),
+): Promise<SubmissionCopyResult> {
+  // The route has already checked that this Admin may reach the workbook (department scope).
+  const [wb] = await db.select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code }).from(vendorWorkbooks).where(eq(vendorWorkbooks.id, vendorWorkbookId)).limit(1);
+  if (!wb) throw notFound('Workbook not found.');
+  const bytes = Buffer.from(input.content, 'base64');
+  if (bytes.length < 4 || bytes.length > 2_800_000 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw conflict('The attached file is not a valid Excel file or is too large to e-mail.');
+  const fileName = `${safeName(input.fileName.replace(/\.xlsx$/i, ''))}.xlsx`;
+  const to = [...new Set(input.to.map((e) => e.toLowerCase()))];
+  const sent = await sendDirect(
+    db,
+    {
+      dedupeKey: `admin-excel:${wb.id}:${to.join(',')}:${Math.floor(now.getTime() / 60_000)}`,
+      type: 'ADMIN_EXCEL',
+      subject: `${wb.code} - Excel file`,
+      heading: 'Excel file',
+      facts: [
+        ['Workbook', wb.code],
+        ['Sent by', user.displayName && user.displayName !== user.email ? `${user.displayName} <${user.email}>` : user.email],
+      ],
+      note: 'The Excel file is attached.',
+      to,
+      cc: [],
+      attachments: [{ filename: fileName, content: bytes }],
       vendorWorkbookId: wb.id,
     },
     env,

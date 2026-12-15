@@ -137,6 +137,7 @@ export const adminApi = {
   assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string, userIds?: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(userIds ? { userIds } : {}), ...(changeColour ? { changeColour } : {}) }),
   getExcelPassword: (vendorWorkbookId: string) => api.get<{ password: string | null }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/excel-password`),
   setExcelPassword: (vendorWorkbookId: string, password: string | null) => api.put<{ password: string | null }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/excel-password`, { password }),
+  emailExcel: (vendorWorkbookId: string, body: { to: string[]; fileName: string; content: string }) => api.post<{ result: 'sent' | 'duplicate' | 'failed' | 'skipped'; to: string[]; fileName: string; error?: string }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/email-excel`, body),
   setAssignmentFrozen: (assignmentId: string, frozen: boolean) => api.put<{ frozen: boolean }>(`/api/admin/assignments/${assignmentId}/freeze`, { frozen }),
   revokeAssignment: (assignmentId: string) => api.delete<{ status: 'REVOKED' }>(`/api/admin/assignments/${assignmentId}`, {}),
   setAssignmentUsers: (assignmentId: string, userIds: string[]) => api.put<{ users: AssignableUser[] }>(`/api/admin/assignments/${assignmentId}/users`, { userIds }),
