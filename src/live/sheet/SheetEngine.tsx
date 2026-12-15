@@ -2,13 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useClickAway } from '@/lib/use-click-away';
 import { formatDateTime } from '@shared/format-datetime';
 import { Button } from '@/components/ui/Button';
-import { recordLoad, resetStages, secondsSincePress, stageReport } from '@/lib/load-timer';
+import { markEvent, recordLoad, resetStages, secondsSincePress, stageReport } from '@/lib/load-timer';
 import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
 import { ConfigPanel } from './ConfigPanel';
 import { ShortcutsButton } from './shortcuts';
 import { SheetController, type ControllerOptions, type EngineApi, type Mode, type SaveState, type SelectionInfo } from './controller';
 import type { LoadedDocument } from './adapter';
+
+markEvent('page code'); // the workbook page's own code has arrived (for the load-time log)
 
 export interface SheetEngineProps {
   mode: Mode;

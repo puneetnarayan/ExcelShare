@@ -181,7 +181,18 @@ export interface RouteOptions {
 export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, options: RouteOptions = {}): Route {
   const methods = Object.keys(endpoints) as HttpMethod[];
 
-  async function handle(
+  async function handle(request: Request, openDb: OpenDatabase = openDatabase, params: Record<string, string> = {}): Promise<Response> {
+    const t0 = performance.now();
+    const res = await handleInner(request, openDb, params);
+    try {
+      res.headers.set('Server-Timing', `app;dur=${(performance.now() - t0).toFixed(0)}`); // lets the Admin's load-time log tell server time from network time
+    } catch {
+      /* immutable headers: no timing */
+    }
+    return res;
+  }
+
+  async function handleInner(
     request: Request,
     openDb: OpenDatabase = openDatabase,
     params: Record<string, string> = {},

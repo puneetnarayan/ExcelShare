@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi, type ActivityItem } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { clearLoadLog, readLoadLog } from '@/lib/load-timer';
+import { LOAD_COLUMNS, loadColumns } from '@/lib/load-columns';
 import { ErrorNote, SelectField, formatDate } from './ui';
 import { SortTh } from '@/components/ui/SortHeader';
 import { useSort, type SortKey } from '@/lib/use-sort';
@@ -245,14 +246,32 @@ function OpeningTimes() {
           <p className="px-3 py-3 text-sm text-navy-500">Nothing recorded yet. Open a workbook as Admin and its opening time is listed here.</p>
         ) : (
           <div className="px-3 py-2" data-testid="load-log">
-            <ul className="divide-y divide-navy-100 text-xs text-navy-700">
-              {log.map((e, i) => (
-                <li key={`${e.at}-${i}`} className="py-1">
-                  <span className="font-semibold text-navy-900">{formatDate(e.at)}</span> · {e.page} · <span className="font-semibold">Loaded in {e.took.toFixed(1)} s</span>
-                  <span className="block text-navy-600">{e.detail}</span>
-                </li>
-              ))}
-            </ul>
+            <p className="mb-1 text-[11px] text-navy-500">Seconds unless stated. Wait = fetching the workbook, downloading the page code and building the data before the editor starts; Engine code = downloading and starting the spreadsheet engine; Page code ready = when the workbook page's own code arrived, counted from the link press.</p>
+            <div className="max-h-[60vh] overflow-auto rounded border border-navy-100">
+              <table className="w-full min-w-[1400px] border-collapse text-xs text-navy-700">
+                <thead>
+                  <tr>
+                    {['Date and time', 'Page', 'Loaded in (s)', ...LOAD_COLUMNS].map((h) => (
+                      <th key={h} scope="col" className="sticky top-0 z-10 whitespace-nowrap border-b border-navy-200 bg-navy-50 px-2 py-1.5 text-left font-semibold text-navy-800">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-navy-100">
+                  {log.map((e, i) => (
+                    <tr key={`${e.at}-${i}`} title={e.detail} className="odd:bg-white even:bg-navy-50/40">
+                      <td className="whitespace-nowrap px-2 py-1 font-semibold text-navy-900">{formatDate(e.at)}</td>
+                      <td className="break-all px-2 py-1">{e.page}</td>
+                      <td className="px-2 py-1 font-semibold text-navy-900">{e.took.toFixed(1)}</td>
+                      {loadColumns(e.detail).map((v, j) => (
+                        <td key={j} className="whitespace-nowrap px-2 py-1">{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <Button size="sm" variant="ghost" onClick={() => { clearLoadLog(); setLog([]); }}>
               Clear this list
             </Button>

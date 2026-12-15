@@ -1,3 +1,5 @@
+import { noteRequest } from './load-timer';
+
 /** Thin fetch wrapper for the same-origin /api backend. Session cookie is HttpOnly (not readable here). */
 export class ApiError extends Error {
   constructor(
@@ -24,6 +26,7 @@ export const setApiDepartment = (id: string | null) => {
 
 async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
   let response: Response;
+  const startedAt = performance.now();
   try {
     response = await fetch(path, {
       method,
@@ -36,6 +39,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
   } catch {
     throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection and try again.');
   }
+  noteRequest(path, startedAt, performance.now(), Number(/app;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') ?? '')?.[1] ?? NaN));
   const payload = (await response.json().catch(() => null)) as
     | { error?: { code?: string; message?: string; details?: unknown } }
     | null;

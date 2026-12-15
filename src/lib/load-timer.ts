@@ -29,6 +29,28 @@ export function secondsSincePress(): number {
  */
 const stages: [string, number][] = [];
 
+/** The API calls made since the link was pressed (start/end in ms on the page clock; `server` = the server's own time when it reports one). */
+const requests: { path: string; start: number; end: number; server: number }[] = [];
+export function noteRequest(path: string, start: number, end: number, server: number): void {
+  requests.push({ path, start, end, server });
+  if (requests.length > 200) requests.splice(0, 100);
+}
+/** When named page code (the workbook page's own chunk) finished loading, in ms on the page clock. */
+const events = new Map<string, number>();
+export function markEvent(name: string): void {
+  if (!events.has(name)) events.set(name, performance.now());
+}
+
+/** "api: 3 calls over 1.2 s; slowest /api/..../document 0.9 s (server 0.6 s)" for the calls between the press and the editor starting. */
+function requestReport(until: number): string {
+  const mine = requests.filter((r) => r.start >= pressedAt && r.end <= until);
+  if (!mine.length) return 'api: none';
+  const span = (Math.max(...mine.map((r) => r.end)) - Math.min(...mine.map((r) => r.start))) / 1000;
+  const slow = mine.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a));
+  const short = slow.path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id').split('?')[0];
+  return `api: ${mine.length} calls over ${span.toFixed(1)} s; slowest ${short} ${((slow.end - slow.start) / 1000).toFixed(1)} s${Number.isFinite(slow.server) ? ` (server ${(slow.server / 1000).toFixed(1)} s)` : ''}`;
+}
+
 export function resetStages(): void {
   stages.length = 0;
 }
@@ -45,6 +67,10 @@ export function stageReport(): string {
     prev = at;
   }
   parts.push(`display ${Math.max(0, (performance.now() - prev) / 1000).toFixed(1)}`);
+  const start = stages.find(([n]) => n === 'start')?.[1];
+  const code = events.get('page code');
+  if (start !== undefined) parts.push(requestReport(start));
+  if (code !== undefined && code >= pressedAt) parts.push(`page code ready at ${((code - pressedAt) / 1000).toFixed(1)} s`);
   return parts.join(' · ');
 }
 
