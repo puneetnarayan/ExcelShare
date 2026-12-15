@@ -78,7 +78,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     }),
   };
   // The vendor's own Excel file keeps the app's locks: only the cells the vendor may edit stay unlocked (nothing when frozen / submitted).
-  const withLocks: ExportOptions = as === 'vendor' ? { ...options, protect: { canEdit: workbook.canEdit } } : options;
+  const withLocks: ExportOptions = as === 'vendor' ? { ...options, protect: { canEdit: workbook.canEdit, ...(workbook.excelProtection ? { hash: workbook.excelProtection } : {}) } } : options;
   return finish(await build(format, data, withLocks), [workbook.code], format, 'vendor_workbook', id, as === 'admin');
 }
 

@@ -19,6 +19,8 @@ import {
 } from '../services/departments.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
+import { getExcelPassword, setExcelPassword } from '../services/excel-password.js';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
 import { notificationLog } from '../db/schema/index.js';
 import { purgeSchema } from '../../shared/schemas/purge.js';
@@ -496,6 +498,18 @@ const assignmentFreezeRoute = defineRoute({
   }),
 }, { resources: { id: 'assignment' } });
 
+const vendorWorkbookExcelPassword = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    handler: async (c) => secretResponse(200, { password: await getExcelPassword(c.db, idParam(c.params)) }),
+  }),
+  PUT: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: setExcelPasswordSchema,
+    handler: async (c) => secretResponse(200, await setExcelPassword(c.db, idParam(c.params), c.body.password, c.auth.user, meta(c))),
+  }),
+}, { resources: { id: 'vendorWorkbook' } });
+
 const assignmentItemRoute = defineRoute({
   DELETE: endpoint({
     policy: { permission: 'assignments:write' },
@@ -735,6 +749,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/reports/idle', route: idleRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
+  { pattern: '/api/admin/vendor-workbooks/:id/excel-password', route: vendorWorkbookExcelPassword },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/responses', route: adminVendorResponses },
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },

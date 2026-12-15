@@ -1,3 +1,4 @@
+import type { ExcelProtection } from '../../../shared/schemas/excel-password.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import type { CellSettings, DocColumn, DocRow, SheetConfig } from '../../../shared/sheet-document.js';
 
@@ -29,5 +30,5 @@ export interface ExportOptions {
    * Excel only: protect each worksheet (no password) so the cells the app does not let the viewer edit are locked in the file.
    * `canEdit: false` locks every cell (read-only workbook, e.g. frozen or submitted).
    */
-  protect?: { canEdit: boolean };
+  protect?: { canEdit: boolean; /** Salted hash of the Admin's password for this file (never the password). */ hash?: ExcelProtection };
 }

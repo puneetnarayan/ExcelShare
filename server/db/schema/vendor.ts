@@ -175,3 +175,17 @@ export const vendorResponses = pgTable(
     index('vendor_responses_compare_idx').on(t.masterRowId, t.masterColumnId),
   ],
 );
+
+/**
+ * Optional password the Admin sets for the Excel file of one vendor workbook (sheet protection). It is kept readable on purpose:
+ * the Admin must be able to look it up and pass it on. Only Admin routes ever return it; vendors receive a salted hash only.
+ * A separate table (not a column) so that no `select()` of a vendor workbook can carry it by accident.
+ */
+export const vendorWorkbookExcelPasswords = pgTable('vendor_workbook_excel_passwords', {
+  vendorWorkbookId: uuid('vendor_workbook_id')
+    .primaryKey()
+    .references(() => vendorWorkbooks.id, { onDelete: 'cascade' }),
+  password: text('password').notNull(),
+  setBy: uuid('set_by').references(() => users.id, { onDelete: 'restrict' }),
+  updatedAt: updatedAt(),
+});

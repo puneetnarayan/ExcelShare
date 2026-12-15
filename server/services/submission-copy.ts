@@ -1,4 +1,5 @@
 import { desc, eq, sql, type SQL } from 'drizzle-orm';
+import { getExcelProtection } from './excel-password.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { formatDateTime } from '../../shared/format-datetime.js';
 import { buildWorkbookXlsx } from '../../src/lib/export/xlsx.js';
@@ -48,7 +49,8 @@ export async function emailSubmissionCopy(db: Database, user: SessionUser, vendo
 
   const sheets: ExportSheet[] = [];
   for (const s of await listSheetsFor(db, wb.id)) sheets.push((await getVendorSheetDocument(db, user, wb.id, s.id)) as unknown as ExportSheet);
-  const bytes = await buildWorkbookXlsx({ info: { title: wb.code, facts: [] }, sheets }, { infoSheet: false });
+  const excelProtection = await getExcelProtection(db, wb.id);
+  const bytes = await buildWorkbookXlsx({ info: { title: wb.code, facts: [] }, sheets }, { infoSheet: false, protect: { canEdit: wb.canEdit, ...(excelProtection ? { hash: excelProtection } : {}) } });
   const sent = await sendDirect(
     db,
     {

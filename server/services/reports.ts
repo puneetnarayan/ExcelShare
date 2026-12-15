@@ -3,6 +3,7 @@ import { isPointClosed } from '../../shared/compare-status.js';
 import type { ConnectionsReport, FlowFile, FlowPackage, FlowReport, IdleReport, IdleRow, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
+import { excelPasswordFlags } from './excel-password.js';
 import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendorMembers, vendorWorkbooks, vendors } from '../db/schema/index.js';
 
 /** Package = master workbook. Everything here is read-only. */
@@ -24,6 +25,7 @@ export async function connectionsReport(db: Database, departmentId: string | nul
       packageCode: masterWorkbooks.code,
       packageName: masterWorkbooks.name,
       vendorWorkbookCode: vendorWorkbooks.code,
+      vendorWorkbookId: vendorWorkbooks.id,
     })
     .from(vendorAssignments)
     .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
@@ -33,6 +35,8 @@ export async function connectionsReport(db: Database, departmentId: string | nul
     () => rowsWith(vendorAssignments.ccEmails, sql<boolean>`${vendorAssignments.frozenAt} is not null`),
     () => rowsWith(sql<string[]>`'{}'::text[]`, sql<boolean>`false`),
   );
+  const withPassword = await excelPasswordFlags(db);
+  const flag = <T extends { vendorWorkbookId: string | null }>(r: T) => ({ ...r, hasExcelPassword: !!r.vendorWorkbookId && withPassword.has(r.vendorWorkbookId) });
   const members = await db
     .select({ email: users.email, name: users.displayName, active: users.isActive, vendorId: vendors.id, vendorName: vendors.name })
     .from(vendorMembers)
@@ -40,9 +44,9 @@ export async function connectionsReport(db: Database, departmentId: string | nul
     .innerJoin(vendors, eq(vendors.id, vendorMembers.vendorId));
   if (departmentId) {
     const ids = new Set((await db.select({ id: vendors.id }).from(vendors).where(eq(vendors.departmentId, departmentId))).map((v) => v.id));
-    return { assignments: rows.filter((r) => ids.has(r.vendorId)), users: members.filter((m) => ids.has(m.vendorId)) };
+    return { assignments: rows.filter((r) => ids.has(r.vendorId)).map(flag), users: members.filter((m) => ids.has(m.vendorId)) };
   }
-  return { assignments: rows, users: members };
+  return { assignments: rows.map(flag), users: members };
 }
 
 /* ----------------------------------------------------------------- storage */

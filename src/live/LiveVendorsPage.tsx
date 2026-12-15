@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
 import { TrashButton } from '@/components/ui/TrashButton';
+import { ExcelPasswordButton } from '@/live/ExcelPasswordControl';
 import { IconButton, KeyIcon, LockIcon, OpenIcon } from '@/components/ui/IconButton';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
@@ -113,6 +114,7 @@ export function LiveVendorsPage() {
                             </Link>
                             {a && (
                               <>
+                                <ExcelPasswordButton vendorWorkbookId={w.id} vendorLabel={`${v.name} ${w.code}`} has={!!a.hasExcelPassword} onChanged={() => setConnKey((k) => k + 1)} />
                                 <IconButton
                                   label={a.frozen ? `Unfreeze ${w.code}: the vendor can edit again` : `Freeze ${w.code}: the vendor can see but not edit`}
                                   testId={`freeze-${w.code}`}

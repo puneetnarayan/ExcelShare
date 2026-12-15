@@ -7,6 +7,7 @@ import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
 import { TrashButton } from '@/components/ui/TrashButton';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { ExcelPasswordButton } from '@/live/ExcelPasswordControl';
 import { ActivateIcon, AssignIcon, DeactivateIcon, EditIcon, IconButton, LockIcon } from '@/components/ui/IconButton';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
@@ -160,6 +161,7 @@ export function LiveCategoriesPage() {
                                     </p>
                                     <AssignmentEmails assignment={a} />
                                   </div>
+                                  {a.vendorWorkbookId && <ExcelPasswordButton vendorWorkbookId={a.vendorWorkbookId} vendorLabel={`${a.vendorName} ${a.vendorWorkbookCode ?? ''}`.trim()} has={!!a.hasExcelPassword} onChanged={() => setConnKey((k) => k + 1)} />}
                                   <IconButton
                                     label={a.frozen ? `Unfreeze ${a.vendorName}: the vendor can edit again` : `Freeze ${a.vendorName}: the vendor can see but not edit`}
                                     testId={`freeze-${a.vendorCode}`}

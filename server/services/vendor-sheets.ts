@@ -1,4 +1,5 @@
 import { isHeadingEcho } from '../../shared/heading-echo.js';
+import { getExcelProtection } from './excel-password.js';
 import { ensureReviewColumn, forVendorsOf } from './review-columns.js';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
@@ -140,6 +141,8 @@ export async function getVendorWorkbook(db: Database, user: SessionUser, vendorW
     fileName: `${wb.code}.xlsx`,
     status: wb.status,
     frozen: wb.frozen,
+    /** Salted hash only (never the password): the vendor's Excel file is protected with it. */
+    excelProtection: await getExcelProtection(db, wb.id),
     review,
     packageCode: pkg?.code ?? '',
     packageName: pkg?.name ?? '',

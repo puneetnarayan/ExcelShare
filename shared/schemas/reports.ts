@@ -14,6 +14,9 @@ export interface ConnectionAssignment {
   packageCode: string;
   packageName: string;
   vendorWorkbookCode: string | null;
+  /** Admin lists: the vendor workbook behind this allotment, and whether its Excel file has a password (never the password). */
+  vendorWorkbookId?: string | null;
+  hasExcelPassword?: boolean;
 }
 export interface ConnectionUser {
   email: string;

@@ -1,4 +1,5 @@
 import type ExcelJSType from 'exceljs';
+import type { ExcelProtection } from '../../../shared/schemas/excel-password.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import type { Comparison, ComparisonLine, ComparisonVendor } from '../../../shared/schemas/comparison.js';
 import { effectiveCellAccess, type CellSettings, type DocColumn, type ValidationRule } from '../../../shared/sheet-document.js';
@@ -189,7 +190,7 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
     const ws = wb.addWorksheet(names[i]!);
     writeSheet(ws, sh);
     polishSheet(ws, false); // the widths of the view are kept
-    if (options.protect) await protectSheet(ws, sh, options.protect.canEdit);
+    if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash);
   }
   if (options.infoSheet) {
     const ws = wb.addWorksheet(names[data.sheets.length]!);
@@ -202,10 +203,10 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
 
 /**
  * Locks the worksheet the way the app does: a cell stays editable only where `effectiveCellAccess` says the viewer may edit it
- * (locked row, master-owned column, or a cell override make it read-only). No password, so it guards against accidental edits;
- * anyone can remove it with Review > Unprotect Sheet.
+ * (locked row, master-owned column, or a cell override make it read-only). Without `hash` there is no password, so it only guards
+ * against accidental edits (anyone can use Review > Unprotect Sheet); with `hash` Excel asks for the Admin's password.
  */
-async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean): Promise<void> {
+async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean, hash?: ExcelProtection): Promise<void> {
   if (canEdit) {
     const byPos = new Map(sh.cells.map((c) => [`${c.r}|${c.c}`, c]));
     const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
@@ -222,6 +223,8 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
     }
   }
   await ws.protect('', { selectLockedCells: true, selectUnlockedCells: true });
+  const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
+  if (hash && prot) Object.assign(prot, hash); // the same password hash as Excel would write
 }
 
 // ============================================================ finishing touches for every download

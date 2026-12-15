@@ -415,6 +415,49 @@ describe('Admin freezes or removes one vendor of a master workbook', () => {
   });
 });
 
+describe('Admin sets an Excel password for a vendor workbook', () => {
+  it('the Admin reads it back; the vendor only ever gets a salted hash; none by default; removable', async () => {
+    const m = await master(await category('BHQ_XPW'), 'Excel password master');
+    await db.update(s.vendors).set({ departmentId: (await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'BHQ_XPW')))[0]!.departmentId });
+    await ok(assign(m.id, [abbId]));
+    const wb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_XPW_ABB');
+    const url = `/api/admin/vendor-workbooks/${wb.id}/excel-password`;
+
+    expect((await ok(admin(url))).password).toBeNull();
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.excelProtection).toBeNull();
+
+    await ok(admin(url, 'PUT', { password: 'Secret#123' }));
+    expect((await ok(admin(url))).password).toBe('Secret#123');
+    const vendorView = await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`);
+    const prot = vendorView.body.workbook.excelProtection;
+    expect(prot).toMatchObject({ algorithmName: 'SHA-512', spinCount: 100000 });
+    expect(prot.hashValue).toBeTruthy();
+    expect(JSON.stringify(vendorView.body)).not.toContain('Secret#123');
+    const report = (await ok(admin('/api/admin/reports/connections'))).assignments.find((x: any) => x.vendorWorkbookId === wb.id);
+    expect(report.hasExcelPassword).toBe(true);
+    expect(JSON.stringify(report)).not.toContain('Secret#123');
+
+    // vendors may neither read nor set it
+    expect((await as(vendorCookie, url)).status).toBeGreaterThanOrEqual(400);
+    expect((await as(vendorCookie, url, 'PUT', { password: 'x' })).status).toBeGreaterThanOrEqual(400);
+    expect((await admin(url, 'PUT', { password: '' })).status).toBe(422);
+
+    await ok(admin(url, 'PUT', { password: null }));
+    expect((await ok(admin(url))).password).toBeNull();
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.excelProtection).toBeNull();
+  });
+
+  it('the hash is exactly what Excel / ExcelJS writes for the same password and salt', async () => {
+    const { excelProtectionHash } = await import('../server/services/excel-password.js');
+    const ExcelJS = (await import('exceljs')).default;
+    const ws = new ExcelJS.Workbook().addWorksheet('a');
+    await ws.protect('Secret#123', {});
+    const ref = (ws as unknown as { sheetProtection: { saltValue: string; hashValue: string } }).sheetProtection;
+    expect(excelProtectionHash('Secret#123', ref.saltValue).hashValue).toBe(ref.hashValue);
+    expect(excelProtectionHash('other', ref.saltValue).hashValue).not.toBe(ref.hashValue);
+  });
+});
+
 describe('vendor e-mails follow the allotted people', () => {
   it('goes to the allotted users only, and falls back to the vendor contact when nobody is allotted', async () => {
     const { workbookRecipients } = await import('../server/services/recipients.js');
