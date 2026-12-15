@@ -269,7 +269,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                 admin ? (
                   <>
                     {workbook.masterWorkbookId && <CommentColumnButtons masterWorkbookId={workbook.masterWorkbookId} onChanged={reload} vendor={(workbook as { vendorId?: string }).vendorId ? { id: (workbook as { vendorId?: string }).vendorId!, name: workbook.vendorName ?? '', code: workbook.vendorCode ?? '' } : undefined} />}
-                    <ExcelPasswordButton vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} />
+                    <ExcelPasswordButton text="Excel password" vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} />
                     <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
                     <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
                       Download excel

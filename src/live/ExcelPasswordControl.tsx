@@ -9,7 +9,7 @@ import { EXCEL_PASSWORD_MAX } from '@shared/schemas/excel-password';
  * Admin only. A shield icon beside a vendor's workbook: opens the "Excel password" box. The check box is off by default; when it is
  * ticked the Admin gives the password, which then protects the vendor's Excel file and stays visible here (and nowhere else).
  */
-export function ExcelPasswordButton({ vendorWorkbookId, vendorLabel, has, onChanged }: { vendorWorkbookId: string; vendorLabel: string; has?: boolean | undefined; onChanged?: () => void }) {
+export function ExcelPasswordButton({ vendorWorkbookId, vendorLabel, has, onChanged, text }: { vendorWorkbookId: string; vendorLabel: string; has?: boolean | undefined; onChanged?: () => void; /** Show a text button with this wording instead of the shield icon. */ text?: string }) {
   const [open, setOpen] = useState(false);
   const [fetched, setFetched] = useState<boolean | undefined>(undefined);
   const known = has ?? fetched; // lists pass `has`; the single-workbook page looks it up itself
@@ -23,6 +23,18 @@ export function ExcelPasswordButton({ vendorWorkbookId, vendorLabel, has, onChan
   }, [vendorWorkbookId, has]);
   return (
     <>
+      {text ? (
+        <Button
+          icon={false}
+          size="sm"
+          variant={known ? 'primary' : 'secondary'}
+          data-testid={`excel-password-${vendorWorkbookId}`}
+          title={known ? `Excel password for ${vendorLabel}: set (open to view or change)` : `Excel password for ${vendorLabel}: none`}
+          onClick={() => setOpen(true)}
+        >
+          {text}
+        </Button>
+      ) : (
       <IconButton
         label={known ? `Excel password for ${vendorLabel}: set (open to view or change)` : `Excel password for ${vendorLabel}: none`}
         testId={`excel-password-${vendorWorkbookId}`}
@@ -31,6 +43,7 @@ export function ExcelPasswordButton({ vendorWorkbookId, vendorLabel, has, onChan
       >
         <ShieldIcon />
       </IconButton>
+      )}
       {open && (
         <ExcelPasswordDialog
           vendorWorkbookId={vendorWorkbookId}

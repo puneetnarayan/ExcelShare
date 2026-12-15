@@ -233,14 +233,14 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
 
   return (
     <div ref={root} className="flex h-full min-h-0 flex-col" data-testid="sheet-engine" data-mode={mode} data-ready={ready}>
-      <div className="flex flex-wrap items-center gap-1 border-b border-navy-100 bg-white px-1.5 py-0 lg:flex-nowrap">
+      <div className="flex flex-wrap items-center gap-1 border-b border-navy-100 bg-white px-1.5 py-0.5">
         {toolbarLeading}
         <FilterBox ready={ready} onFilter={(t) => controller.current?.setRowFilter(t) ?? 0} />
-        <span data-testid="save-state" data-phase={state.phase} role="status" className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]} ${['dirty', 'local', 'saving'].includes(state.phase) ? 'heartbeat' : ''}`}>
+        <span data-testid="save-state" data-phase={state.phase} role="status" className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${PHASE_STYLE[state.phase]} ${['dirty', 'local', 'saving'].includes(state.phase) ? 'heartbeat' : ''}`}>
           {PHASE_TEXT[state.phase]}
           {state.phase === 'saved' && state.savedAt ? ` · ${formatDateTime(state.savedAt)}` : ''}
         </span>
-        <div className="ml-auto flex shrink-0 gap-1">
+        <div className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">
           <Button data-testid="tools-toggle" size="sm" variant="secondary" aria-expanded={toolsOpen} onMouseEnter={() => ready && setToolsOpen(true)} onClick={() => setToolsOpen((o) => !o)} disabled={!ready} title="Formatting, insert, formulas, data and view tools">
             Tools <span aria-hidden="true">{toolsOpen ? '▴' : '▾'}</span>
           </Button>
@@ -394,7 +394,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
             />
           </label>
           <ShortcutsButton disabled={!ready} />
-          <Button data-testid="search-open" size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
+          <Button data-testid="search-open" icon={false} size="sm" variant="secondary" disabled={!ready} onClick={() => controller.current?.openSearch()} title="Find in this workbook (Ctrl+F)">
             <span aria-hidden="true">🔍 </span>Search
           </Button>
           {mode === 'admin' && !readOnly && (
@@ -405,6 +405,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           {!readOnly && (
             <Button
               data-testid="save-now"
+              icon={false}
               size="sm"
               variant="secondary"
               disabled={state.phase === 'saved' || state.phase === 'saving' || state.phase === 'conflict'}
