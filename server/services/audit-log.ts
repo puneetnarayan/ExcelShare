@@ -17,6 +17,8 @@ export interface LogEntry {
   entityType: string;
   actor: string | null;
   actorRole: string | null;
+  /** The login id (e-mail) of the user who did it. */
+  loginId: string | null;
   vendor: string | null;
   /** For workbook.loaded entries: the file that was opened and how long it took, in seconds. */
   fileName: string | null;
@@ -30,7 +32,7 @@ export interface LogEntry {
 /** Newest 100 entries. Default scope = actions done by vendor users; 'all' adds Admin and system entries. */
 export async function listLogs(db: Database, scope: LogScope, onlyLoads = false, departmentId: string | null = null): Promise<{ scope: LogScope; limit: number; retained: number; entries: LogEntry[] }> {
   const rows = await db
-    .select({ id: activityLogs.id, action: activityLogs.action, entityType: activityLogs.entityType, actor: users.displayName, actorRole: activityLogs.actorRole, vendor: vendors.name, metadata: activityLogs.metadata, createdAt: activityLogs.createdAt })
+    .select({ id: activityLogs.id, action: activityLogs.action, entityType: activityLogs.entityType, actor: users.displayName, loginId: users.email, actorRole: activityLogs.actorRole, vendor: vendors.name, metadata: activityLogs.metadata, createdAt: activityLogs.createdAt })
     .from(activityLogs)
     .leftJoin(users, eq(users.id, activityLogs.actorUserId))
     .leftJoin(vendors, eq(vendors.id, activityLogs.vendorId))

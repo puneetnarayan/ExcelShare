@@ -133,6 +133,7 @@ describe('workbook load time in the activity log', () => {
     const entry = (log.body.entries as any[]).find((e) => e.action === 'workbook.loaded');
     expect(entry).toMatchObject({ fileName: `${vw!.code} ${vw!.name}`, loadSeconds: 4.3, actorRole: 'VENDOR_MEMBER' });
     expect(entry.actor).toBeTruthy();
+    expect(entry.loginId).toContain('@');
   });
   it('can list only the rows that carry load times', async () => {
     const all = await call('/api/admin/logs?scope=all', adminCookie);

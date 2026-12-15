@@ -45,6 +45,7 @@ function LogCard() {
     when: (a) => new Date(a.createdAt).getTime(),
     action: (a) => a.action,
     by: (a) => a.actor ?? 'system',
+    login: (a) => a.loginId,
     vendor: (a) => a.vendor,
     file: (a) => a.fileName,
   });
@@ -75,16 +76,18 @@ function LogCard() {
                 <SortTh label="When" onSort={() => toggle('when')} ariaSort={ariaSort('when')} className="px-3 py-1" />
                 <SortTh label="Action" onSort={() => toggle('action')} ariaSort={ariaSort('action')} className="px-3 py-1" />
                 <SortTh label="By" onSort={() => toggle('by')} ariaSort={ariaSort('by')} className="px-3 py-1" />
+                <SortTh label="Login id" onSort={() => toggle('login')} ariaSort={ariaSort('login')} className="px-3 py-1" />
                 <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className="px-3 py-1" />
                 <SortTh label="File / load time" onSort={() => toggle('file')} ariaSort={ariaSort('file')} className="px-3 py-1" />
               </tr>
             </thead>
             <tbody className="divide-y divide-navy-100">
               {sorted.map((a) => (
-                <tr key={a.id}>
+                <tr key={a.id} data-role={a.actorRole ?? 'system'} className={a.actorRole === 'ADMIN' ? 'bg-[#ead9f3]' : a.actorRole === 'VENDOR_ADMIN' || a.actorRole === 'VENDOR_MEMBER' ? 'bg-green-100' : ''}>
                   <td className="whitespace-nowrap px-3 py-1 text-navy-600">{formatDate(a.createdAt)}</td>
                   <td className="px-3 py-1 font-mono text-navy-800">{a.action}</td>
                   <td className="px-3 py-1">{a.actor ?? 'system'}</td>
+                  <td className="px-3 py-1">{a.loginId ?? ''}</td>
                   <td className="px-3 py-1">{a.vendor ?? ''}</td>
                   <td className="px-3 py-1">{a.fileName ? `${a.fileName}${a.loadSeconds !== null ? ` - loaded in ${a.loadSeconds.toFixed(1)} s${a.loadTints ? ` · ${a.loadView === 'vendor' ? 'Vendor' : 'Admin'} view, tints ${a.loadTints.toUpperCase()}` : ''}` : ''}` : ''}</td>
                 </tr>
