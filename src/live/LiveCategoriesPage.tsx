@@ -150,9 +150,9 @@ export function LiveCategoriesPage() {
                             {connections && allotted.length === 0 && <span className="text-xs text-navy-500">Not assigned</span>}
                           </div>
                           {allotted.length > 0 && (
-                            <ul className="mt-1 space-y-1">
+                            <ul className="mt-1 divide-y divide-navy-200 border-t border-navy-200">
                               {allotted.map((a) => (
-                                <li key={a.assignmentId} className="flex items-start gap-1.5">
+                                <li key={a.assignmentId} className="flex items-start gap-1.5 py-1.5">
                                   <div className="min-w-0 flex-1">
                                     <p className="text-sm">
                                       <span className="font-medium">{a.vendorName}</span> <span className="font-mono text-xs text-navy-500">{a.vendorCode}</span>
