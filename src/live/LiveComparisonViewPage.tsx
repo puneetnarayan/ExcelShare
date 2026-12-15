@@ -193,16 +193,16 @@ export function LiveComparisonViewPage() {
                   {colState && (
                     <>
                       <Button size="sm" variant="secondary" data-testid="add-review-column" icon={false} disabled={adding} onClick={() => setDialog('admin')}>
-                        {adding ? 'Adding…' : '+ Add Admin column'}
+                        {adding ? 'Adding…' : 'Add Admin col.'}
                       </Button>
                       <Button size="sm" variant="secondary" data-testid="add-vendor-column" icon={false} disabled={adding} onClick={() => setDialog('vendor')}>
-                        {adding ? 'Adding…' : '+ Add vendor column'}
+                        {adding ? 'Adding…' : 'Add Vendor col.'}
                       </Button>
                     </>
                   )}
                   {colState?.undo && (
                     <Button size="sm" variant="secondary" data-testid="undo-column" icon={false} disabled={adding} title={`Remove the ${colState.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void changeColumns('undo')}>
-                      ↶ Undo {colState.undo === 'admin' ? 'Admin' : 'vendor'} column
+                      Remove last added {colState.undo === 'admin' ? 'Admin' : 'Vendor'} Col.
                     </Button>
                   )}
                   {(hasReview || save.phase === 'error') && (

@@ -120,7 +120,7 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
         <p className="mt-0.5 text-xs text-navy-600">{vendorLabel}</p>
         <div className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto text-sm text-navy-700">
           <p className="text-xs text-navy-500">
-            Use the file you e-mailed to the vendor (from &quot;Excel for the vendor&quot;) and that they sent back. It is checked against the master first; nothing is saved until you press Import.
+            Use the file you e-mailed to the vendor (from &quot;Download excel for vendor&quot;) and that they sent back. It is checked against the master first; nothing is saved until you press Import.
           </p>
           {locked && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">This workbook is already {status.toLowerCase()}. You can check a file, but to import you must first ask for changes.</p>}
           {locked && submittedAt && (

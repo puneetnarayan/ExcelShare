@@ -164,7 +164,7 @@ export function WorkbookEditorPage() {
                 Assign vendors
               </Button>
               <Button size="sm" data-testid="export-open" icon={false} variant="secondary" onClick={() => setExporting(true)}>
-                Export to Excel / PDF
+                Download excel
               </Button>
               <>
                 {!archivedWorkbook && (

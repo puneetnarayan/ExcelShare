@@ -6,7 +6,7 @@ import { errorMessage, useLoad } from '@/lib/use-load';
 import { AddColumnDialog, type ColumnKind } from './AddColumnDialog';
 
 /**
- * "+ Add Admin column" -> "+ Add vendor column" -> "Undo ..." for the Admin, as on the comparison page. The columns are added to the
+ * "Add Admin col." -> "Add Vendor col." -> "Undo ..." for the Admin, as on the comparison page. The columns are added to the
  * master workbook (so every vendor gets them); `onChanged` reloads the page the buttons are on.
  */
 export function CommentColumnButtons({ masterWorkbookId, onChanged, vendor }: { masterWorkbookId: string; onChanged: () => void; /** The vendor whose file this is: the dialog offers "this vendor only" (selected) or all vendors. */ vendor?: { id: string; name: string; code: string } }) {
@@ -49,14 +49,14 @@ export function CommentColumnButtons({ masterWorkbookId, onChanged, vendor }: { 
   return (
     <>
       <Button size="sm" variant="secondary" data-testid="add-review-column" icon={false} disabled={busy} onClick={() => setDialog('admin')}>
-        {busy ? 'Adding…' : '+ Add Admin column'}
+        {busy ? 'Adding…' : 'Add Admin col.'}
       </Button>
       <Button size="sm" variant="secondary" data-testid="add-vendor-column" icon={false} disabled={busy} onClick={() => setDialog('vendor')}>
-        {busy ? 'Adding…' : '+ Add vendor column'}
+        {busy ? 'Adding…' : 'Add Vendor col.'}
       </Button>
       {s.undo && (
         <Button size="sm" variant="secondary" data-testid="undo-column" icon={false} disabled={busy} title={`Remove the ${s.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void run('undo')}>
-          ↶ Undo {s.undo === 'admin' ? 'Admin' : 'vendor'} column
+          Remove last added {s.undo === 'admin' ? 'Admin' : 'Vendor'} Col.
         </Button>
       )}
       {s.columns.length > 0 && (

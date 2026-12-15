@@ -34,7 +34,7 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
     throw new Error('This is not a readable Excel (.xlsx) file.');
   }
   const meta = wb.getWorksheet(BHQ_SHEET);
-  if (!meta) throw new Error('This file was not downloaded from this app (its hidden identification sheet is missing), so it cannot be checked against the master. Send the vendor the file from "Excel for the vendor" and ask for that file back.');
+  if (!meta) throw new Error('This file was not downloaded from this app (its hidden identification sheet is missing), so it cannot be checked against the master. Send the vendor the file from "Download excel for vendor" and ask for that file back.');
   const text = (r: number, c: number) => {
     const v = scalarOf(meta.getCell(r, c).value);
     return v === null ? '' : String(v);

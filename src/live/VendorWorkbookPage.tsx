@@ -272,10 +272,10 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     <ExcelPasswordButton vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} />
                     <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
                     <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
-                      Export to Excel / PDF
+                      Download excel
                     </Button>
                     <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={false} title="Downloads the Excel file exactly as the vendor would download it (locked cells, padlocks, password) so you can send it without logging in as the vendor" onClick={() => setExportingForVendor(true)}>
-                      Excel for the vendor
+                      Download excel for vendor
                     </Button>
                     <ReturnedExcelDrop onOpen={(f) => { setReturnedFile(f); setReturning(true); }} />
                   </>
