@@ -1337,13 +1337,13 @@ export class SheetController {
   private tightenRows(fSheet: any, n: number, first = 0) {
     this.shrinkingRows = true;
     try {
+      // Every row that is shortened gets the same height, so the runs are collected and changed with ONE command
+      // (one command per run cost 0.4 s each on a sheet with coloured comment columns).
+      const runs: { startRow: number; endRow: number }[] = [];
       let start = -1;
       const flush = (end: number) => {
         if (start >= 0) {
-          const t = performance.now();
-          fSheet.setRowHeightsForced(start, end - start, COMPACT_ROW_HEIGHT);
-          this.fitParts.setMs += performance.now() - t;
-          this.fitParts.changes += 1;
+          runs.push({ startRow: start, endRow: end - 1 });
           this.fitParts.shortened += end - start;
         }
         start = -1;
@@ -1357,6 +1357,28 @@ export class SheetController {
         } else flush(r);
       }
       flush(n);
+      if (!runs.length) return;
+      const t = performance.now();
+      let done = false;
+      try {
+        const sheetId = fSheet.getSheetId();
+        const lastCol = Math.max(0, (this.sheetData(sheetId)?.columnCount ?? 1) - 1);
+        done = !!this.api.syncExecuteCommand('sheet.command.set-row-height', {
+          unitId: this.wb.getId(),
+          subUnitId: sheetId,
+          ranges: runs.map((x) => ({ ...x, startColumn: 0, endColumn: lastCol })),
+          value: COMPACT_ROW_HEIGHT,
+        });
+        this.fitParts.changes += 1;
+      } catch {
+        done = false;
+      }
+      // If the single command is refused for any reason, fall back to one change per run.
+      if (!done) for (const x of runs) {
+        fSheet.setRowHeightsForced(x.startRow, x.endRow - x.startRow + 1, COMPACT_ROW_HEIGHT);
+        this.fitParts.changes += 1;
+      }
+      this.fitParts.setMs += performance.now() - t;
     } finally {
       this.shrinkingRows = false;
     }
