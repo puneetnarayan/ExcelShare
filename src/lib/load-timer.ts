@@ -18,6 +18,11 @@ export function installLoadTimer(): void {
   );
 }
 
+/** Seconds between the link press and a moment taken from performance.now(). */
+export function secondsAt(ms: number): number {
+  return Math.max(0, (ms - pressedAt) / 1000);
+}
+
 /** Seconds since the link was pressed (or since the tab was opened), measured now. */
 export function secondsSincePress(): number {
   return Math.max(0, (performance.now() - pressedAt) / 1000);

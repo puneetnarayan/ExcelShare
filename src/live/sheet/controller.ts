@@ -1,7 +1,7 @@
 import type { ExportSheet } from '../../lib/export/types.js';
 import { OK_BG, OK_TEXT, isOkShorthand, isOkWord } from '../../../shared/ok-words.js';
 import { isCenterText, parseCenterTexts } from '../../../shared/schemas/settings.js';
-import { markStage } from '@/lib/load-timer';
+import { markStage, secondsAt } from '@/lib/load-timer';
 import { matchesSearch, parseSearch } from '../../../shared/search-query.js';
 import { ensureSettings } from '../../lib/app-settings';
 import { DEFAULT_VENDOR_CHANGE_COLOUR, OTHER_CHANGE_COLOUR } from '../../../shared/schemas/assignment.js';
@@ -273,6 +273,17 @@ export class SheetController {
     });
     this.univer = univer;
     this.api = univerAPI;
+    // When the grid is really drawn (Univer's lifecycle: Rendered = 2 = first-time rendering done, Steady = 3 = all lazy tasks done), for the load-time log.
+    try {
+      (univerAPI as any).addEvent((univerAPI as any).Event.LifeCycleChanged, (p: { stage?: number }) => {
+        const now = performance.now();
+        if (typeof p?.stage === 'number' && p.stage >= 2 && this.renderedAt === null) this.renderedAt = now;
+        if (typeof p?.stage === 'number' && p.stage >= 3 && this.steadyAt === null) this.steadyAt = now;
+        for (const w of [...this.stageWaiters]) if ((w.stage === 2 && this.renderedAt !== null) || (w.stage === 3 && this.steadyAt !== null)) w.done();
+      });
+    } catch {
+      /* no lifecycle events: the log falls back to the time the editor started */
+    }
     markStage('engine setup');
     const appSettings = await ensureSettings();
     this.centerWords = parseCenterTexts(appSettings.centerTexts);
@@ -986,6 +997,41 @@ export class SheetController {
   private guideTimer: ReturnType<typeof setTimeout> | undefined;
   /** Changed cells per sheet as `${rowId}|${columnId}` (stable across reordering); persisted per user and sheet. */
   private touched = new Map<string, Set<string>>();
+  private renderedAt: number | null = null;
+  private steadyAt: number | null = null;
+  private stageWaiters: { stage: 2 | 3; done: () => void }[] = [];
+  /** Resolves true when the grid has been drawn (2) / is fully ready (3), false after `ms` without that. */
+  whenStage(stage: 2 | 3, ms: number): Promise<boolean> {
+    if ((stage === 2 ? this.renderedAt : this.steadyAt) !== null) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const w = {
+        stage,
+        done: () => {
+          clearTimeout(timer);
+          this.stageWaiters = this.stageWaiters.filter((x) => x !== w);
+          resolve(true);
+        },
+      };
+      const timer = setTimeout(() => {
+        this.stageWaiters = this.stageWaiters.filter((x) => x !== w);
+        resolve(false);
+      }, ms);
+      this.stageWaiters.push(w);
+    });
+  }
+  /** Seconds since the link was pressed at which the grid was drawn / became ready (null = not yet), and what the row fitting cost. */
+  loadTimes() {
+    const passes = this.fitLog.length;
+    return {
+      rendered: this.renderedAt === null ? null : secondsAt(this.renderedAt),
+      steady: this.steadyAt === null ? null : secondsAt(this.steadyAt),
+      fitPasses: passes,
+      fitTotalMs: this.fitLog.reduce((n, x) => n + x, 0),
+      fitMaxMs: passes ? Math.max(...this.fitLog) : 0,
+    };
+  }
+  /** Duration (ms) of every row-fitting pass, for the load-time log. */
+  private fitLog: number[] = [];
   /** The frozen-area overlays (redrawn only when the frozen area or the sheet size changes). */
   private tintInfo: { sheet: string; cells: number; rects: number; drawn: number; ms: number } | null = null;
   /** Tinted cells on the sheet last painted, how many rectangles they became, and how long drawing the new ones took (ms). */
@@ -1362,6 +1408,7 @@ export class SheetController {
   private autofitRows(univerId: string, from?: number, to?: number) {
     if (this.fitting) return;
     this.fitting = true;
+    const fitStart = performance.now();
     try {
       const fSheet = this.fSheet(univerId);
       const n = this.sheetData(univerId)?.rowCount ?? 0;
@@ -1385,6 +1432,7 @@ export class SheetController {
       if (import.meta.env.DEV) console.error('autofit failed', err);
     } finally {
       this.fitting = false;
+      if (this.fitLog.length < 300) this.fitLog.push(performance.now() - fitStart);
     }
   }
 

@@ -162,20 +162,29 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         if (stored > 0) c.setLaterColumnWidth(stored, { apply: false });
         c.setCompact(true, { silent: true });
         setPanelController(c);
-        const took = secondsSincePress();
-        setLoadedIn(took);
+        const started = secondsSincePress(); // the editor has started; the grid itself is drawn a little later
         const stages = stageReport(); // taken now, so the later refresh does not count the waiting time as "display"
-        const detail = () => {
+        const detail = (painted: number) => {
           const t = c.tintStats();
-          return `${stages} · cells ${docs.reduce((n, d) => n + d.cells.length, 0)} · ${c.tintMode().view} view, tints ${c.tintMode().tints.toUpperCase()}${t ? ` · tints: ${t.cells} cells in ${t.rects} rectangles, drawn in ${t.ms} ms` : ''}`;
+          const l = c.loadTimes();
+          return `${stages} · cells ${docs.reduce((n, d) => n + d.cells.length, 0)} · ${c.tintMode().view} view, tints ${c.tintMode().tints.toUpperCase()} · editor started ${started.toFixed(1)} s · grid painted ${painted.toFixed(1)} s${l.steady !== null ? ` · ready ${l.steady.toFixed(1)} s` : ''} · row fit ${l.fitPasses} passes, ${(l.fitTotalMs / 1000).toFixed(1)} s (longest ${(l.fitMaxMs / 1000).toFixed(1)} s)${t ? ` · tints: ${t.cells} cells in ${t.rects} rectangles, drawn in ${t.ms} ms` : ''}`;
         };
-        // The tints are drawn a moment after the sheet is shown; the line is kept (Admin: Activity log page) once they are.
-        setTimeout(() => {
-          if (cancelled) return;
-          if (auth.status === 'authenticated' && auth.user.role === 'ADMIN') recordLoad({ at: new Date().toISOString(), page: window.location.pathname, took, detail: detail(), ...(loadLabel ? { label: loadLabel } : {}) });
-        }, 2500);
-        onLoaded?.(took, c.tintMode());
         setReady(true);
+        // "Loaded in" is the time until the grid is really drawn (Univer reports it), not until the editor started.
+        let painted = started;
+        void c.whenStage(2, 30_000).then((drawn) => {
+          if (cancelled) return;
+          painted = drawn ? (c.loadTimes().rendered ?? secondsSincePress()) : secondsSincePress();
+          setLoadedIn(painted);
+          onLoaded?.(painted, c.tintMode());
+        });
+        // The tints are drawn a moment after the sheet is shown; the line is kept (Admin: Activity log page) once the grid is ready.
+        void c.whenStage(3, 20_000).then(() => {
+          setTimeout(() => {
+            if (cancelled) return;
+            if (auth.status === 'authenticated' && auth.user.role === 'ADMIN') recordLoad({ at: new Date().toISOString(), page: window.location.pathname, took: painted, detail: detail(painted), ...(loadLabel ? { label: loadLabel } : {}) });
+          }, 2500);
+        });
         if (import.meta.env.DEV) (window as unknown as { __sheet?: SheetController }).__sheet = c; // test/debug handle, development builds only
         onController?.(c);
       })

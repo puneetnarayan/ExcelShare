@@ -6,6 +6,9 @@ import { clearLoadLog, readLoadLog } from '@/lib/load-timer';
 import { LOAD_COLUMNS, loadColumns } from '@/lib/load-columns';
 import { formatDate } from './ui';
 
+/** Columns that hold text (left-aligned); every other column holds numbers (centred). */
+const TEXT_COLUMNS = new Set(['Date and time', 'Workbook', 'View', 'Tints', 'Slowest call']);
+
 export function LiveOpeningTimesPage() {
   return (
     <div>
@@ -31,7 +34,7 @@ function OpeningTimes() {
                 <thead>
                   <tr>
                     {['Date and time', 'Workbook', 'Loaded in (s)', ...LOAD_COLUMNS].map((h) => (
-                      <th key={h} scope="col" className="sticky top-0 z-10 whitespace-nowrap border-b border-navy-200 bg-navy-50 px-2 py-1.5 text-left font-semibold text-navy-800">
+                      <th key={h} scope="col" className={`sticky top-0 z-10 whitespace-nowrap border-b border-r border-navy-200 bg-navy-50 px-2 py-1.5 font-semibold text-navy-800 ${TEXT_COLUMNS.has(h) ? 'text-left' : 'text-center'}`}>
                         {h}
                       </th>
                     ))}
@@ -40,11 +43,11 @@ function OpeningTimes() {
                 <tbody className="divide-y divide-navy-100">
                   {log.map((e, i) => (
                     <tr key={`${e.at}-${i}`} title={e.detail} className="odd:bg-white even:bg-navy-50/40">
-                      <td className="whitespace-nowrap px-2 py-1 font-semibold text-navy-900">{formatDate(e.at)}</td>
-                      <td className="min-w-[260px] px-2 py-1 font-medium text-navy-900" title={e.page}>{e.label ?? ''}</td>
-                      <td className="px-2 py-1 font-semibold text-navy-900">{e.took.toFixed(1)}</td>
+                      <td className="whitespace-nowrap border-r border-navy-100 px-2 py-1 font-semibold text-navy-900">{formatDate(e.at)}</td>
+                      <td className="min-w-[260px] border-r border-navy-100 px-2 py-1 font-medium text-navy-900" title={e.page}>{e.label ?? ''}</td>
+                      <td className="border-r border-navy-100 px-2 py-1 text-center font-semibold text-navy-900">{e.took.toFixed(1)}</td>
                       {loadColumns(e.detail).map((v, j) => (
-                        <td key={j} className="whitespace-nowrap px-2 py-1">{v}</td>
+                        <td key={j} className={`whitespace-nowrap border-r border-navy-100 px-2 py-1 ${/^-?[\d.,]+$/.test(v) ? 'text-center' : ''}`}>{v}</td>
                       ))}
                     </tr>
                   ))}
