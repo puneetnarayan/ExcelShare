@@ -1028,10 +1028,13 @@ export class SheetController {
       fitPasses: passes,
       fitTotalMs: this.fitLog.reduce((n, x) => n + x, 0),
       fitMaxMs: passes ? Math.max(...this.fitLog) : 0,
+      fitParts: { ...this.fitParts },
     };
   }
   /** Duration (ms) of every row-fitting pass, for the load-time log. */
   private fitLog: number[] = [];
+  /** Where the row fitting spends its time (ms, all passes together) and how many rows the largest pass covered. */
+  private fitParts = { auto: 0, merged: 0, tighten: 0, rows: 0, sheetRows: 0 };
   /** The frozen-area overlays (redrawn only when the frozen area or the sheet size changes). */
   private tintInfo: { sheet: string; cells: number; rects: number; drawn: number; ms: number } | null = null;
   /** Tinted cells on the sheet last painted, how many rectangles they became, and how long drawing the new ones took (ms). */
@@ -1422,16 +1425,24 @@ export class SheetController {
         const b = to === undefined ? n - 1 : Math.max(a, Math.min(to, n - 1));
         // A whole-sheet fit only measures the rows that hold something; the empty rows below stay as they are.
         const fitTo = to === undefined ? Math.max(a, Math.min(b, this.lastUsedRow(univerId))) : b;
+        const tA = performance.now();
         fSheet.setRowAutoHeight(a, fitTo - a + 1);
+        const tB = performance.now();
         this.fitMergedRows(univerId, fSheet, a, fitTo);
+        this.fitParts.auto += tB - tA;
+        this.fitParts.merged += performance.now() - tB;
+        this.fitParts.rows = Math.max(this.fitParts.rows, fitTo - a + 1);
+        this.fitParts.sheetRows = n;
         // The header (frozen) rows are fitted on every pass, whatever range was asked for, so they never stay cut off.
         const head = Math.min(n, Math.max(0, (this.sheetData(univerId) as any)?.freeze?.ySplit ?? 0));
         if (head > 0 && a > 0) {
           fSheet.setRowAutoHeight(0, head);
           this.fitMergedRows(univerId, fSheet, 0, head - 1);
         }
+        const tC = performance.now();
         if (this.compactOn) this.tightenRows(fSheet, b + 1, a);
         if (this.compactOn && head > 0 && a > 0) this.tightenRows(fSheet, head, 0);
+        this.fitParts.tighten += performance.now() - tC;
       }
     } catch (err) {
       if (import.meta.env.DEV) console.error('autofit failed', err);
