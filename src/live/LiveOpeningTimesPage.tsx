@@ -43,7 +43,11 @@ function OpeningTimes() {
                 <tbody className="divide-y divide-navy-100">
                   {log.map((e, i) => (
                     <tr key={`${e.at}-${i}`} title={e.detail} className="odd:bg-white even:bg-navy-50/40">
-                      <td className="whitespace-nowrap border-r border-navy-100 px-2 py-1 font-semibold text-navy-900">{formatDate(e.at)}</td>
+                      <td className="whitespace-nowrap border-r border-navy-100 px-2 py-1 font-semibold text-navy-900">{(() => {
+                        const t = formatDate(e.at);
+                        const k = t.indexOf(' ');
+                        return k < 0 ? t : <>{t.slice(0, k)}<br />{t.slice(k + 1)}</>;
+                      })()}</td>
                       <td className="min-w-[260px] border-r border-navy-100 px-2 py-1 font-medium text-navy-900" title={e.page}>{e.label ?? ''}</td>
                       <td className="border-r border-navy-100 px-2 py-1 text-center font-semibold text-navy-900">{e.took.toFixed(1)}</td>
                       {loadColumns(e.detail).map((v, j) => (
