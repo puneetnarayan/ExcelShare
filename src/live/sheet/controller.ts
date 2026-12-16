@@ -306,9 +306,9 @@ export class SheetController {
     // Fitting is done ONCE per sheet, when it first opens (two passes: the first can run before the text is measured). After that
     // only the rows that are edited are fitted (see scheduleAutofit); switching back to a sheet does not fit it again.
     this.fitSheetOnce(this.activeSheetId());
-    void (document as any).fonts?.ready?.then(() => !this.destroyed && this.autofitRows(this.activeSheetId()));
-    // Earlier changes stay tinted after a reload; the render unit needs a moment before overlays can be added.
-    for (const delay of [400, 1500]) setTimeout(() => !this.destroyed && this.paintTouched(), delay);
+    // Earlier changes stay tinted after a reload. The tints are drawn once the first whole-sheet row fit is done (see fitSheetOnce): every
+    // overlay makes each row-height change much slower. A safety timer draws them anyway if the fit never finishes.
+    setTimeout(() => !this.destroyed && this.releaseTints(), 25_000);
     this.refreshHeaders(this.activeSheetId());
     this.ensureValidation(this.activeSheetId());
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
@@ -1274,17 +1274,22 @@ export class SheetController {
   private fitSheetOnce(univerId: string) {
     if (!univerId || this.fitted.has(univerId) || this.fitScheduled.has(univerId)) return;
     this.fitScheduled.add(univerId);
+    this.holdTints = true; // no tint overlays while the sheet is being fitted
     const run = (last: boolean) => {
       if (this.destroyed) return;
       if (!this.activeIs(univerId)) {
         // switched away before it was drawn (a hidden sheet cannot be fitted): try again when it is shown
-        if (last) this.fitScheduled.delete(univerId);
+        if (last) {
+          this.fitScheduled.delete(univerId);
+          this.releaseTints();
+        }
         return;
       }
       this.autofitRows(univerId);
       if (last) {
         this.fitted.add(univerId);
         this.fitScheduled.delete(univerId);
+        this.releaseTints();
       }
     };
     // First the rows on screen (quick), then the whole sheet a moment later.
@@ -1292,15 +1297,15 @@ export class SheetController {
       if (this.destroyed || !this.activeIs(univerId)) return;
       this.autofitRows(univerId, 0, 60);
     }, 0);
-    setTimeout(() => run(true), 700);
-    // Fonts and header dates can arrive after the first fit: fit the header rows once more.
+    // ONE whole-sheet fit, when the grid has been drawn, the fonts are loaded and at least 0.7 s have passed (the text can then be measured).
+    // It used to run four times (view setting, 0.7 s, 4 s, fonts): on a big sheet each pass froze the page for seconds.
+    void Promise.all([Promise.resolve((document as any).fonts?.ready).catch(() => undefined), this.whenStage(2, 8_000), new Promise((r) => setTimeout(r, 700))]).then(() => run(true));
+    // Fonts and header dates can arrive after the first fit: fit the header rows (cheap) once more.
     for (const ms of [1800, 4000]) {
-      // (whole sheet once more at 4 s, header rows at both times)
       setTimeout(() => {
         if (this.destroyed || !this.activeIs(univerId)) return;
         const head = Math.max(0, (this.sheetData(univerId) as any)?.freeze?.ySplit ?? 0);
-        if (ms >= 4000) this.autofitRows(univerId);
-        else if (head > 0) this.autofitRows(univerId, 0, head - 1);
+        if (head > 0) this.autofitRows(univerId, 0, head - 1);
       }, ms);
     }
   }
@@ -1448,7 +1453,7 @@ export class SheetController {
         this.compactDone.add(id);
         this.applyCompact(id);
         // new widths can change how much text wraps: fit the open sheet now, the others when they are opened
-        if (id === this.activeSheetId()) this.autofitRows(id);
+        if (id === this.activeSheetId() && !opts.silent) this.autofitRows(id); // (the first view is fitted once, by fitSheetOnce)
       }
       if (!opts.silent) this.o.onNotice(on ? 'Compact view on. This only changes how the sheet is shown; nothing is saved.' : 'Uncompact: the original column widths are back.');
     } catch (err) {
@@ -1789,6 +1794,13 @@ export class SheetController {
    * the master after allotment, and a soft tint on cells changed in this session (vendor colour chosen by the Admin,
    * light red for anyone else).
    */
+  /** True while a sheet is being fitted for the first time: the tint overlays wait until the fit is done. */
+  private holdTints = false;
+  private releaseTints() {
+    if (!this.holdTints) return;
+    this.holdTints = false;
+    this.paintTouched();
+  }
   private paintTouched() {
     if (this.destroyed) return;
     try {
@@ -1820,6 +1832,7 @@ export class SheetController {
           if (data.rowCount > frozenRows) this.touchedDisposers.push(fSheet.getRange(frozenRows, 0, data.rowCount - frozenRows, frozenCols).highlight({ ...none, fill: shade }));
         }
       }
+      if (this.holdTints) return; // the tints are drawn when the first row fit of the sheet is done
       // The tints wanted now, then only the difference to what is drawn.
       const wantCells: { layer: number; r: number; c: number; fill: string }[] = [];
       if (this.showChanges || this.o.mode !== 'admin') {
