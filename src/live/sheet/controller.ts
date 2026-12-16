@@ -1034,7 +1034,7 @@ export class SheetController {
   /** Duration (ms) of every row-fitting pass, for the load-time log. */
   private fitLog: number[] = [];
   /** Where the row fitting spends its time (ms, all passes together) and how many rows the largest pass covered. */
-  private fitParts = { auto: 0, merged: 0, tighten: 0, rows: 0, sheetRows: 0 };
+  private fitParts = { auto: 0, merged: 0, tighten: 0, rows: 0, sheetRows: 0, changes: 0, readMs: 0, setMs: 0, shortened: 0 };
   /** The frozen-area overlays (redrawn only when the frozen area or the sheet size changes). */
   private tintInfo: { sheet: string; cells: number; rects: number; drawn: number; ms: number } | null = null;
   /** Tinted cells on the sheet last painted, how many rectangles they became, and how long drawing the new ones took (ms). */
@@ -1339,11 +1339,19 @@ export class SheetController {
     try {
       let start = -1;
       const flush = (end: number) => {
-        if (start >= 0) fSheet.setRowHeightsForced(start, end - start, COMPACT_ROW_HEIGHT);
+        if (start >= 0) {
+          const t = performance.now();
+          fSheet.setRowHeightsForced(start, end - start, COMPACT_ROW_HEIGHT);
+          this.fitParts.setMs += performance.now() - t;
+          this.fitParts.changes += 1;
+          this.fitParts.shortened += end - start;
+        }
         start = -1;
       };
       for (let r = first; r < n; r++) {
+        const t = performance.now();
         const h = fSheet.getRowHeight(r);
+        this.fitParts.readMs += performance.now() - t;
         if (h > COMPACT_ROW_HEIGHT && h <= SINGLE_LINE_MAX) {
           if (start < 0) start = r;
         } else flush(r);
