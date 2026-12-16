@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { clearLoadLog, readLoadLog } from '@/lib/load-timer';
 import { LOAD_COLUMNS, loadColumns } from '@/lib/load-columns';
+import { downloadFile } from '@/lib/export/download';
 import { formatDate } from './ui';
 
 /** Columns that hold text (left-aligned); every other column holds numbers (centred). */
@@ -21,6 +22,20 @@ export function LiveOpeningTimesPage() {
 /** Admin: how long this device took to open workbooks, and where the time went (kept on this device only). */
 function OpeningTimes() {
   const [log, setLog] = useState(readLoadLog);
+  const [exporting, setExporting] = useState(false);
+  /** The table as shown (same columns, same order), downloaded as an Excel file at once. */
+  async function exportToExcel() {
+    setExporting(true);
+    try {
+      const { buildTableXlsx } = await import('@/lib/export/table-xlsx');
+      const header = ['Date and time', 'Workbook', 'Loaded in (s)', ...LOAD_COLUMNS];
+      const rows = log.map((e) => [formatDate(e.at), e.label ?? '', e.took.toFixed(1), ...loadColumns(e.detail)]);
+      const day = new Date().toISOString().slice(0, 10);
+      downloadFile(await buildTableXlsx('Opening times', header, rows), `Workbook opening times ${day}.xlsx`, 'xlsx');
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <div>
       <Card title="Workbook opening times (this device)">
@@ -58,9 +73,14 @@ function OpeningTimes() {
                 </tbody>
               </table>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => { clearLoadLog(); setLog([]); }}>
-              Clear this list
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button size="sm" data-testid="export-opening-times" disabled={exporting} onClick={() => void exportToExcel()}>
+                {exporting ? 'Exporting…' : 'Export to Excel'}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => { clearLoadLog(); setLog([]); }}>
+                Clear this list
+              </Button>
+            </div>
           </div>
         )}
       </Card>
