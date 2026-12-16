@@ -765,9 +765,13 @@ export class SheetController {
     if (String(e.id).startsWith('doc.')) return;
     if (/frozen|freeze|insert-(row|col)|remove-(row|col)|move-(rows|cols)/i.test(String(e.id))) setTimeout(() => !this.destroyed && this.paintTouched(), 80);
     // Row heights always follow the content: a drag on a row border, or a column width change, is answered by fitting again.
-    if (/set-worksheet-row-height|set-worksheet-col-width/.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
+    // (Not when our own row fit made the change: every fit used to start the next one, 13 to 30 passes for one sheet.)
+    const ownFit = this.fitting || this.shrinkingRows;
+    if (!ownFit && /set-worksheet-row-height|set-worksheet-col-width/.test(String(e.id))) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId());
     // ...and so is any change to what the cells hold or how they look (typing, paste, clear, undo/redo, wrap, font, merge, row/column changes).
-    if (e.id === 'sheet.mutation.set-range-values' && e.params?.cellValue && !this.applyingStyle) {
+    if (ownFit) {
+      // nothing to fit again: this change was made by the fit itself
+    } else if (e.id === 'sheet.mutation.set-range-values' && e.params?.cellValue && !this.applyingStyle) {
       // Typing or pasting only changes the rows that were touched: fit just those, not the whole sheet.
       const rows = Object.keys(e.params.cellValue).map(Number).filter((n) => Number.isFinite(n));
       if (rows.length && this.editNeedsFit(e.params?.subUnitId ?? this.activeSheetId(), e.params.cellValue)) this.scheduleAutofit(e.params?.subUnitId ?? this.activeSheetId(), Math.min(...rows), Math.max(...rows));
@@ -1317,7 +1321,8 @@ export class SheetController {
    * a fit made while the sheet was not drawn, or before fonts and widths settled, can leave a row cut off. Cheap: only the first rows.
    */
   private fitOnShow(univerId: string) {
-    if (!univerId) return;
+    // The first showing of a sheet is covered by fitSheetOnce (rows on screen, whole sheet, header rows).
+    if (!univerId || this.fitScheduled.has(univerId)) return;
     for (const ms of [0, 300, 1200]) {
       setTimeout(() => {
         if (this.destroyed || !this.activeIs(univerId)) return;
