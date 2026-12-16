@@ -31,6 +31,7 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/idle', label: 'Time untouched', icon: '🕒' },
   { to: '/admin/connections', label: 'Package connections', icon: '🔗' },
   { to: '/admin/storage', label: 'Storage usage (MB)', icon: '💾' },
+  { to: '/admin/opening-times', label: 'Workbook opening times', icon: '⏳' },
   { to: '/admin/config', label: 'Config', icon: '⚙️' },
 ];
 const VENDOR_NAV: NavItem[] = [

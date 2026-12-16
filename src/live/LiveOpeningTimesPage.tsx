@@ -1,0 +1,64 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { clearLoadLog, readLoadLog } from '@/lib/load-timer';
+import { LOAD_COLUMNS, loadColumns } from '@/lib/load-columns';
+import { formatDate } from './ui';
+
+export function LiveOpeningTimesPage() {
+  return (
+    <div>
+      <PageHeader title="Workbook opening times" description="How long this device took to open workbooks, and where the time went. Kept on this device only; the newest 30 are listed." />
+      <OpeningTimes />
+    </div>
+  );
+}
+
+/** Admin: how long this device took to open workbooks, and where the time went (kept on this device only). */
+function OpeningTimes() {
+  const [log, setLog] = useState(readLoadLog);
+  return (
+    <div>
+      <Card title="Workbook opening times (this device)">
+        {log.length === 0 ? (
+          <p className="px-3 py-3 text-sm text-navy-500">Nothing recorded yet. Open a workbook as Admin and its opening time is listed here.</p>
+        ) : (
+          <div className="px-3 py-2" data-testid="load-log">
+            <p className="mb-1 text-[11px] text-navy-500">Seconds unless stated. Wait = fetching the workbook, downloading the page code and building the data before the editor starts; Engine code = downloading and starting the spreadsheet engine; Page code ready = when the workbook page's own code arrived, counted from the link press.</p>
+            <div className="max-h-[60vh] overflow-auto rounded border border-navy-100">
+              <table className="w-full min-w-[1400px] border-collapse text-xs text-navy-700">
+                <thead>
+                  <tr>
+                    {['Date and time', 'Workbook', 'Page', 'Loaded in (s)', ...LOAD_COLUMNS].map((h) => (
+                      <th key={h} scope="col" className="sticky top-0 z-10 whitespace-nowrap border-b border-navy-200 bg-navy-50 px-2 py-1.5 text-left font-semibold text-navy-800">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-navy-100">
+                  {log.map((e, i) => (
+                    <tr key={`${e.at}-${i}`} title={e.detail} className="odd:bg-white even:bg-navy-50/40">
+                      <td className="whitespace-nowrap px-2 py-1 font-semibold text-navy-900">{formatDate(e.at)}</td>
+                      <td className="min-w-[260px] px-2 py-1 font-medium text-navy-900">{e.label ?? ''}</td>
+                      <td className="break-all px-2 py-1">{e.page}</td>
+                      <td className="px-2 py-1 font-semibold text-navy-900">{e.took.toFixed(1)}</td>
+                      {loadColumns(e.detail).map((v, j) => (
+                        <td key={j} className="whitespace-nowrap px-2 py-1">{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => { clearLoadLog(); setLog([]); }}>
+              Clear this list
+            </Button>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+

@@ -31,6 +31,7 @@ const ROUTES: [RegExp, Identity][] = [
   [/^\/admin\/connections/, { title: 'Package connections', icon: '🔗' }],
   [/^\/admin\/flow/, { title: 'Flow', icon: '🧭' }],
   [/^\/admin\/storage/, { title: 'Storage usage', icon: '💾' }],
+  [/^\/admin\/opening-times/, { title: 'Workbook opening times', icon: '⏳' }],
   [/^\/admin\/config/, { title: 'Config', icon: '⚙️' }],
   [/^\/vendor\/workbooks\/[^/]+/, { title: 'Workbook', icon: '📄' }],
   [/^\/vendor/, { title: 'My workbooks', icon: '📂' }],
