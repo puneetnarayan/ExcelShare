@@ -4,6 +4,7 @@ import type { AdminCategory } from '@shared/schemas/admin';
 import { Button } from '@/components/ui/Button';
 import { adminApi } from '@/lib/admin-api';
 import { ApiError } from '@/lib/api';
+import { useAutoClose } from '@/lib/use-auto-close';
 import { errorMessage as apiErrorMessage } from '@/lib/use-load';
 
 /** Messages of this screen's own errors (unreadable file, nothing to export) are shown as written; API errors keep their usual handling. */
@@ -84,6 +85,8 @@ export function PackageImportExport({ packages, onChanged }: { packages: AdminCa
     setDone(null);
     setError(null);
   };
+  // Closes by itself two seconds after a clean import (rows with issues stay on screen to be read).
+  useAutoClose(!!done && done.issues.length === 0, () => close());
 
   return (
     <>

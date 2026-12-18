@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { CopyIcon, IconButton, UploadIcon } from '@/components/ui/IconButton';
 import { api } from '@/lib/api';
+import { useAutoClose } from '@/lib/use-auto-close';
 import { errorMessage } from '@/lib/use-load';
 import { parseReturnedExcel, type ParsedReturned } from '@/lib/export/returned-excel';
 import type { ReturnedExcelReport } from '@shared/schemas/returned-excel';
@@ -99,16 +100,8 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
   const locked = status === 'SUBMITTED' || status === 'ACCEPTED';
   // After the import (or after a saved submission date) the window closes by itself two seconds later. When there is a message for the
   // vendor to copy it stays open, so the message is not lost.
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
   const finished = (done !== null && !done.message) || savedAs !== null;
-  useEffect(() => {
-    if (!finished) return;
-    const t = window.setTimeout(() => closeRef.current(), 2000);
-    return () => window.clearTimeout(t);
-  }, [finished]);
+  useAutoClose(finished, onClose);
   const needDate = markSubmitted && !locked && !filledOn;
   const saveLater = async () => {
     if (!laterDate) return;

@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/Button';
 import type { ComparisonExportOptions } from '@/lib/export/comparison-model';
 import type { ExportFormat } from '@/lib/export/names';
 import type { ExportOptions } from '@/lib/export/types';
+import { useAutoClose } from '@/lib/use-auto-close';
 import { errorMessage } from '@/lib/use-load';
 import { ErrorNote } from '../ui';
 
@@ -21,6 +22,9 @@ export function ExportDialog(props: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+
+  // Closes by itself two seconds after the file was downloaded.
+  useAutoClose(done !== null, onClose);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
