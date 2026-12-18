@@ -4,6 +4,7 @@ import type { CellScalar } from '../../../shared/cell-values.js';
 import type { Comparison, ComparisonLine, ComparisonVendor } from '../../../shared/schemas/comparison.js';
 import { effectiveCellAccess, type CellSettings, type DocColumn, type ValidationRule } from '../../../shared/sheet-document.js';
 import { excelSheetNames } from './names.js';
+import { addWorksheetPictures } from './pictures.js';
 import type { ExportOptions, ExportSheet, WorkbookExport } from './types.js';
 import { comparisonPending, diffLabel, lineItem, STATUS_TEXT, type ComparisonExportOptions } from './comparison-model.js';
 
@@ -11,7 +12,8 @@ import { comparisonPending, diffLabel, lineItem, STATUS_TEXT, type ComparisonExp
  * Excel export (browser side, ExcelJS - the same library the importer uses).
  * Carried over: sheet names, values, formulas (with their last value), number formats, fonts, fills, borders,
  * alignment / wrapping, merged cells, column widths, row heights, frozen panes, and list / number validation.
- * Not carried (the editor does not store them): charts, images, conditional formats, named ranges.
+ * Pictures placed in a worksheet are carried (shrunk copies, converted to PNG / JPEG). Not carried (the editor does not store them): charts,
+ * conditional formats, named ranges.
  */
 
 const argb = (c: unknown): string | undefined => {
@@ -186,9 +188,11 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   wb.created = new Date();
   const info = options.infoSheet ? ['Export info'] : [];
   const names = excelSheetNames([...data.sheets.map((s) => s.name), ...info, ...(options.embedIds ? [BHQ_SHEET] : [])]);
+  const pictureIds = new Map<string, number>();
   for (const [i, sh] of data.sheets.entries()) {
     const ws = wb.addWorksheet(names[i]!);
     writeSheet(ws, sh);
+    if (sh.images?.length) await addWorksheetPictures(wb, ws, sh.images, pictureIds);
     polishSheet(ws, !!(options.protect || options.embedIds)); // the widths of the view are kept; a vendor workbook file is widened to fit its text
     if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash, options.protect.password);
   }

@@ -1,3 +1,4 @@
+import { sheetImageUrl, type DocImage } from '../../../shared/sheet-images.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import type {
   CellSettings,
@@ -123,6 +124,8 @@ export interface LoadedDocument {
   plainFreeze?: boolean;
   /** Neutral row/column headers (no lock colours or icons), for read-only review sheets. */
   plainHeaders?: boolean;
+  /** Pictures placed in the worksheet (shown, never editable). */
+  images?: DocImage[];
 }
 
 const colMeta = (c: DocColumn): UMeta => ({
@@ -626,4 +629,73 @@ export function contentOf(cellKey: string | undefined): string {
   } catch {
     return cellKey;
   }
+}
+
+
+// ================================================================ pictures
+/** Size of the row-number strip and the column-letter strip: the drawing layer measures from the top-left corner of the whole canvas. */
+const ROW_HEADER_WIDTH = 46;
+const COLUMN_HEADER_HEIGHT = 20;
+const FIRST_PASS_ROW_HEIGHT = 24;
+export const DRAWING_RESOURCE_NAME = 'SHEET_DRAWING_PLUGIN';
+
+/** The cell (and the distance into it) that lies `pos` pixels from the start of the sheet. */
+function anchorAt(pos: number, size: (i: number) => number): { index: number; offset: number } {
+  let index = 0;
+  let left = Math.max(0, pos);
+  for (let guard = 0; guard < 100_000; guard++) {
+    const w = size(index);
+    if (left < w) break;
+    left -= w;
+    index++;
+  }
+  return { index, offset: Math.round(left) };
+}
+
+/**
+ * The workbook resource that tells the drawing layer which pictures each worksheet shows. Building it into the opening snapshot (instead
+ * of inserting the pictures afterwards) keeps them out of the undo history, so nobody can undo a picture away. The picture is loaded from its
+ * URL by the browser; its bytes are not part of the sheet. Row heights are only a first estimate: rows are fitted after the sheet opens, and
+ * the drawing layer then moves each picture with its cell.
+ */
+export function drawingsResource(unitId: string, sheets: { sheetId: string; images: DocImage[]; sheet: USheet }[]): { name: string; data: string } | null {
+  const out: Record<string, { data: Record<string, unknown>; order: string[] }> = {};
+  for (const { sheetId, images, sheet } of sheets) {
+    if (!images.length) continue;
+    const colW = (i: number) => sheet.columnData?.[i]?.w ?? DEFAULT_COLUMN_WIDTH;
+    const rowH = (i: number) => sheet.rowData?.[i]?.h ?? FIRST_PASS_ROW_HEIGHT;
+    const data: Record<string, unknown> = {};
+    const order: string[] = [];
+    for (const img of images) {
+      let left = 0;
+      for (let c = 0; c < img.col; c++) left += colW(c);
+      let top = 0;
+      for (let r = 0; r < img.row; r++) top += rowH(r);
+      left += img.colOffset;
+      top += img.rowOffset;
+      const end = { col: anchorAt(left + img.width, colW), row: anchorAt(top + img.height, rowH) };
+      data[img.id] = {
+        drawingId: img.id,
+        drawingType: 0,
+        imageSourceType: 'URL',
+        source: sheetImageUrl(img.imageId),
+        unitId,
+        subUnitId: sheetId,
+        column: img.col,
+        columnOffset: img.colOffset,
+        row: img.row,
+        rowOffset: img.rowOffset,
+        width: img.width,
+        height: img.height,
+        axisAlignSheetTransform: {
+          from: { row: img.row, rowOffset: img.rowOffset, column: img.col, columnOffset: img.colOffset },
+          to: { row: end.row.index, rowOffset: end.row.offset, column: end.col.index, columnOffset: end.col.offset },
+        },
+        transform: { left: ROW_HEADER_WIDTH + left, top: COLUMN_HEADER_HEIGHT + top, width: img.width, height: img.height, flipY: false, flipX: false, angle: 0, skewX: 0, skewY: 0 },
+      };
+      order.push(img.id);
+    }
+    out[sheetId] = { data, order };
+  }
+  return Object.keys(out).length ? { name: DRAWING_RESOURCE_NAME, data: JSON.stringify(out) } : null;
 }

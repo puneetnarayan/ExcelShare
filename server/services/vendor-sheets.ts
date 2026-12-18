@@ -40,6 +40,7 @@ import { recordActivity } from './audit.js';
 import { overlayWorkDates } from './work-dates.js';
 import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
+import { imagesForVendor } from '../../shared/sheet-images.js';
 import { netChangesSince } from './master-changes.js';
 import { resolveChangeColour } from '../../shared/schemas/assignment.js';
 
@@ -299,6 +300,8 @@ export async function getVendorSheetDocument(
     config: { merges, freezeRows: master.config.freezeRows, freezeColumns },
     changed,
     changeColour: resolveChangeColour(assignment?.changeColour),
+    // Pictures are part of the master worksheet; a picture that starts in a column hidden from this vendor is not sent.
+    images: imagesForVendor(master.images ?? [], colMap, master.columns.length),
   };
 }
 

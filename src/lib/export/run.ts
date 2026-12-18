@@ -85,7 +85,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     // The added Admin / vendor columns are painted exactly as on screen (Config colours, table lines), so the file looks the same.
     sheets: docs.map((d) => {
       const x = d.document;
-      const base = normaliseDocument({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, parseCenterTexts(settings.centerTexts));
+      const base = normaliseDocument({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config, ...(x.images?.length ? { images: x.images } : {}) } as never, parseCenterTexts(settings.centerTexts));
       const painted = paintReviewColumns(base, { vendor: settings.vendorColour, admin: settings.adminColour }, parseCenterTexts(settings.centerTexts));
       // Wherever the heading rows say "vendor" the file says this vendor's own name instead.
       const head = Math.max(1, painted.config.freezeRows || 0);

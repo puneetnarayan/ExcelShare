@@ -7,6 +7,7 @@ import { createRouter } from '../http/router.js';
 import { defineRoute, endpoint } from '../http/route.js';
 import { recordOwnWorkbookLoad } from '../services/audit-log.js';
 import { emailSubmissionCopy } from '../services/submission-copy.js';
+import { getImageForUser } from '../services/sheet-images.js';
 import { endActivity, heartbeat, notifySubmitted, startActivity } from '../services/activity.js';
 import {
   findMissingRequired,
@@ -135,9 +136,27 @@ const activityEnd = defineRoute({
   }),
 });
 
+/**
+ * A worksheet picture (Admin and vendors). The id is random and the bytes never change, so the browser may keep it; the cache is
+ * private (never shared), and access is checked on every first request.
+ */
+const sheetImage = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'vendorWorkbooks:read' },
+    handler: async ({ db, auth, params }) => {
+      const img = await getImageForUser(db, auth.user, param(params, 'imageId'));
+      return new Response(new Uint8Array(img.data), {
+        status: 200,
+        headers: { 'Content-Type': img.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Length': String(img.data.length) },
+      });
+    },
+  }),
+});
+
 /** Everything under /api/vendor/workbooks*, served by the single function api/vendor/[...path].ts. */
 export const vendorSheetsRouter = createRouter([
   { pattern: '/api/vendor/settings', route: settingsRoute },
+  { pattern: '/api/vendor/images/:imageId', route: sheetImage },
   { pattern: '/api/vendor/workbooks', route: workbooks },
   { pattern: '/api/vendor/workbooks/:id', route: workbookItem },
   { pattern: '/api/vendor/workbooks/:id/missing-required', route: validate },

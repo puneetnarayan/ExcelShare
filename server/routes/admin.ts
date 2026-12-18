@@ -63,6 +63,8 @@ import { assignVendorsSchema, assignmentCcSchema, assignmentUsersSchema } from '
 import { reviewSchema } from '../../shared/schemas/review.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
+import { uploadSheetImageSchema } from '../../shared/sheet-images.js';
+import { addSheetImage } from '../services/sheet-images.js';
 import { notFound, validationFailed } from '../http/errors.js';
 import { compareWorkbook, comparisonOverview, recordExport } from '../services/comparison.js';
 import { createRouter } from '../http/router.js';
@@ -652,6 +654,15 @@ const sheetRows = defineRoute({
     handler: async (c) => json(201, { ...(await createRows(c.db, idParam(c.params), c.body.count, c.auth.user, meta(c))) }),
   }),
 }, { resources: { id: 'sheet' } });
+/** Places one (already shrunk) picture in a master worksheet. */
+const sheetImagesRoute = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: uploadSheetImageSchema,
+    maxBodyBytes: 3_000_000,
+    handler: async (c) => ({ ...(await addSheetImage(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+  }),
+}, { resources: { id: 'sheet' } });
 const sheetRowsReorder = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
@@ -797,6 +808,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/sheets/:id/columns', route: sheetColumns },
   { pattern: '/api/admin/sheets/:id/columns/reorder', route: sheetColumnsReorder },
   { pattern: '/api/admin/sheets/:id/rows', route: sheetRows },
+  { pattern: '/api/admin/sheets/:id/images', route: sheetImagesRoute },
   { pattern: '/api/admin/sheets/:id/rows/reorder', route: sheetRowsReorder },
   { pattern: '/api/admin/columns/:id', route: columnItem },
   { pattern: '/api/admin/rows/:id', route: rowItem },

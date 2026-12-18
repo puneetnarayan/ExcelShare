@@ -58,7 +58,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
         if (c.ver && row && col) map.set(`${row.id}|${col.id}`, c.ver);
       }
       versions[d.masterSheetId] = map;
-      docs.push(paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config, edited: d.edited, changeColour: d.changeColour }, palette));
+      docs.push(paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config, edited: d.edited, changeColour: d.changeColour, ...(d.images?.length ? { images: d.images } : {}) }, palette));
     }
     return { docs, versions };
   }, [id, reloadKey, vapi]);

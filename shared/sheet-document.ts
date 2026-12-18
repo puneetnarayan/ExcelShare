@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { COLUMN_DATA_TYPES, COLUMN_OWNERS } from './constants.js';
 import { isValidIsoDate, type CellScalar } from './cell-values.js';
+import type { DocImage } from './sheet-images.js';
 
 /*
  * The "sheet document" is the wire format between the spreadsheet editor and the server.
@@ -194,6 +195,8 @@ export interface SheetDocument {
   config: SheetConfig;
   /** Cells whose content changed after the first publication (shown bright yellow to the Admin). */
   changed?: { r: number; c: number }[];
+  /** Pictures placed in the worksheet (read-only for everyone). */
+  images?: DocImage[];
 }
 
 // ---- permissions ----------------------------------------------------------------------------
@@ -270,4 +273,6 @@ export interface VendorSheetDocument {
   changeColour?: string;
   /** Admin view only: cells the vendor wrote or changed since the Admin's last decision on this file (shown in the vendor's colour). */
   edited?: { r: number; c: number }[];
+  /** Pictures placed in the worksheet (read-only). */
+  images?: DocImage[];
 }

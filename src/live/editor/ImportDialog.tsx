@@ -68,6 +68,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
       }
     }
     let workbookId: string | null = null;
+    const picturesFailed: string[] = [];
     try {
       setStep({ kind: 'saving', done: 0, total: chosen.length });
       const created = await adminApi.createWorkbook({ name: name.trim(), categoryId, description: `Imported from ${result.fileName}` });
@@ -96,7 +97,39 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
         setStep({ kind: 'saving', done: i, total: chosen.length, sheetName: s.name });
         const d = s.doc;
         await adminApi.saveSheetDocument(sheetId, { baseRevision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config }, { importing: true });
+        // The sheet is saved first; its pictures follow one by one (each is shrunk in the browser, then uploaded). A picture that fails does
+        // not undo the import: it is reported at the end.
+        for (const [n, img] of s.images.entries()) {
+          setStep({ kind: 'saving', done: i, total: chosen.length, sheetName: `${s.name} - picture ${n + 1} of ${s.images.length}` });
+          try {
+            const { shrinkImage } = await import('../../lib/image-shrink');
+            const shrunk = await shrinkImage(img.bytes);
+            const shownW = img.width || shrunk.naturalWidth;
+            const shownH = img.height || shrunk.naturalHeight;
+            await adminApi.addSheetImage(sheetId, {
+              data: shrunk.data,
+              mime: shrunk.mime,
+              width: shrunk.width,
+              height: shrunk.height,
+              columnId: d.columns[img.col]?.id ?? null,
+              rowId: d.rows[img.row]?.id ?? null,
+              col: img.col,
+              row: img.row,
+              colOffset: Math.min(5000, img.colOffset),
+              rowOffset: Math.min(5000, img.rowOffset),
+              displayWidth: Math.min(5000, Math.max(4, shownW)),
+              displayHeight: Math.min(5000, Math.max(4, shownH)),
+            });
+          } catch (e) {
+            picturesFailed.push(`${s.name}, picture ${n + 1}: ${errorMessage(e)}`);
+          }
+        }
         setStep({ kind: 'saving', done: i + 1, total: chosen.length, sheetName: s.name });
+      }
+      if (picturesFailed.length) {
+        setError(`The workbook was imported, but ${picturesFailed.length} picture(s) could not be added (${picturesFailed.slice(0, 3).join('; ')}${picturesFailed.length > 3 ? '; …' : ''}). You can open the workbook now.`);
+        setStep({ kind: 'preview', result });
+        return;
       }
       onDone(workbookId);
     } catch (e) {

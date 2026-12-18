@@ -5,6 +5,7 @@ import {
   MAX_SHEETS_PER_WORKBOOK,
 } from '../../../shared/schemas/master-workbook.js';
 import { MAX_SHEET_CELLS, type CellSettings, type DocCell, type DocColumn, type DocRow, type SheetConfig, type ValidationRule } from '../../../shared/sheet-document.js';
+import { MAX_IMAGES_PER_SHEET } from '../../../shared/sheet-images.js';
 import { DEFAULT_COLUMN_WIDTH, type LoadedDocument } from './adapter.js';
 
 /*
@@ -28,9 +29,24 @@ export interface ImportIssue {
   sheet?: string;
   message: string;
 }
+/** A picture found in a worksheet (still the original bytes; it is shrunk when it is uploaded). */
+export interface ImportedImage {
+  bytes: Uint8Array;
+  extension: string;
+  /** 0-based cell the picture starts in, and the offset (pixels) inside that cell. */
+  col: number;
+  row: number;
+  colOffset: number;
+  rowOffset: number;
+  /** Shown size in pixels (0 = not known: the picture's own size is used). */
+  width: number;
+  height: number;
+}
 export interface ImportedSheet {
   name: string;
   doc: LoadedDocument;
+  /** Pictures that will be imported with this worksheet. */
+  images: ImportedImage[];
   stats: { rows: number; columns: number; cells: number; formulas: number; merges: number; styledCells: number; dropdowns: number };
   /** Reasons this sheet cannot be imported as-is. A sheet with errors is excluded unless fixed. */
   errors: string[];
@@ -151,13 +167,19 @@ export async function detectUnsupported(buffer: ArrayBuffer): Promise<{ unsuppor
   const add = (n: number, feature: string, detail: string) => n > 0 && out.push({ feature, detail: `${n} ${detail}` });
   add(count(/^xl\/charts\/chart\d*\.xml$/), 'Charts', 'chart(s) are not imported');
   add(count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'Pivot tables', 'pivot table(s) are not imported (their last values stay as plain cells)');
-  add(count(/^xl\/media\//), 'Images', 'image(s) are not imported');
+  add(count(/^xl\/media\/[^/]+$/), 'Images', 'image(s) are not imported');
   add(count(/^xl\/slicers\//), 'Slicers', 'slicer(s) are not imported');
   add(count(/^xl\/(comments|threadedComments)\//) + count(/^xl\/comments\d*\.xml$/), 'Comments / notes', 'comment part(s) are not imported');
   add(count(/^xl\/vbaProject\.bin$/), 'Macros (VBA)', 'macro project is not imported and never executed');
   add(count(/^xl\/externalLinks\//), 'External links', 'link(s) to other workbooks are not imported; cached values are kept');
   add(count(/^xl\/tables\//), 'Excel tables', 'table definition(s) are imported as plain ranges (table styling and structured references are lost)');
-  add(count(/^xl\/drawings\/drawing\d*\.xml$/) - count(/^xl\/charts\/chart\d*\.xml$/) > 0 ? 1 : 0, 'Shapes / text boxes', 'drawing layer(s) are not imported');
+  // A drawing layer that only holds pictures (or charts, reported above) is not a "shapes" problem: pictures are imported.
+  let shapeLayers = 0;
+  for (const n of names.filter((x) => /^xl\/drawings\/drawing\d*\.xml$/.test(x))) {
+    const xml = await zip.file(n)!.async('string');
+    if (/<(?:\w+:)?(?:sp|grpSp|cxnSp)[\s>]/.test(xml)) shapeLayers++;
+  }
+  add(shapeLayers, 'Shapes / text boxes', 'drawing layer(s) with shapes or text boxes are not imported');
   // Parts inside the sheet XML.
   let cf = 0;
   let spark = 0;
@@ -213,6 +235,56 @@ function toRule(dv: any, resolveRange: (ref: string) => string[] | null): { rule
   return { rule: null, note: `"${type ?? 'custom'}" validation is not supported` };
 }
 
+const EMU_PER_PIXEL = 9525;
+/**
+ * The pictures of one worksheet, with their position and size. Two-cell anchors (picture stretched between two cells) are measured with
+ * Excel's own column widths and row heights, so the picture keeps the size it has in Excel.
+ */
+function readSheetImages(wb: any, ws: any): { images: ImportedImage[]; skipped: number; unreadable: number; mediaUsed: Set<number> } {
+  const images: ImportedImage[] = [];
+  const mediaUsed = new Set<number>();
+  let skipped = 0;
+  let unreadable = 0;
+  const colPx = (c: number) => (ws.getColumn(c + 1).width ? Math.round(ws.getColumn(c + 1).width * 7 + 5) : 64);
+  const rowPx = (r: number) => (ws.getRow(r + 1).height ? Math.round((ws.getRow(r + 1).height * 4) / 3) : 20);
+  const found = (typeof ws.getImages === 'function' ? ws.getImages() : []) as { imageId: string | number; range: any }[];
+  for (const img of found) {
+    const media = wb.getImage?.(Number(img.imageId));
+    const buf = media?.buffer as ArrayBuffer | Uint8Array | undefined;
+    if (!buf || !img.range?.tl) {
+      unreadable++;
+      continue;
+    }
+    if (images.length >= MAX_IMAGES_PER_SHEET) {
+      skipped++;
+      continue;
+    }
+    mediaUsed.add(Number(img.imageId));
+    const tl = img.range.tl;
+    const col = Math.max(0, Math.floor(tl.nativeCol ?? tl.col ?? 0));
+    const row = Math.max(0, Math.floor(tl.nativeRow ?? tl.row ?? 0));
+    const colOffset = Math.max(0, Math.round((tl.nativeColOff ?? 0) / EMU_PER_PIXEL));
+    const rowOffset = Math.max(0, Math.round((tl.nativeRowOff ?? 0) / EMU_PER_PIXEL));
+    let width = 0;
+    let height = 0;
+    if (img.range.ext?.width && img.range.ext?.height) {
+      width = Number(img.range.ext.width);
+      height = Number(img.range.ext.height);
+    } else if (img.range.br) {
+      const br = img.range.br;
+      const bc = Math.floor(br.nativeCol ?? br.col ?? col);
+      const brw = Math.floor(br.nativeRow ?? br.row ?? row);
+      for (let c = col; c < bc; c++) width += colPx(c);
+      for (let r = row; r < brw; r++) height += rowPx(r);
+      width += Math.round((br.nativeColOff ?? 0) / EMU_PER_PIXEL) - colOffset;
+      height += Math.round((br.nativeRowOff ?? 0) / EMU_PER_PIXEL) - rowOffset;
+    }
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    images.push({ bytes, extension: String(media.extension ?? 'png'), col, row, colOffset, rowOffset, width: width > 0 && height > 0 ? Math.round(width) : 0, height: width > 0 && height > 0 ? Math.round(height) : 0 });
+  }
+  return { images, skipped, unreadable, mediaUsed };
+}
+
 export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId: () => string = () => crypto.randomUUID(), onProgress?: (message: string) => void): Promise<ImportResult> {
   themeUsed = false;
   const tell = async (message: string) => {
@@ -255,6 +327,7 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
   if ((wb.properties as any)?.date1904) result.warnings.push({ message: 'The workbook uses the 1904 date system; dates may be shifted by four years.' });
 
   const usedNames = new Set<string>();
+  const mediaReferenced = new Set<number>();
   const toRead = worksheets.slice(0, MAX_SHEETS_PER_WORKBOOK);
   for (const [wsIndex, ws] of toRead.entries()) {
     await tell(`Reading worksheet ${wsIndex + 1} of ${toRead.length}: ${String(ws.name)}`);
@@ -440,8 +513,15 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
     if (hiddenRows) result.warnings.push({ sheet: name, message: `${hiddenRows} hidden row(s) are imported as visible rows.` });
     if (stats.formulas) result.warnings.push({ sheet: name, message: `${stats.formulas} formula(s) were imported; Excel functions the editor does not know will show #NAME?.` });
 
+    const pics = readSheetImages(wb, ws);
+    pics.mediaUsed.forEach((m) => mediaReferenced.add(m));
+    if (pics.images.length) result.warnings.push({ sheet: name, message: `${pics.images.length} picture(s) will be imported. They are shrunk to keep the file small (longest side at most 1600 pixels) and cannot be edited in the grid.` });
+    if (pics.skipped) result.warnings.push({ sheet: name, message: `${pics.skipped} more picture(s) were not imported: a worksheet can hold at most ${MAX_IMAGES_PER_SHEET} pictures.` });
+    if (pics.unreadable) result.warnings.push({ sheet: name, message: `${pics.unreadable} picture(s) could not be read and were not imported.` });
+
     result.sheets.push({
       name,
+      images: pics.images,
       ...(ws.state === 'hidden' || ws.state === 'veryHidden' ? { hidden: ws.state as 'hidden' | 'veryHidden' } : {}),
       stats,
       errors,
@@ -456,6 +536,15 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
         config: { merges, freezeRows: frozen ? Math.max(0, view.ySplit ?? 0) : 0, freezeColumns: frozen ? Math.max(0, view.xSplit ?? 0) : 0 },
       },
     });
+  }
+  // Pictures that sit on a worksheet are imported (see readSheetImages); what is left of the "Images" notice are pictures that are not on a
+  // worksheet grid (inside a cell, in a header / footer, or in a worksheet that was left out).
+  const mediaTotal = result.unsupported.find((u) => u.feature === 'Images');
+  if (mediaTotal) {
+    result.unsupported = result.unsupported.filter((u) => u.feature !== 'Images');
+    const total = Number(/^\d+/.exec(mediaTotal.detail)?.[0] ?? 0);
+    const left = total - mediaReferenced.size;
+    if (left > 0) result.unsupported.push({ feature: 'Images', detail: `${left} picture(s) are not placed on a worksheet grid (for example inside a cell or in a header) and are not imported` });
   }
   if (themeUsed) result.warnings.push({ message: 'Theme colours were converted using the default Office palette; custom themes may look slightly different.' });
   for (const sh of result.sheets) if (sh.errors.length) result.errors.push(...sh.errors.map((message) => ({ sheet: sh.name, message })));

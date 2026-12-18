@@ -36,11 +36,14 @@ import {
   SHEET_FONT,
   SHEET_FONT_SIZE,
   contentOf,
+  drawingsResource,
   type LoadedDocument,
   type SizeFix,
   type Snapshot,
   type USheet,
 } from './adapter.js';
+
+import type { DocImage } from '../../../shared/sheet-images.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -253,7 +256,9 @@ export class SheetController {
   // ================================================================ lifecycle
   async init(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>) {
     markStage('start');
-    const [{ createUniver, LocaleType, mergeLocales }, core, coreEn, dv, dvEn, find, findEn] = await Promise.all([
+    // The picture code is only fetched when a worksheet of this workbook has pictures: sheets without any open exactly as fast as before.
+    const withPictures = docs.some((d) => (d.images?.length ?? 0) > 0);
+    const [{ createUniver, LocaleType, mergeLocales }, core, coreEn, dv, dvEn, find, findEn, drawing, drawingEn] = await Promise.all([
       import('@univerjs/presets'),
       import('@univerjs/preset-sheets-core'),
       import('@univerjs/preset-sheets-core/locales/en-US'),
@@ -261,6 +266,9 @@ export class SheetController {
       import('@univerjs/preset-sheets-data-validation/locales/en-US'),
       import('@univerjs/preset-sheets-find-replace'),
       import('@univerjs/preset-sheets-find-replace/locales/en-US'),
+      withPictures ? import('@univerjs/preset-sheets-drawing') : Promise.resolve(null),
+      withPictures ? import('@univerjs/preset-sheets-drawing/locales/en-US') : Promise.resolve(null),
+      withPictures ? import('@univerjs/preset-sheets-drawing/lib/index.css') : Promise.resolve(null),
       import('@univerjs/preset-sheets-core/lib/index.css'),
       import('@univerjs/preset-sheets-data-validation/lib/index.css'),
       import('@univerjs/preset-sheets-find-replace/lib/index.css'),
@@ -269,11 +277,12 @@ export class SheetController {
     markStage('engine code');
     const { univer, univerAPI } = createUniver({
       locale: LocaleType.EN_US,
-      locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default) },
+      locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default, ...(drawingEn ? [(drawingEn as any).default] : [])) },
       presets: [
         core.UniverSheetsCorePreset({ container: this.o.container, header: true, toolbar: true, footer: { sheetBar: this.o.mode === 'admin' || this.o.mode === 'vendor' || !!this.o.sheetBar } as any } as any),
         dv.UniverSheetsDataValidationPreset(),
         find.UniverSheetsFindReplacePreset(),
+        ...(drawing ? [drawing.UniverSheetsDrawingPreset()] : []),
       ],
     });
     this.univer = univer;
@@ -365,6 +374,7 @@ export class SheetController {
   private async openDocuments(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>): Promise<number> {
     const styles: Record<string, any> = {};
     const sheets: Record<string, any> = {};
+    const pictures: { sheetId: string; images: DocImage[]; sheet: USheet }[] = [];
     let restored = 0;
     const readOnly = this.o.mode === 'vendor' && docs.length > 0 && (docs[0] as any).readOnly;
     for (let i = 0; i < docs.length; i++) {
@@ -410,6 +420,7 @@ export class SheetController {
       const converted = docToUniver(shown, { padded: true, stylePrefix: `${i}_`, tableLook: this.o.mode === 'vendor' });
       Object.assign(styles, converted.styles);
       sheets[server.sheetId] = converted.sheet;
+      if (server.images?.length) pictures.push({ sheetId: server.sheetId, images: server.images, sheet: converted.sheet });
       this.idMap.set(server.sheetId, server.sheetId);
       // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
       this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
@@ -423,7 +434,8 @@ export class SheetController {
       });
     }
     this.lastSheetOrder = docs.map((d) => d.sheetId);
-    this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets });
+    const drawings = drawingsResource('bhq-workbook', pictures);
+    this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets, ...(drawings ? { resources: [drawings] } : {}) });
     // Dropdown rules are drawn for a sheet the first time it is shown (ActiveSheetChanged), not for all of them while opening.
     return restored;
   }
@@ -720,6 +732,13 @@ export class SheetController {
       }
     });
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
+    // Worksheet pictures are shown, never edited: adding, pasting, moving, resizing, deleting or restyling one is refused for everybody.
+    on(E.BeforeCommandExecute, (e: any) => {
+      if (/^sheet\.command\.(insert-(cell|float|sheet)-image|remove-sheet-image|delete-drawing|move-drawing|set-sheet-image|set-drawing-placement|set-drawing-arrange|group-sheet-image|ungroup-sheet-image|toggle-flip-drawings|(add|set|delete)-worksheet-background-image|save-cell-images)$/.test(String(e?.id))) {
+        e.cancel = true;
+        this.o.onNotice('Pictures in a worksheet cannot be added, moved or removed here.');
+      }
+    });
     // Bold, italic, underline and strike-through are switched off everywhere (menu, toolbar and Ctrl+B/I/U).
     on(E.BeforeCommandExecute, (e: any) => {
       if (/set-range-(bold|italic|underline|stroke)|set-inline-format-(bold|italic|underline|strikethrough)/.test(String(e?.id))) {

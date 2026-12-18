@@ -1,6 +1,7 @@
 import type { ExcelProtection } from '../../../shared/schemas/excel-password.js';
 import type { CellScalar } from '../../../shared/cell-values.js';
 import type { CellSettings, DocColumn, DocRow, SheetConfig } from '../../../shared/sheet-document.js';
+import type { DocImage } from '../../../shared/sheet-images.js';
 
 /** One worksheet to export. Both the master SheetDocument and the vendor document fit this shape. */
 export interface ExportSheet {
@@ -12,6 +13,8 @@ export interface ExportSheet {
   cells: { r: number; c: number; v: CellScalar; f?: string | null | undefined; s?: string | null | undefined; p?: CellSettings | null | undefined }[];
   styles: Record<string, Record<string, unknown>>;
   config: SheetConfig;
+  /** Pictures placed in the worksheet (Excel only; the PDF does not carry them). */
+  images?: DocImage[];
 }
 
 export interface ExportInfo {

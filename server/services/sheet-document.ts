@@ -15,6 +15,7 @@ import {
 } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
 import { firstPublishedAt, netChangesSince } from './master-changes.js';
+import { listSheetImages } from './sheet-images.js';
 import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
@@ -180,6 +181,12 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     styles,
     config: parseSheetConfig(sheet.config),
     changed,
+    images: await listSheetImages(
+      db,
+      sheetId,
+      columns.map((c) => c.id),
+      docRows.map((r) => r.id),
+    ),
   };
 }
 

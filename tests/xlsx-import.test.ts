@@ -84,13 +84,38 @@ describe('XLSX import', () => {
   it('reports everything it cannot import instead of dropping it silently', async () => {
     const result = await parseWorkbook(await buildWorkbook(), 'test.xlsx', randomUUID);
     const features = result.unsupported.map((u) => u.feature);
-    expect(features).toEqual(expect.arrayContaining(['Images', 'Conditional formatting', 'Comments / notes']));
+    expect(features).toEqual(expect.arrayContaining(['Conditional formatting', 'Comments / notes']));
+    expect(features).not.toContain('Images'); // a picture on the grid is imported now (see the next test)
     const warnings = result.warnings.map((w) => w.message).join('\n');
     expect(warnings).toMatch(/per-word formatting is flattened/);
     expect(warnings).toMatch(/hyperlink/);
     expect(warnings).not.toMatch(/Theme colours/); // default colours are not an approximation
     expect(warnings).toMatch(/Validation on C2 was not imported/); // date rules are not supported
     expect(warnings).toMatch(/formula/);
+  });
+
+  it('imports the pictures of a worksheet with their position and size', async () => {
+    const result = await parseWorkbook(await buildWorkbook(), 'test.xlsx', randomUUID);
+    const pics = result.sheets[0]!.images;
+    expect(pics).toHaveLength(1);
+    expect(pics[0]).toMatchObject({ col: 5, row: 1, colOffset: 0, rowOffset: 0, width: 20, height: 20 });
+    expect(Buffer.from(pics[0]!.bytes).equals(PNG)).toBe(true);
+    expect(result.warnings.map((w) => w.message).join('\n')).toMatch(/1 picture\(s\) will be imported/);
+    expect(result.sheets[1]!.images).toEqual([]);
+  });
+
+  it('measures a picture stretched between two cells with the column widths and row heights of the file', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Drawing');
+    ws.getColumn(1).width = 10; // 75 px
+    ws.getColumn(2).width = 20; // 145 px
+    ws.getRow(1).height = 30; // 40 px
+    ws.getCell('A1').value = 'x';
+    const img = wb.addImage({ buffer: PNG as unknown as ExcelJS.Buffer, extension: 'png' });
+    ws.addImage(img, { tl: { col: 0, row: 0 } as never, br: { col: 2, row: 2 } as never, editAs: 'twoCell' } as never);
+    const out = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+    const result = await parseWorkbook(out, 'two.xlsx', randomUUID);
+    expect(result.sheets[0]!.images[0]).toMatchObject({ col: 0, row: 0, width: 75 + 145, height: 40 + 20 });
   });
 
   it('refuses non-xlsx, corrupt and oversized input with a clear message', async () => {
