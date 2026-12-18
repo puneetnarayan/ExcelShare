@@ -10,6 +10,7 @@ import { formatDateTime } from '@shared/format-datetime';
 import { formatIdle } from '@shared/idle';
 import { ErrorNote } from './ui';
 import { SortTh } from '@/components/ui/SortHeader';
+import { useGroupedList } from '@/components/ui/grouping';
 import { useSort } from '@/lib/use-sort';
 import type { IdleRow } from '@shared/schemas/reports';
 
@@ -91,6 +92,7 @@ export function LiveIdlePage() {
     vendorAt: (r) => (r.lastVendorAt ? new Date(r.lastVendorAt).getTime() : null),
     adminAt: (r) => (r.lastAdminAt ? new Date(r.lastAdminAt).getTime() : null),
   });
+  const grp = useGroupedList('idle', rows, [['Vendor', (r) => r.vendorName], ['File', (r) => r.workbookCode], ['Status', (r) => r.status.replace('_', ' ')]]);
   return (
     <>
       <PageHeader title="Time since last touched" description="For every active vendor file: how long since anyone (vendor or Admin) last worked on it. Longest untouched first." />
@@ -106,12 +108,13 @@ export function LiveIdlePage() {
             <span className="ml-auto">{rows.length} file{rows.length === 1 ? '' : 's'}</span>
           </div>
           <div className="overflow-x-auto">
+            {grp.bar}
             <table className="w-full text-left text-sm" data-testid="idle-table">
               <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
                 <tr>
-                  <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className={th} />
-                  <SortTh label="File" onSort={() => toggle('file')} ariaSort={ariaSort('file')} className={th} />
-                  <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} className={th} />
+                  <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} drag={grp.drag('Vendor')} className={th} />
+                  <SortTh label="File" onSort={() => toggle('file')} ariaSort={ariaSort('file')} drag={grp.drag('File')} className={th} />
+                  <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} drag={grp.drag('Status')} className={th} />
                   <SortTh label="Untouched for" onSort={() => toggle('idle')} ariaSort={ariaSort('idle')} className={th} />
                   <SortTh label="Last by vendor" onSort={() => toggle('vendorAt')} ariaSort={ariaSort('vendorAt')} className={th} />
                   <SortTh label="Last by Admin" onSort={() => toggle('adminAt')} ariaSort={ariaSort('adminAt')} className={th} />
@@ -125,7 +128,7 @@ export function LiveIdlePage() {
                     </td>
                   </tr>
                 )}
-                {rows.map((r) => (
+                {grp.items.map((g) => g.kind === 'group' ? grp.headerRow(g, 6) : ((r) => (
                   <tr key={r.vendorWorkbookId}>
                     <td className={td}>
                       <Link to={`/admin/vendors/${r.vendorId}`}>{r.vendorName}</Link>
@@ -142,7 +145,7 @@ export function LiveIdlePage() {
                     <td className={`${td} text-xs`}>{r.lastVendorAt ? `${formatDateTime(r.lastVendorAt)} (${formatIdle(r.lastVendorAt, now)} ago)` : 'never'}</td>
                     <td className={`${td} text-xs`}>{r.lastAdminAt ? `${formatDateTime(r.lastAdminAt)} (${formatIdle(r.lastAdminAt, now)} ago)` : 'never'}</td>
                   </tr>
-                ))}
+                ))(g.row))}
               </tbody>
             </table>
           </div>

@@ -22,6 +22,8 @@ export interface AppSettings {
   hideAdminColumnTint: boolean;
   /** The Admin sees no changed-cell tints either (the yellow master changes stay). Off by default: the Admin sees every tint. */
   hideAdminTints: boolean;
+  /** Tables can be grouped by dragging a column heading into the bar above them. On by default. */
+  allowGrouping: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -35,6 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hideVendorTints: true,
   hideAdminColumnTint: true,
   hideAdminTints: false,
+  allowGrouping: true,
 };
 
 /** "Noted; Agreed" -> ["noted", "agreed"]: trimmed, lower-cased, without empty or repeated entries. */
@@ -70,6 +73,7 @@ export const appSettingsSchema = z.object({
   hideVendorTints: z.boolean().default(true),
   hideAdminColumnTint: z.boolean().default(true),
   hideAdminTints: z.boolean().default(false),
+  allowGrouping: z.boolean().default(true),
 });
 
 /** Merges a stored (possibly partial or invalid) object over the defaults. */
@@ -87,5 +91,6 @@ export function withDefaults(stored: unknown): AppSettings {
     hideVendorTints: typeof o.hideVendorTints === 'boolean' ? o.hideVendorTints : DEFAULT_SETTINGS.hideVendorTints,
     hideAdminColumnTint: typeof o.hideAdminColumnTint === 'boolean' ? o.hideAdminColumnTint : DEFAULT_SETTINGS.hideAdminColumnTint,
     hideAdminTints: typeof o.hideAdminTints === 'boolean' ? o.hideAdminTints : DEFAULT_SETTINGS.hideAdminTints,
+    allowGrouping: typeof o.allowGrouping === 'boolean' ? o.allowGrouping : DEFAULT_SETTINGS.allowGrouping,
   };
 }

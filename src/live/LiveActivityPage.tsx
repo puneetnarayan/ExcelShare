@@ -10,6 +10,7 @@ import { adminApi, type ActivityItem } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ErrorNote, SelectField, formatDate } from './ui';
 import { SortTh } from '@/components/ui/SortHeader';
+import { useGroupedList } from '@/components/ui/grouping';
 import { useSort, type SortKey } from '@/lib/use-sort';
 
 const STATUS_LABEL: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', SUBMITTED: 'Submitted', REOPENED: 'Changes requested', ACCEPTED: 'Approved' };
@@ -167,6 +168,7 @@ export function LiveActivityPage() {
     ['Remind if not opened', (i) => (i.reminder?.enabled ? i.reminder.days : null)],
   ];
   const { sorted: items, toggle, ariaSort } = useSort(rawItems, Object.fromEntries(columns));
+  const grp = useGroupedList('activity', items, columns.filter(([h]) => ['Vendor', 'Workbook', 'Submission'].includes(h)));
   return (
     <div>
       <PageHeader
@@ -207,19 +209,24 @@ export function LiveActivityPage() {
             <p className="px-3 py-4 text-center text-sm text-navy-500">No vendor workbooks yet. Assign vendors to a master workbook first.</p>
           ) : (
             <div className="overflow-x-auto">
+              {grp.bar}
               <table className="w-full text-left text-sm" data-testid="activity-table">
                 <thead className="bg-navy-50 text-xs uppercase text-navy-600">
                   <tr>
                     {columns.map(([h]) => (
-                      <SortTh key={h} label={h} onSort={() => toggle(h)} ariaSort={ariaSort(h)} className="px-3 py-2 font-medium" />
+                      <SortTh key={h} label={h} onSort={() => toggle(h)} ariaSort={ariaSort(h)} drag={grp.drag(h)} className="px-3 py-2 font-medium" />
                     ))}
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-navy-100">
-                  {items.map((i) => (
-                    <FragmentRow key={i.vendorWorkbookId} item={i} open={openId === i.vendorWorkbookId} onToggle={() => setOpenId(openId === i.vendorWorkbookId ? null : i.vendorWorkbookId)} onSaved={() => data.reload()} />
-                  ))}
+                  {grp.items.map((g) =>
+                    g.kind === 'group' ? (
+                      grp.headerRow(g, columns.length + 1)
+                    ) : (
+                      <FragmentRow key={g.row.vendorWorkbookId} item={g.row} open={openId === g.row.vendorWorkbookId} onToggle={() => setOpenId(openId === g.row.vendorWorkbookId ? null : g.row.vendorWorkbookId)} onSaved={() => data.reload()} />
+                    ),
+                  )}
                 </tbody>
               </table>
             </div>

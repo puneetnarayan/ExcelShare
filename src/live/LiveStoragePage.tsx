@@ -1,5 +1,6 @@
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { SortTh } from '@/components/ui/SortHeader';
+import { useGroupedList } from '@/components/ui/grouping';
 import { useSort } from '@/lib/use-sort';
 import type { NeonProjectUsage, PackageStorageRow, StorageRow } from '@shared/schemas/reports';
 import { Card } from '@/components/ui/Card';
@@ -44,53 +45,61 @@ function NeonProjectsTable({ rows }: { rows: NeonProjectUsage[] }) {
 
 function VendorMbTable({ rows }: { rows: StorageRow[] }) {
   const { sorted, toggle, ariaSort } = useSort(rows, { vendor: (v) => v.name, status: (v) => v.status, mb: (v) => v.bytes });
+  const grp = useGroupedList('storage-vendors', sorted, [['Status', (v) => v.status ?? '—']]);
   return (
+    <>
+    {grp.bar}
     <table className="w-full text-left text-sm" data-testid="by-vendor-mb">
       <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
         <tr>
           <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className={thb} />
-          <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} className={thb} />
+          <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} drag={grp.drag('Status')} className={thb} />
           <SortTh label="MB consumed" onSort={() => toggle('mb')} ariaSort={ariaSort('mb')} className={`${thb} text-right`} />
         </tr>
       </thead>
       <tbody className="divide-y divide-navy-100">
-        {sorted.map((v) => (
+        {grp.items.map((g) => g.kind === 'group' ? grp.headerRow(g, 3) : ((v) => (
           <tr key={v.id}>
             <td className={td}>{v.name} <span className="font-mono text-xs text-navy-500">{v.code}</span></td>
             <td className={td}>{v.status ? <Badge tone={statusTone(v.status)}>{v.status}</Badge> : '—'}</td>
             <td className={`${td} text-right tabular-nums`}>{mb(v.bytes)}</td>
           </tr>
-        ))}
+        ))(g.row))}
         {rows.length === 0 && <tr><td colSpan={3} className="px-3 py-5 text-center text-navy-500">No vendors yet.</td></tr>}
       </tbody>
     </table>
+    </>
   );
 }
 
 function PackageMbTable({ rows }: { rows: PackageStorageRow[] }) {
   const { sorted, toggle, ariaSort } = useSort(rows, { package: (p) => p.name, status: (p) => p.status, master: (p) => p.masterBytes, vendors: (p) => p.vendorBytes, mb: (p) => p.bytes });
+  const grp = useGroupedList('storage-packages', sorted, [['Status', (p) => p.status]]);
   return (
+    <>
+    {grp.bar}
     <table className="w-full text-left text-sm" data-testid="by-package-mb">
       <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
         <tr>
           <SortTh label="Package" onSort={() => toggle('package')} ariaSort={ariaSort('package')} className={thb} />
-          <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} className={thb} />
+          <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} drag={grp.drag('Status')} className={thb} />
           <SortTh label="Master" onSort={() => toggle('master')} ariaSort={ariaSort('master')} className={`${thb} text-right`} />
           <SortTh label="Vendors’ data" onSort={() => toggle('vendors')} ariaSort={ariaSort('vendors')} className={`${thb} text-right`} />
           <SortTh label="MB consumed" onSort={() => toggle('mb')} ariaSort={ariaSort('mb')} className={`${thb} text-right`} />
         </tr>
       </thead>
       <tbody className="divide-y divide-navy-100">
-        {sorted.map((p) => (
+        {grp.items.map((g) => g.kind === 'group' ? grp.headerRow(g, 5) : ((p) => (
           <tr key={p.id}>
             <td className={td}>{p.name} <span className="font-mono text-xs text-navy-500">{p.code}</span></td>
             <td className={td}><Badge tone={statusTone(p.status)}>{p.status}</Badge></td>
             <td className={`${td} text-right tabular-nums`}>{mb(p.masterBytes)}</td><td className={`${td} text-right tabular-nums`}>{mb(p.vendorBytes)}</td><td className={`${td} text-right tabular-nums`}>{mb(p.bytes)}</td>
           </tr>
-        ))}
+        ))(g.row))}
         {rows.length === 0 && <tr><td colSpan={5} className="px-3 py-5 text-center text-navy-500">No packages yet.</td></tr>}
       </tbody>
     </table>
+    </>
   );
 }
 

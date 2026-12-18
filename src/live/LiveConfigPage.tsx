@@ -135,6 +135,15 @@ export function LiveConfigPage() {
             </label>
           </div>
         </Card>
+        <Card title="Tables">
+          <div className="space-y-2 p-3 text-sm">
+            <p className="text-xs text-navy-500">Drag a column heading into the bar above a table to group its rows by that column; drag a second heading to make sub-groups. Untick to switch grouping off in every table.</p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="allow-grouping" checked={form.allowGrouping} onChange={(e) => set('allowGrouping', e.target.checked)} />
+              Allow grouping of tables
+            </label>
+          </div>
+        </Card>
         <div className="flex items-center gap-3">
           {busy && <span className="text-sm text-navy-500">Saving…</span>}
           {saved && !busy && <span data-testid="config-saved" className="text-sm text-emerald-700">Saved. Open workbooks pick up the new settings when they are reloaded.</span>}
