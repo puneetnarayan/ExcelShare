@@ -6,8 +6,9 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 
-import { STAGES, STAGE_COLOUR, filterFlow, focusSelection, inStateText, stageStart, pointsOf, searchFlow, selectFlow, stageOf, type FlowSelection, type Focus } from './flow-model';
+import { STAGES, STAGE_COLOUR, filterFlow, focusSelection, inStateText, stageStart, pointsOf, selectFlow, stageOf, type FlowSelection, type Focus } from './flow-model';
 import { usePageFilterText } from './page-filter-store';
+import { InHeader } from './header-slot';
 import { FlowStats } from './FlowStats';
 import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
@@ -97,36 +98,40 @@ export function LiveFlowPage() {
   const [focus, setFocus] = useState<Focus | null>(null);
   // The statistics panel starts closed so the whole diagram is in view; clicking a package or vendor opens it.
   const [statsOpen, setStatsOpen] = useState(false);
-  const [search, setSearch] = useState('');
   // The header's "Filter this page" box narrows the flow as well (the flow is not made of table rows).
   const pageFilter = usePageFilterText();
-  const sel = useMemo(() => (data ? filterFlow(searchFlow(selectFlow(data, 'package', ''), search), pageFilter) : null), [data, search, pageFilter]);
+  const sel = useMemo(() => (data ? filterFlow(selectFlow(data, 'package', ''), pageFilter) : null), [data, pageFilter]);
   const focusLabel = !focus || !sel ? '' : focus.kind === 'package' ? (sel.packages.find((p) => p.id === focus.id)?.code ?? '') : (sel.files.find((f) => f.vendorId === focus.id)?.vendorName ?? '');
   return (
     <>
-      <PageHeader title="Flow" />
+      <PageHeader
+        title="Flow"
+        compact
+        actions={
+          data && (
+            <button type="button" data-testid="flow-stats-toggle" aria-expanded={statsOpen} onMouseEnter={() => setStatsOpen(true)} onClick={() => setStatsOpen((o) => !o)} className="btn btn-ghost h-7 px-2 text-xs">
+              {statsOpen ? 'Hide statistics ▴' : 'Show statistics ▾'}
+            </button>
+          )
+        }
+      />
+      {/* The live status sits in the top bar, next to "Filter this page". */}
+      {data && (
+        <InHeader>
+          <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-navy-600" data-testid="flow-live" aria-live="polite">
+            <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-red-400' : 'animate-pulse bg-green-500'}`} />
+            {error ? 'Live updates paused' : 'Live'}
+            {updatedAt && <span>· updated {updatedAt.toLocaleTimeString()}</span>}
+            <Button variant="ghost" size="sm" data-testid="flow-refresh" onClick={reload} disabled={loading}>Refresh now</Button>
+          </div>
+        </InHeader>
+      )}
       <ErrorNote message={error} />
       {loading && !data && <Spinner label="Loading flow" />}
       {data && sel && (
-        <div className="space-y-4">
+        <div className="space-y-2">
           <Card>
-            <div className="flex flex-wrap items-end gap-3 p-3">
-              <input type="search" value={search} onChange={(e) => { setSearch(e.target.value); setFocus(null); }} placeholder="Search package, vendor, e-mail" aria-label="Search the flow" data-testid="flow-search" className="h-8 w-72 rounded border border-navy-200 px-2 text-sm" />
-              <div className="flex items-center gap-2 text-[11px] text-navy-600" data-testid="flow-live" aria-live="polite">
-                <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-red-400' : 'animate-pulse bg-green-500'}`} />
-                {error ? 'Live updates paused' : 'Live'}
-                {updatedAt && <span>· updated {updatedAt.toLocaleTimeString()}</span>}
-                <Button variant="ghost" size="sm" data-testid="flow-refresh" onClick={reload} disabled={loading}>Refresh now</Button>
-              </div>
-            </div>
-          </Card>
-          <Card>
-            <div className="flex justify-end px-3 pt-2">
-              <button type="button" data-testid="flow-stats-toggle" aria-expanded={statsOpen} onMouseEnter={() => setStatsOpen(true)} onClick={() => setStatsOpen((o) => !o)} className="btn btn-ghost h-7 px-2 text-xs">
-                {statsOpen ? 'Hide statistics ▴' : 'Show statistics ▾'}
-              </button>
-            </div>
-            <div className="flex flex-col gap-3 p-2 min-[1800px]:flex-row" data-testid="flow-train-section">
+            <div className="flex flex-col gap-2 p-1 min-[1800px]:flex-row" data-testid="flow-train-section">
               <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} /></div>
               {statsOpen && <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />}
             </div>

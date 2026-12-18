@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { useDepartment } from '@/live/department';
 import { GlobalSearch } from './GlobalSearch';
 import { PageFilter } from './PageFilter';
+import { HeaderSlotContext } from './header-slot';
 import { SEARCH_SHORTCUT_LABEL, useSearchShortcut } from './search-shortcut';
 import type { UserRole } from '@shared/constants';
 
@@ -100,6 +101,7 @@ export function AppShell() {
   // Pin = keep it expanded; unpinned it stays a rail and opens (as an overlay) while the pointer is over it.
   const [prefs, setPrefs] = useState<SidebarPrefs>(loadPrefs);
   const [hover, setHover] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const { pathname, search } = useLocation();
   const dept = useDepartment();
   useSearchShortcut();
@@ -114,7 +116,9 @@ export function AppShell() {
     return (
       <div className="min-h-screen bg-navy-50/40">
         <main className="min-w-0 p-1">
-          <Outlet key={dept.epoch} />
+          <HeaderSlotContext.Provider value={headerSlot}>
+            <Outlet key={dept.epoch} />
+          </HeaderSlotContext.Provider>
         </main>
       </div>
     );
@@ -240,7 +244,7 @@ export function AppShell() {
         <header className="flex h-12 items-center justify-between gap-3 border-b border-navy-100 bg-white px-3 shadow-[0_1px_2px_rgb(15_23_42/0.04)] md:px-5">
           <div className="text-sm font-semibold text-navy-900 md:hidden">{deptName} Vendor Management</div>
           <div className="hidden text-sm text-navy-500 md:block">{user.vendor ? `${user.vendor.name} (${user.vendor.code})` : `${deptName} Department`}</div>
-          <div className="flex min-w-0 flex-1 items-center justify-center gap-2"><GlobalSearch /><PageFilter key={pathname} /></div>
+          <div className="flex min-w-0 flex-1 items-center justify-center gap-2"><GlobalSearch /><PageFilter key={pathname} /><div ref={setHeaderSlot} className="flex shrink-0 items-center gap-2" data-testid="header-slot" /></div>
           <div className="flex items-center gap-2">
             <div className="text-right leading-tight">
               <p className="text-[13px] font-medium text-navy-900">{user.displayName}</p>
@@ -259,7 +263,9 @@ export function AppShell() {
           ))}
         </nav>
         <main className="min-w-0 flex-1 px-3 py-3 pb-10 md:px-5">
-          <Outlet key={dept.epoch} />
+          <HeaderSlotContext.Provider value={headerSlot}>
+            <Outlet key={dept.epoch} />
+          </HeaderSlotContext.Provider>
         </main>
       </div>
     </div>
