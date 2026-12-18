@@ -1,5 +1,5 @@
 /** A plain table as an Excel file: bold shaded header (kept in view while scrolling), cell borders, column widths fitted to the text, numbers stored as numbers. */
-export async function buildTableXlsx(sheetName: string, header: string[], rows: string[][]): Promise<Uint8Array> {
+export async function buildTableXlsx(sheetName: string, header: string[], rows: string[][], opts: { headerColor?: string } = {}): Promise<Uint8Array> {
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(sheetName.slice(0, 31), { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -8,7 +8,7 @@ export async function buildTableXlsx(sheetName: string, header: string[], rows: 
   const widths = header.map((h) => longest(h));
   ws.addRow(header).eachCell((cell) => {
     cell.font = { name: 'Calibri', size: 10, bold: true };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF5' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: opts.headerColor ?? 'FFE8EEF5' } };
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     cell.border = border;
   });

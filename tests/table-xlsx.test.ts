@@ -14,4 +14,11 @@ describe('table export', () => {
     expect(ws.getColumn(2).width).toBeGreaterThan(30);
     expect(ws.getCell('A1').font?.bold).toBe(true);
   });
+
+  it('can colour the header', async () => {
+    const bytes = await buildTableXlsx('T', ['A'], [['x']], { headerColor: 'FFF97316' });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes as unknown as ArrayBuffer);
+    expect(wb.getWorksheet('T')!.getCell('A1').fill).toMatchObject({ fgColor: { argb: 'FFF97316' } });
+  });
 });
