@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
-import { focusSelection, selectFlow, selectionOptions, stageOf, summarise, daysBetween, trainStates, searchFlow, vendorsByStage } from '../src/live/flow-model.js';
+import { filterFlow, focusSelection, selectFlow, selectionOptions, stageOf, summarise, daysBetween, trainStates, searchFlow, vendorsByStage } from '../src/live/flow-model.js';
 import { addReviewColumn, reviewColumnState, undoReviewColumn } from '../server/services/review-columns.js';
 import { overlayWorkDates } from '../server/services/work-dates.js';
 import { getSheetDocument } from '../server/services/sheet-document.js';
@@ -95,6 +95,10 @@ describe('search', () => {
   it('finds by vendor, e-mail or package and keeps only the matching rows', () => {
     expect(searchFlow(sel as never, '').files).toHaveLength(2);
     expect(searchFlow(sel as never, 'abb').files.map((f) => f.assignmentId)).toEqual(['a']);
+    // The header's "Filter this page" box: same result for a word, nothing changes when it is empty, OR between words for either.
+    expect(filterFlow(sel as never, '  ').files).toHaveLength(2);
+    expect(filterFlow(sel as never, 'abb').files.map((f) => f.assignmentId)).toEqual(['a']);
+    expect(filterFlow(sel as never, 'zzzz-nothing').files).toHaveLength(0);
     expect(searchFlow(sel as never, 'y@sie').packages.map((p) => p.id)).toEqual(['2']);
     expect(searchFlow(sel as never, 'PKG_2').files.map((f) => f.assignmentId)).toEqual(['b']);
     expect(searchFlow(sel as never, 'nothing').packages).toHaveLength(0);

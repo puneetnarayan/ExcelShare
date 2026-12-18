@@ -1,3 +1,4 @@
+import { matchesSearch, parseSearch } from '../../shared/search-query.js';
 import type { FlowFile, FlowPackage, FlowReport } from '../../shared/schemas/reports.js';
 
 export type FlowBy = 'package' | 'vendor' | 'email';
@@ -233,6 +234,15 @@ export function vendorsByStage(sel: FlowSelection): Record<FileStage, string[]> 
 }
 
 /** Free-text search over a selection: package code/name, vendor code/name or any e-mail address. Empty text keeps everything. */
+/** The header's "Filter this page" box applied to the flow: same words rule as elsewhere (words ANDed, OR between words for either). */
+export function filterFlow(sel: FlowSelection, text: string): FlowSelection {
+  const parsed = parseSearch(text);
+  if (!parsed.groups.some((g) => g.length > 0)) return sel;
+  const pkgHit = new Set(sel.packages.filter((p) => matchesSearch(parsed, `${p.code} ${p.name} ${p.categoryCode} ${p.categoryName} ${p.status}`)).map((p) => p.id));
+  const files = sel.files.filter((f) => pkgHit.has(f.packageId) || matchesSearch(parsed, `${f.vendorCode} ${f.vendorName} ${emailsOf(f).join(' ')}`));
+  const keep = new Set([...pkgHit, ...files.map((f) => f.packageId)]);
+  return { packages: sel.packages.filter((p) => keep.has(p.id)), files };
+}
 export function searchFlow(sel: FlowSelection, text: string): FlowSelection {
   const q = text.trim().toLowerCase();
   if (!q) return sel;

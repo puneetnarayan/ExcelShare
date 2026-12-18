@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { matchesSearch, parseSearch } from '@shared/search-query';
+import { setPageFilterText } from './page-filter-store';
 
 const HIDDEN = 'data-page-filtered';
 
@@ -16,6 +17,11 @@ export function PageFilter() {
   const [value, setValue] = useState('');
   const [counts, setCounts] = useState<{ shown: number; total: number } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPageFilterText(value);
+    return () => setPageFilterText('');
+  }, [value]);
 
   useEffect(() => {
     const main = document.querySelector('main');
