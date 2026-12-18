@@ -6,6 +6,9 @@ import { ErrorNote } from '../ui';
 
 type Action = 'approve' | 'reopen';
 
+/** What the "Push to vendor" window already says when it opens (the Admin can change it). */
+export const PUSH_TO_VENDOR_MESSAGE = 'Please update and send back';
+
 /** Approve / request changes (SUBMITTED) or reopen (ACCEPTED) for one vendor workbook, with an optional or required comment. */
 export function ReviewActions({ workbookId, status, size = 'sm', onDone, rows, alwaysShow }: { workbookId: string; status: string; size?: 'sm' | 'md'; onDone: (message: string) => void; rows?: { closed: number; total: number }; alwaysShow?: boolean }) {
   const [action, setAction] = useState<Action | null>(null);
@@ -47,7 +50,10 @@ export function ReviewActions({ workbookId, status, size = 'sm', onDone, rows, a
             Approve
           </Button>
         )}
-        <Button size={size} variant="secondary" data-testid="review-reopen" icon={false} disabled={!reviewable} title={reviewable ? undefined : 'Available once the vendor has submitted.'} onClick={() => setAction('reopen')}>
+        <Button size={size} variant="secondary" data-testid="review-reopen" icon={false} disabled={!reviewable} title={reviewable ? undefined : 'Available once the vendor has submitted.'} onClick={() => {
+            setComment(status === 'SUBMITTED' ? PUSH_TO_VENDOR_MESSAGE : '');
+            setAction('reopen');
+          }}>
           {status === 'ACCEPTED' ? 'Reopen' : 'Push to vendor'}
         </Button>
       </span>

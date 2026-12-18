@@ -104,3 +104,23 @@ describe('paintReviewColumns centring (downloaded Excel)', () => {
     expect(at(2).ht).toBeUndefined();
   });
 });
+
+describe('compare view editing', () => {
+  it('lets the Admin edit the vendor answers, vendor comments and Admin comments (not the master content)', () => {
+    const c = comparison(true);
+    c.grid[0]!.added = [
+      { columnId: 'vc', kind: 'vendor', header: 'Vendor comment dt: {{date}}', forVendors: null, dates: [''] },
+      { columnId: 'rev', kind: 'admin', header: 'JSW comments dt: {{date}}', forVendors: null, dates: [''] },
+    ];
+    c.grid[0]!.rows[0]!.added = [[{ v: 'We agree', ver: 3 }], [{ v: 'Please recheck', ver: 1 }]];
+    c.grid[0]!.rows[0]!.vendors = [[{ v: 'Price 10', header: 'Price', columnId: 'price', ver: 2, editable: true }, { v: 'Locked text', header: 'Spec', columnId: 'spec', ver: 0, editable: false }]];
+    const { targets, docs } = buildCompareDocs(c, 4, true);
+    const kinds = new Map([...targets].map(([k, t]) => [k, `${t.kind}:${t.columnId}:${t.ver}`]));
+    // block = [Spec (locked), Price, vendor comment, Admin review] after the frozen column; the data row is row 2
+    expect([...kinds.values()].sort()).toEqual(['admin:rev:1', 'answer:price:2', 'vendor:vc:3']);
+    const spec = docs[0]!.cells.find((x) => x.v === 'Locked text')!;
+    expect(targets.has(`s1|${spec.r}|${spec.c}`)).toBe(false); // master content is not editable here
+    expect(targets.has('s1|2|0')).toBe(false); // the frozen identifier column
+  });
+});
+

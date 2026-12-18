@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { adminApi } from '@/lib/admin-api';
 import { exportVendorWorkbook } from '@/lib/export/run';
@@ -38,6 +38,17 @@ export function EmailExcelDialog({ vendorWorkbookId, vendorLabel, onClose }: { v
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
+
+  // The confirmation closes the window by itself two seconds after the file was sent.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    if (!done) return;
+    const t = window.setTimeout(() => closeRef.current(), 2000);
+    return () => window.clearTimeout(t);
+  }, [done]);
 
   async function send() {
     const list = to.split(/[,;\s]+/).filter(Boolean);

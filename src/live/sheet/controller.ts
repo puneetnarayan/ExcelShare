@@ -198,6 +198,11 @@ function readableTint(hex: string, whiteLevel = 1): string {
 export class SheetController {
   /** Texts centred in their cell (Config), lower-case. */
   private centerWords: string[] = [];
+  /**
+   * Cells that are centred because of the rule (the text is "Point closed" or one of the Config texts), as `${sheet id}|${row}|${column}`.
+   * When such a cell later holds any other text it goes back to normal (left) alignment; cells the master centred on purpose are never touched.
+   */
+  private ruleCentred = new Set<string>();
   private adminColour = '#fed7aa';
   private vendorColour = '#c7eef4';
   private univer: any;
@@ -293,6 +298,7 @@ export class SheetController {
     this.hideAdminColumnTint = appSettings.hideAdminColumnTint;
     this.hideAdminTints = appSettings.hideAdminTints;
     docs = docs.map((d) => normaliseDocument(d, this.centerWords));
+    for (const d of docs) for (const c of d.cells) if (isOkWord(c.v) || isCenterText(c.v, this.centerWords)) this.ruleCentred.add(`${d.sheetId}|${c.r}|${c.c}`);
     markStage('settings');
     const restored = await this.openDocuments(docs, vendorVersions);
     if (this.destroyed) return;
@@ -874,7 +880,9 @@ export class SheetController {
           // What the cell says now: typed text (also when the edit came back as rich text) or the value; ")P" already became "Point closed".
           const val = isOkShorthand(typed) ? OK_TEXT : (typed ?? cell.v);
           const added = !!(colMeta?.adminReview || colMeta?.vendorComment);
+          const ruleKey = `${this.states.get(sid)?.dbId ?? sid}|${rk}|${ck}`;
           if (isOkWord(val)) {
+            this.ruleCentred.add(ruleKey);
             // "Point closed" is light green and centred wherever it is, typed or entered with the shortcut.
             if (!sameColour(range.getBackground?.(), OK_BG)) range.setBackground(OK_BG);
             if (!sameColour(this.rawStyle(sid, Number(rk), Number(ck))?.cl?.rgb, TEXT_ON_FILL)) range.setFontColor(TEXT_ON_FILL);
@@ -889,8 +897,12 @@ export class SheetController {
           } else if (String(range.getBackground?.() ?? '').toLowerCase() === OK_BG) range.setBackground('#ffffff');
           // A text listed in Config ("Noted", "Agreed", ...) is centred as soon as it is entered.
           if (!isOkWord(val) && isCenterText(val, this.centerWords)) {
+            this.ruleCentred.add(ruleKey);
             if (range.getHorizontalAlignment?.() !== 'center') range.setHorizontalAlignment('center');
             if (range.getVerticalAlignment?.() !== 'middle') range.setVerticalAlignment('middle');
+          } else if (!isOkWord(val) && this.ruleCentred.delete(ruleKey)) {
+            // Any other text (also "Noted" with something added to it) is formatted by the Config rule: only the listed texts are centred.
+            if (range.getHorizontalAlignment?.() === 'center') range.setHorizontalAlignment('left');
           }
         }
       }
@@ -2267,6 +2279,9 @@ export class SheetController {
         if (targets.length > 0 && targets.every((t) => this.o.reviewCells!.isEditable(sheetId, t.r, t.c))) return; // only review cells: allowed
         return cancel('Only the Admin review column can be edited here.');
       }
+      // Bulk copy / paste into the Admin's cells: the paste itself may start, but every change it makes is checked cell by cell above
+      // (a change that touches any cell that is not editable is cancelled as a whole).
+      if (this.o.reviewCells && /^sheet\.command\.(paste|cut)/.test(id)) return;
       if (/set-range-values|clear-selection|paste|cut|delete|insert|remove|move|merge/.test(id)) return cancel('This workbook is read-only.');
       return;
     }

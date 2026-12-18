@@ -20,9 +20,15 @@ export const timeStamp = (d = new Date()): string => {
   return `${p(d.getHours())}-${p(d.getMinutes())}`;
 };
 
-/** <department>_<what>_<YYYY-MM-DD>_<hh-mm>.<ext>: the department (when known) first, the date and time last. */
+/** The moment as yyyymmdd_hhmm (sorts in time order; no colon, which a file name cannot hold on Windows). */
+export const compactStamp = (d = new Date()): string => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+};
+
+/** yyyymmdd_hhmm_<department>_<package>_<vendor>.<ext>: the date and time first, then the parts that say what the file is (empty ones are left out). */
 export const exportFileName = (parts: string[], format: ExportFormat, date = new Date()): string =>
-  `${parts.map(safePart).filter(Boolean).join('_')}_${fileStamp(date)}_${timeStamp(date)}.${format}`;
+  `${[compactStamp(date), ...parts.filter((p) => p.trim() !== '').map(safePart)].join('_')}.${format}`;
 
 /** Excel sheet names: max 31 characters, none of []:*?/\ , unique ignoring case. */
 export function excelSheetNames(names: string[]): string[] {

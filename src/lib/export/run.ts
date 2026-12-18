@@ -3,6 +3,7 @@ import { normaliseDocument, type LoadedDocument } from '@/live/sheet/adapter';
 import { parseCenterTexts } from '../../../shared/schemas/settings.js';
 import { ensureSettings } from '@/lib/app-settings';
 import { formatDateTime } from '../../../shared/format-datetime.js';
+import { vendorize } from '../../../shared/vendor-name.js';
 import type { Comparison } from '../../../shared/schemas/comparison.js';
 import { adminApi } from '../admin-api';
 import { api } from '../api';
@@ -85,7 +86,11 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     sheets: docs.map((d) => {
       const x = d.document;
       const base = normaliseDocument({ sheetId: x.masterSheetId, name: x.name, revision: 0, columns: x.columns, rows: x.rows, cells: x.cells, styles: x.styles as never, config: x.config } as never, parseCenterTexts(settings.centerTexts));
-      return { ...(paintReviewColumns(base, { vendor: settings.vendorColour, admin: settings.adminColour }, parseCenterTexts(settings.centerTexts)) as object), sheetId: x.masterSheetId } as never;
+      const painted = paintReviewColumns(base, { vendor: settings.vendorColour, admin: settings.adminColour }, parseCenterTexts(settings.centerTexts));
+      // Wherever the heading rows say "vendor" the file says this vendor's own name instead.
+      const head = Math.max(1, painted.config.freezeRows || 0);
+      const cells = painted.cells.map((c) => (c.r < head && typeof c.v === 'string' ? { ...c, v: vendorize(c.v, workbook.vendorName ?? '') } : c));
+      return { ...(painted as object), cells, sheetId: x.masterSheetId } as never;
     }),
   };
   // The vendor's own Excel file keeps the app's locks: only the cells the vendor may edit stay unlocked (nothing when frozen / submitted).
@@ -97,7 +102,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
     // Like the vendor's own download: once the workbook is submitted or approved nothing in it can be edited.
     withLocks = { ...withLocks, protect: { canEdit: !['SUBMITTED', 'ACCEPTED'].includes(workbook.status), ...(password ? { password } : {}) } };
   }
-  return finish(await build(format, data, withLocks), [...(workbook.departmentName ? [workbook.departmentName] : []), workbook.code], format, 'vendor_workbook', id, as !== 'vendor', deliver);
+  return finish(await build(format, data, withLocks), [workbook.departmentName ?? '', workbook.packageName ?? '', workbook.vendorName ?? ''], format, 'vendor_workbook', id, as !== 'vendor', deliver);
 }
 
 export async function exportComparison(cmp: Comparison, format: ExportFormat, options: ComparisonExportOptions, exportedBy?: string): Promise<string> {

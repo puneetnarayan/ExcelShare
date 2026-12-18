@@ -97,6 +97,18 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
     }, () => undefined);
   };
   const locked = status === 'SUBMITTED' || status === 'ACCEPTED';
+  // After the import (or after a saved submission date) the window closes by itself two seconds later. When there is a message for the
+  // vendor to copy it stays open, so the message is not lost.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  const finished = (done !== null && !done.message) || savedAs !== null;
+  useEffect(() => {
+    if (!finished) return;
+    const t = window.setTimeout(() => closeRef.current(), 2000);
+    return () => window.clearTimeout(t);
+  }, [finished]);
   const needDate = markSubmitted && !locked && !filledOn;
   const saveLater = async () => {
     if (!laterDate) return;

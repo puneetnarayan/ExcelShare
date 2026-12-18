@@ -35,9 +35,12 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
       .from(vendorResponses)
       .where(and(eq(vendorResponses.vendorSheetId, vendorSheetId), notHeadingEcho))
       .groupBy(vendorResponses.masterRowId),
-    db.select({ at: submissions.submittedAt, reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, vendorWorkbookId)).orderBy(asc(submissions.submittedAt)),
+    db.select({ at: submissions.submittedAt, madeAt: submissions.createdAt, reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, vendorWorkbookId)).orderBy(asc(submissions.roundNumber)),
   ]);
-  const submitTimes = subs.map((s) => s.at.getTime());
+  // A submission has two times: when it was MADE (used to tell which submission carried a piece of work) and the date it SHOWS
+  // (the date the Admin typed when importing a returned Excel file, which can be days before the import wrote the answers).
+  const submitMade = subs.map((s) => ({ made: s.madeAt.getTime(), shown: s.at.getTime() }));
+  const submitDate = (from: number): number | undefined => submitMade.find((s) => s.made >= from)?.shown;
   const reviewTimes = subs.flatMap((s) => { const t = (s.reopenedAt ?? s.reviewedAt)?.getTime(); return t === undefined ? [] : [t]; }).sort((a, b) => a - b);
   const masterAt = new Map(columns.map((c) => [c.id, c.changedAt ? new Date(c.changedAt).getTime() : 0]));
   // An added column's date is looked up from when the column was CREATED: its "changed at" also moves when the column is shifted or restyled
@@ -47,7 +50,7 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
     const w = work.get(item.id);
     const master = item.changedAt ? new Date(item.changedAt).getTime() : 0;
     if (w === undefined || w < master) return item;
-    const submittedAt = submitTimes.find((t) => t >= w);
+    const submittedAt = submitDate(w);
     return submittedAt !== undefined ? { ...item, changedAt: new Date(submittedAt).toISOString(), changedKind: 'submitted' } : { ...item, changedAt: new Date(w).toISOString(), changedKind: 'changed' };
   };
   const colWork = new Map(byCol.map((r) => [r.id, new Date(r.at).getTime()]));
@@ -71,7 +74,7 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
       // Text saved after the last submission (a late edit, or the Admin working in the vendor's file) must not blank the date: fall back to
       // the first submission made after the column was added.
       // Written but not yet submitted: the date is when it was written, so it shows straight away (it becomes the submission date once submitted).
-      at = submitTimes.find((t) => t >= Math.max(written ?? 0, added)) ?? (written !== undefined && written >= added ? written : submitTimes.find((t) => t >= added));
+      at = submitDate(Math.max(written ?? 0, added)) ?? (written !== undefined && written >= added ? written : submitDate(added));
     }
     const date = at !== undefined ? stampText(new Date(at), settings) : '';
     return { ...c, header: c.header.replace(/\{\{\s*date\s*\}\}/gi, date).replace(/\s+$/, '') };

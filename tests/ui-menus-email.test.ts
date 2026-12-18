@@ -244,6 +244,8 @@ describe('Excel-style comparison grid', () => {
     expect(g.frozenFallback).toBe(false);
     const row = g.rows.find((r) => r.frozen[0] === 'Cable')!;
     expect(row.vendors[0]!.map((c) => c.v)).toEqual(['a', 'c', 'd', 'e']); // up to 5 are sent; the page shows the last N (1-5)
+    // every cell says which column it is and its response version, so the Admin can correct it in the comparison
+    expect(row.vendors[0]!.every((c) => typeof c.columnId === 'string' && c.ver === 0 && typeof c.editable === 'boolean')).toBe(true);
   });
 });
 

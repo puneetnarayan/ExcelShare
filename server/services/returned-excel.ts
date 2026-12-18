@@ -1,3 +1,4 @@
+import { vendorize } from '../../shared/vendor-name.js';
 import { isHeadingEcho } from '../../shared/heading-echo.js';
 import type { CellScalar } from '../../shared/cell-values.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
@@ -119,6 +120,7 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
   if (input.workbookId !== wb.id) throw conflict('This Excel file was made for a different vendor workbook. Upload it on that workbook instead.');
   if (input.apply) assertTestCodeForChange(wb.code, 'workbook');
   const [v] = await db.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, wb.vendorId)).limit(1);
+  const vendorName = v?.name ?? '';
 
   const issues: ReturnedIssue[] = [];
   const add = (i: ReturnedIssue) => {
@@ -157,9 +159,12 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
     const keyCols = [...new Set(fileCols.filter((c): c is number => c !== undefined && doc.columns[c]!.owner === 'MASTER' && !doc.columns[c]!.vendorComment && !doc.columns[c]!.adminReview))];
     const fileColOf = new Map<number, number>();
     fileCols.forEach((c, fc) => c !== undefined && fileColOf.set(c, fc));
+    // The heading rows of the file say the vendor's name where the app's text says "vendor" (see vendorize); compare them the same way.
+    const headRows = Math.max(1, doc.config.freezeRows || 0);
+    const shownText = (r: number, v: CellScalar | undefined): CellScalar | undefined => (r < headRows && typeof v === 'string' ? vendorize(v, vendorName) : v);
     const docVal = (r: number, c: number): string => {
       const cell = cellByPos.get(`${r}|${c}`);
-      return cell && !cell.f && !(typeof cell.v === 'string' && isHeadingEcho(cell.v)) ? norm(cell.v) : '';
+      return cell && !cell.f && !(typeof cell.v === 'string' && isHeadingEcho(cell.v)) ? norm(shownText(r, cell.v)) : '';
     };
     const docKey = (r: number): string[] => keyCols.map((c) => docVal(r, c));
     const fileKey = (vals: CellScalar[]): string[] => keyCols.map((c) => norm(vals[fileColOf.get(c)!] ?? null));
@@ -199,7 +204,7 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
         const cell = cellByPos.get(`${r}|${c}`);
         const access = effectiveCellAccess(col, row, cell?.p ?? null);
         const fileValue = fr.values[fileCol] ?? null;
-        const now = cell && !(typeof cell.v === 'string' && isHeadingEcho(cell.v)) ? cell.v : null;
+        const now = cell && !(typeof cell.v === 'string' && isHeadingEcho(cell.v)) ? (shownText(r, cell.v) ?? null) : null;
         if (norm(fileValue) === norm(now)) return;
         // The Admin (JSW) column is meant to be written by an authorised JSW person, also on a file the vendor returned: it is imported, not reported as locked.
         if (!access.editable && !col.adminReview) {

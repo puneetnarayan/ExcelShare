@@ -164,12 +164,12 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const wbIds = picked.map((r) => r.vendorWorkbookId);
   const latest = new Map<string, ComparisonVendor['submission']>();
   const sheetIdByWbSheet = new Map<string, string>(); // `${vendorWorkbookId}|${masterSheetId}` -> vendor_sheet id
-  const submitTimes = new Map<string, number[]>(); // vendor workbook -> submission times, oldest first
+  const submitTimes = new Map<string, { made: number; shown: number }[]>(); // vendor workbook -> submissions (made = when it happened, shown = the date it shows), oldest first
   const reviewTimes = new Map<string, number[]>(); // vendor workbook -> times the Admin approved / asked for changes, oldest first
   const responsesBySheet = new Map<string, Map<string, { value: CellScalar; version: number; at: number }>>(); // vendor_sheet id -> `${row}|${col}`
   if (wbIds.length) {
     const subs = await db.select().from(submissions).where(inArray(submissions.vendorWorkbookId, wbIds)).orderBy(desc(submissions.roundNumber));
-    for (const s of [...subs].reverse()) submitTimes.set(s.vendorWorkbookId, [...(submitTimes.get(s.vendorWorkbookId) ?? []), s.submittedAt.getTime()]);
+    for (const s of [...subs].reverse()) submitTimes.set(s.vendorWorkbookId, [...(submitTimes.get(s.vendorWorkbookId) ?? []), { made: s.createdAt.getTime(), shown: s.submittedAt.getTime() }]);
     for (const s of [...subs].reverse()) {
       const at = (s.reopenedAt ?? s.reviewedAt)?.getTime();
       if (at !== undefined) reviewTimes.set(s.vendorWorkbookId, [...(reviewTimes.get(s.vendorWorkbookId) ?? []), at]);
@@ -234,7 +234,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       const from = Math.max(work, added);
       const subs = submitTimes.get(p.vendorWorkbookId) ?? [];
       // Written but not yet submitted: the date is when it was written, so it shows straight away.
-      const at = subs.find((t) => t >= from) ?? (work > 0 && work >= added ? work : subs.find((t) => t >= added));
+      const at = subs.find((x) => x.made >= from)?.shown ?? (work > 0 && work >= added ? work : subs.find((x) => x.made >= added)?.shown);
       return at === undefined ? '' : stampText(new Date(at), settings);
     };
     // An Admin column's date is when the Admin approved / asked for changes on that vendor's submission (empty until then).
@@ -295,7 +295,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
           if (isEmpty(value as CellScalar)) continue;
           const hist = lastBy.get(`${p.vendorWorkbookId}|${row.id}|${col.id}`);
           const fromVendor = !!resp && !!hist?.vendor;
-          const cell: ComparisonGridCell = { v: value, header: col.header || `Column ${c + 1}`, s: useStyle(m?.s), byAdmin: !fromVendor };
+          const cell: ComparisonGridCell = { v: value, header: col.header || `Column ${c + 1}`, s: useStyle(m?.s), byAdmin: !fromVendor, columnId: col.id, ver: resp?.version ?? 0, editable: access.editable };
           if (masterChangedByWb.get(p.vendorWorkbookId)?.has(`${sheet.id}|${row.id}|${col.id}`)) cell.changed = true;
           if (access.editable && hist && hist.at > since) cell.edited = true;
           found.push(cell);

@@ -37,8 +37,9 @@ const data = (): WorkbookExport => ({ info: { title: 'PLC master', facts: [['Wor
 
 describe('Phase 8: file names', () => {
   it('builds clear, safe names', () => {
-    expect(exportFileName(['BHQ_PLC_ABB'], 'xlsx', new Date(2026, 11, 5, 14, 7))).toBe('BHQ_PLC_ABB_2026-12-05_14-07.xlsx');
-    expect(exportFileName(['BHQ PLC', 'vendor comparison'], 'pdf', new Date(2026, 0, 9, 9, 5))).toBe('BHQ_PLC_vendor_comparison_2026-01-09_09-05.pdf');
+    expect(exportFileName(['BHQ_PLC_ABB'], 'xlsx', new Date(2026, 11, 5, 14, 7))).toBe('20261205_1407_BHQ_PLC_ABB.xlsx');
+    expect(exportFileName(['BHQ', 'PLC package', 'ABB Ltd', ''], 'xlsx', new Date(2026, 10, 4, 9, 5))).toBe('20261104_0905_BHQ_PLC_package_ABB_Ltd.xlsx');
+    expect(exportFileName(['BHQ PLC', 'vendor comparison'], 'pdf', new Date(2026, 0, 9, 9, 5))).toBe('20260109_0905_BHQ_PLC_vendor_comparison.pdf');
     expect(exportFileName(['../../etc/passwd'], 'xlsx', new Date(2026, 0, 1))).not.toContain('/');
   });
   it('makes Excel-legal unique sheet names', () => {
@@ -297,3 +298,14 @@ describe('vendor Excel: no id column, rows matched by their locked content', () 
     expect(fileToDoc).toEqual([0, 1, 3, null]);
   });
 });
+
+describe('vendor name in the headings', () => {
+  it('replaces the whole word "vendor", any case, and leaves other words alone', async () => {
+    const { vendorize } = await import('../shared/vendor-name.js');
+    expect(vendorize('Vendor comment\ndt: 04-11-2026', 'Schneider')).toBe('Schneider comment\ndt: 04-11-2026');
+    expect(vendorize('the vendor said VENDOR; vendors stay', 'ABB')).toBe('the ABB said ABB; vendors stay');
+    expect(vendorize('Vendor comment', '$& Ltd')).toBe('$& Ltd comment');
+    expect(vendorize('Vendor comment', '  ')).toBe('Vendor comment');
+  });
+});
+

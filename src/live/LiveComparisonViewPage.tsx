@@ -10,7 +10,7 @@ import { errorMessage, useLoad } from '@/lib/use-load';
 import { ApiError } from '@/lib/api';
 import { useAppSettings } from '@/lib/app-settings';
 import { AddColumnDialog } from './AddColumnDialog';
-import { buildCompareDocs, reviewFill, type ReviewTarget } from './compare-docs';
+import { GREEN_BG, buildCompareDocs, isClosedText, reviewFill, type ReviewTarget } from './compare-docs';
 import { adminVendorApi } from './vendor-api';
 import { useUnsavedGuard } from './editor/use-unsaved-guard';
 import type { SheetController } from './sheet/controller';
@@ -69,7 +69,8 @@ export function LiveComparisonViewPage() {
         const v = res.result.versions[0]?.version;
         if (v !== undefined) t.ver = v;
         const [sheetId, r, c] = key.split('|') as [string, string, string];
-        ctrl.current?.setCellFill(sheetId, Number(r), Number(c), reviewFill(value, palette.admin));
+        // Only the added columns are coloured by what is written in them; a vendor's own answer keeps its look.
+        if (t.kind !== 'answer') ctrl.current?.setCellFill(sheetId, Number(r), Number(c), t.kind === 'vendor' ? (isClosedText(value) ? GREEN_BG : value === null || value === '' ? '#ffffff' : palette.vendor) : reviewFill(value, palette.admin));
       }
       setSave({ phase: 'saved' });
       reload(); // refreshes the counts in the Review panel

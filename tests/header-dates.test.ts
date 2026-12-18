@@ -51,7 +51,7 @@ describe('header dates and locks', () => {
     expect(doc.columns[0]).toMatchObject({ changedAt: '2026-03-01T00:00:00.000Z', changedKind: 'changed' });
     expect(doc.rows[0]).toMatchObject({ changedAt: '2026-03-01T00:00:00.000Z', changedKind: 'changed' });
 
-    await db.insert(s.submissions).values({ vendorWorkbookId: wbId, roundNumber: 1, status: 'SUBMITTED', syncedVersion: 0, submittedBy: abb.id, submittedAt: D('2026-03-05T00:00:00Z') });
+    await db.insert(s.submissions).values({ vendorWorkbookId: wbId, roundNumber: 1, status: 'SUBMITTED', syncedVersion: 0, submittedBy: abb.id, submittedAt: D('2026-03-05T00:00:00Z'), createdAt: D('2026-03-05T00:00:00Z') });
     doc = await getVendorSheetDocument(db, abb, wbId, g.sheet.id);
     expect(doc.columns[0]).toMatchObject({ changedAt: '2026-03-05T00:00:00.000Z', changedKind: 'submitted' });
     expect(doc.rows[0]).toMatchObject({ changedAt: '2026-03-05T00:00:00.000Z', changedKind: 'submitted' });
@@ -60,7 +60,7 @@ describe('header dates and locks', () => {
     await db.update(s.vendorResponses).set({ updatedAt: D('2026-03-10T00:00:00Z') });
     doc = await getVendorSheetDocument(db, abb, wbId, g.sheet.id);
     expect(doc.columns[0]).toMatchObject({ changedAt: '2026-03-10T00:00:00.000Z', changedKind: 'changed' });
-    await db.insert(s.submissions).values({ vendorWorkbookId: wbId, roundNumber: 2, status: 'SUBMITTED', syncedVersion: 0, submittedBy: abb.id, submittedAt: D('2026-03-12T00:00:00Z') });
+    await db.insert(s.submissions).values({ vendorWorkbookId: wbId, roundNumber: 2, status: 'SUBMITTED', syncedVersion: 0, submittedBy: abb.id, submittedAt: D('2026-03-12T00:00:00Z'), createdAt: D('2026-03-12T00:00:00Z') });
     doc = await getVendorSheetDocument(db, abb, wbId, g.sheet.id);
     expect(doc.columns[0]).toMatchObject({ changedAt: '2026-03-12T00:00:00.000Z', changedKind: 'submitted' });
   });

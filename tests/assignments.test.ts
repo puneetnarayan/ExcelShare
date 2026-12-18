@@ -499,7 +499,7 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...parsed, apply: false })).status).toBeGreaterThanOrEqual(400);
 
     const { stampText } = await import('../shared/stamp.js');
-    const filled1 = new Date(Date.now() + 60_000).toISOString(); // after the column was added, as in real life
+    const filled1 = new Date(Date.now() - 3 * 86_400_000).toISOString(); // the vendor filled the file days before it was uploaded: that date must show, not today's
     const filled2 = new Date(Date.now() + 3_600_000).toISOString();
     expect((await post(true, { markSubmitted: true })).status).toBe(422); // the date the vendor filled it is required
     expect((await post(false)).status).toBe(200); // nothing was imported by the refused call

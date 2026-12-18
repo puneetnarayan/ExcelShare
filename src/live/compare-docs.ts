@@ -60,6 +60,8 @@ export interface ReviewTarget {
   rowId: string;
   columnId: string;
   ver: number;
+  /** Which cell it is: an Admin column, a vendor comment column, or one of the vendor's own answers. */
+  kind?: 'admin' | 'vendor' | 'answer';
 }
 export interface CompareBuild {
   docs: LoadedDocument[];
@@ -200,6 +202,8 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           else if (cell.changed) bg = CHANGED_BG;
           else if (rv && cell.edited) bg = EDITED_BG; // stays coloured after the Admin has added a review
           cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg }, cl: { rgb: '#000000' } } : {}), ...(last && !rv ? { bl: 1 } : {}) }) });
+          // The Admin may correct a vendor's own answer here too: it is saved into that vendor's workbook.
+          if (cell.columnId && cell.editable && r.rowId) targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: cell.columnId, ver: cell.ver ?? 0, kind: 'answer' });
         }
         addedOf[vi]!.forEach((ak, j) => {
           const col = added[ak]!;
@@ -213,8 +217,8 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           lines = Math.max(lines, linesFor(t, widths[ci]!));
           const fill = col.kind === 'admin' ? reviewFill(cell.v, palette.admin) : isClosedText(cell.v) ? GREEN_BG : t === '' ? '#ffffff' : palette.vendor;
           cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: fill }, cl: { rgb: '#000000' }, bl: 1 }) });
-          // Every Admin column of a vendor can be written in here; it is saved into that vendor's workbook.
-          if (col.kind === 'admin' && r.rowId) targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: col.columnId, ver: cell.ver });
+                    // The Admin can write in every added column (Admin or vendor comments): it is saved into that vendor's workbook.
+          if (r.rowId) targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: col.columnId, ver: cell.ver, kind: col.kind });
         });
       }
       heights.push(Math.max(24, lines * LINE_H + 8));
