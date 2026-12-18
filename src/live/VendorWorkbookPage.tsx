@@ -228,6 +228,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               readOnly={!workbook.canEdit}
               saveLabel={admin ? 'Save' : 'Save draft'}
               toolbarLeading={
+                <>
                 <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
                   <p className="text-xs text-navy-500">
                     <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
@@ -267,6 +268,11 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     </>
                   )}
                 </PageMenu>
+                <span className="max-w-[28rem] truncate text-sm font-semibold text-navy-900" data-testid="workbook-identity" title={`${workbook.packageCode} · ${workbook.vendorName ?? ''}`}>
+                  <span className="font-mono">{workbook.packageCode}</span>
+                  {workbook.vendorName ? <> · {workbook.vendorName}</> : null}
+                </span>
+                </>
               }
               toolbarActions={
                 admin ? (
