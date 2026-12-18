@@ -33,7 +33,7 @@ export function AssignmentEmails({ assignment, inline = false }: { assignment: C
   return (
     <div className={inline ? 'flex flex-wrap gap-x-3' : undefined}>
       <Line label="To" emails={to} />
-      <Line label="Cc" emails={cc} />
+      {!inline && <Line label="Cc" emails={cc} />}
     </div>
   );
 }
