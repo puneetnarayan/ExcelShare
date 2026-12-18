@@ -155,11 +155,13 @@ export function LiveCategoriesPage() {
                               {allotted.map((a) => (
                                 <li key={a.assignmentId} className="flex items-start gap-1.5 py-1.5">
                                   <div className="min-w-0 flex-1">
-                                    <p className="text-sm">
+                                    <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
+                                      <p>
                                       <span className="font-medium">{a.vendorName}</span> <span className="font-mono text-xs text-navy-500">{a.vendorCode}</span>
                                       {a.frozen && <span className="ml-1 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">Frozen</span>}
-                                    </p>
-                                    <AssignmentEmails assignment={a} />
+                                      </p>
+                                      <AssignmentEmails assignment={a} inline />
+                                    </div>
                                   </div>
                                   {a.vendorWorkbookId && <ExcelPasswordButton vendorWorkbookId={a.vendorWorkbookId} vendorLabel={`${a.vendorName} ${a.vendorWorkbookCode ?? ''}`.trim()} has={!!a.hasExcelPassword} onChanged={() => setConnKey((k) => k + 1)} />}
                                   <IconButton

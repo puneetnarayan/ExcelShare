@@ -26,12 +26,12 @@ function Line({ label, emails }: { label: string; emails: string[] }) {
 }
 
 /** E-mail ids of the persons allotted a package to one vendor (To, Cc). */
-export function AssignmentEmails({ assignment }: { assignment: ConnectionAssignment | undefined }) {
+export function AssignmentEmails({ assignment, inline = false }: { assignment: ConnectionAssignment | undefined; inline?: boolean }) {
   if (!assignment) return <span className="text-navy-500">—</span>;
   const { to, cc } = assignmentEmails(assignment);
   if (to.length === 0 && cc.length === 0) return <span className="text-navy-500">No e-mail set</span>;
   return (
-    <div>
+    <div className={inline ? 'flex flex-wrap gap-x-3' : undefined}>
       <Line label="To" emails={to} />
       <Line label="Cc" emails={cc} />
     </div>
