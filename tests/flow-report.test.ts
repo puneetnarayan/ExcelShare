@@ -194,7 +194,7 @@ describe('{{date}} in the added columns', () => {
     const wb = graph.workbooks[0]!;
     const [vs] = await db.select().from(s.vendorSheets).where(eq(s.vendorSheets.vendorWorkbookId, wb.id));
     const before = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
-    expect(before.columns.find((c) => c.vendorComment)!.header).toBe('Vendor comment dt:'); // not submitted yet: no date
+    expect(before.columns.find((c) => c.vendorComment)!.header).toBe('ABB comment dt:'); // not submitted yet: no date
     const row = doc.rows[0]!;
     await db.insert(s.vendorResponses).values({ vendorSheetId: vs!.id, masterSheetId: graph.sheet.id, masterRowId: row.id, masterColumnId: vCol.id, value: 'ok', updatedBy: basics.abbUser.id });
     await db.insert(s.submissions).values({ vendorWorkbookId: wb.id, roundNumber: 1, status: 'SUBMITTED', syncedVersion: 1, submittedBy: basics.abbUser.id, submittedAt: new Date(Date.now() + 60_000) });
@@ -222,7 +222,7 @@ describe('{{date}} in the added columns', () => {
     const late = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
     expect(late.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     await db.update(s.submissions).set({ reviewedAt: null, reopenedAt: null }).where(eq(s.submissions.vendorWorkbookId, wb.id)); // leave the data as the next test expects it
-    expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^Vendor comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
+    expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^ABB comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
   });
 });
 

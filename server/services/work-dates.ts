@@ -1,9 +1,10 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { stampText } from '../../shared/stamp.js';
+import { vendorize } from '../../shared/vendor-name.js';
 import { getSettings } from './settings.js';
 import type { DocColumn, DocRow } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
-import { submissions, vendorResponses } from '../db/schema/index.js';
+import { submissions, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
 
 /** A saved column title (older versions stored the drawn heading as an answer) is not work: it must not move any date. */
 const notHeadingEcho = sql`coalesce(${vendorResponses.value}->>'v', '') !~ E'^[^\\n]{1,80}\\ndt:'`;
@@ -24,7 +25,7 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
   columns: C[],
   rows: R[],
 ): Promise<{ columns: C[]; rows: R[] }> {
-  const [byCol, byRow, subs] = await Promise.all([
+  const [byCol, byRow, subs, vendorRow] = await Promise.all([
     db
       .select({ id: vendorResponses.masterColumnId, at: sql<string>`max(${vendorResponses.updatedAt})` })
       .from(vendorResponses)
@@ -36,7 +37,9 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
       .where(and(eq(vendorResponses.vendorSheetId, vendorSheetId), notHeadingEcho))
       .groupBy(vendorResponses.masterRowId),
     db.select({ at: submissions.submittedAt, madeAt: submissions.createdAt, reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, vendorWorkbookId)).orderBy(asc(submissions.roundNumber)),
+    db.select({ name: vendors.name }).from(vendorWorkbooks).innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId)).where(eq(vendorWorkbooks.id, vendorWorkbookId)).limit(1),
   ]);
+  const vendorName = vendorRow[0]?.name ?? '';
   // A submission has two times: when it was MADE (used to tell which submission carried a piece of work) and the date it SHOWS
   // (the date the Admin typed when importing a returned Excel file, which can be days before the import wrote the answers).
   const submitMade = subs.map((s) => ({ made: s.madeAt.getTime(), shown: s.at.getTime() }));
@@ -77,7 +80,9 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
       at = submitDate(Math.max(written ?? 0, added)) ?? (written !== undefined && written >= added ? written : submitDate(added));
     }
     const date = at !== undefined ? stampText(new Date(at), settings) : '';
-    return { ...c, header: c.header.replace(/\{\{\s*date\s*\}\}/gi, date).replace(/\s+$/, '') };
+    const header = c.header.replace(/\{\{\s*date\s*\}\}/gi, date).replace(/\s+$/, '');
+    // The heading of a vendor's comment column names the vendor: "Vendor comment" becomes "Alfeni comment".
+    return { ...c, header: c.vendorComment ? vendorize(header, vendorName) : header };
   };
   return { columns: columns.map((c) => withHeaderDate(apply(c, colWork))), rows: rows.map((r) => apply(r, rowWork)) };
 }

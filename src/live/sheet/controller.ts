@@ -853,6 +853,10 @@ export class SheetController {
       for (const [rk, rowData] of Object.entries((params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
         for (const [ck, cell] of Object.entries(rowData ?? {})) {
           if (!cell || !('v' in cell || cell.p)) continue;
+          // The heading of an added Admin / vendor column (title and "dt: date") keeps its fill, bold and colour when its text is edited,
+          // for example when the date is changed.
+          const headMeta = this.sheetData(sid).columnData?.[Number(ck)]?.custom as { adminReview?: boolean; vendorComment?: boolean } | undefined;
+          if ((headMeta?.adminReview || headMeta?.vendorComment) && Number(rk) < Math.max(1, this.sheetData(sid).freeze?.ySplit ?? 0)) continue;
           const range = fs.getRange(Number(rk), Number(ck));
           // ")P" typed in a cell becomes "Point closed" (then coloured and centred like any other "Point closed").
           const typed = typeof cell.v === 'string' ? cell.v : typeof cell.p?.body?.dataStream === 'string' ? String(cell.p.body.dataStream).replace(/\r\n$/, '') : undefined;
