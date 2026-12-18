@@ -1,18 +1,16 @@
 import { Button } from '@/components/ui/Button';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from '@/components/ui/AppLink';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
-import type { FlowFile, FlowPackage } from '@shared/schemas/reports';
-import { STAGES, STAGE_COLOUR, emailsOf, focusSelection, inStateText, stageStart, pointsOf, searchFlow, selectFlow, selectionOptions, stageOf, type FlowBy, type FlowSelection, type Focus } from './flow-model';
+
+import { STAGES, STAGE_COLOUR, focusSelection, inStateText, stageStart, pointsOf, searchFlow, selectFlow, selectionOptions, stageOf, type FlowBy, type FlowSelection, type Focus } from './flow-model';
 import { FlowStats } from './FlowStats';
 import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
 
-const NAVY = '#1e2a4a';
 const REFRESH_MS = 10_000;
 const BY: [FlowBy, string][] = [
   ['package', 'Package'],
@@ -29,64 +27,6 @@ const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
 function Chip({ children, fill, text }: { children: ReactNode; fill: string; text: string }) {
   return <span className="rounded-full px-2 py-0.5 text-[11px] font-bold uppercase" style={{ background: fill, color: text }}>{children}</span>;
 }
-function PointsBar({ closed, commented, total }: { closed: number; commented: number; total: number }) {
-  if (!total) return <p className="text-[11px] text-navy-500">No Admin review column in this package.</p>;
-  const pct = (n: number) => `${Math.min(100, (n / total) * 100)}%`;
-  return (
-    <div>
-      <div className="flex h-2 overflow-hidden rounded bg-navy-100" role="img" aria-label={`${closed} closed, ${commented} commented, ${total} in total`}>
-        <div style={{ width: pct(closed), background: '#16a34a' }} />
-        <div style={{ width: pct(commented), background: '#ef4444' }} />
-      </div>
-      <p className="mt-0.5 text-[11px] text-navy-600">{closed} of {total} points closed{commented ? ` · ${commented} with a comment` : ''}</p>
-    </div>
-  );
-}
-function VendorCard({ f, points }: { f: FlowFile; points: number }) {
-  const stage = stageOf(f, points);
-  const c = STAGE_COLOUR[stage];
-  const label = STAGES.find((s) => s.key === stage)!;
-  return (
-    <div className="rounded-lg border border-navy-200 bg-white p-3" data-testid={`flow-vendor-${f.vendorCode}`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-bold text-navy-900">{f.vendorCode} <span className="text-xs font-normal text-navy-500">{f.vendorName}</span></span>
-        <Chip fill={c.fill} text={c.text}>{label.label}</Chip>
-      </div>
-      <p className="mt-1 break-all text-xs text-navy-700">{emailsOf(f).join(', ') || 'No e-mail set'}</p>
-      <p className="mb-1.5 text-xs text-navy-500">
-        {f.answered} answer{f.answered === 1 ? '' : 's'} saved{f.round ? ` · round ${f.round} sent` : ''}
-        {f.vendorWorkbookId && <> · <Link to={`/admin/vendor-workbooks/${f.vendorWorkbookId}`}>open file</Link></>}
-      </p>
-      <PointsBar closed={f.closed} commented={f.commented} total={points} />
-    </div>
-  );
-}
-function PackageTree({ sel }: { sel: FlowSelection }) {
-  if (!sel.packages.length) return <p className="p-4 text-sm text-navy-500">Nothing to show for this selection.</p>;
-  return (
-    <div className="space-y-4 p-3">
-      {sel.packages.map((p: FlowPackage) => {
-        const files = sel.files.filter((f) => f.packageId === p.id);
-        const col = PKG_COLOUR[p.status] ?? PKG_COLOUR.ARCHIVED!;
-        return (
-          <div key={p.id} className="grid gap-3 md:grid-cols-[260px_1fr]" data-testid={`flow-package-${p.code}`}>
-            <div className="h-fit rounded-xl p-3 text-white" style={{ background: NAVY }}>
-              <p className="font-bold">{p.code}</p>
-              <p className="text-xs text-navy-200">{p.name}</p>
-              <p className="mt-1 text-xs text-navy-200">Category: {p.categoryCode} · {p.version === 0 ? 'not published' : `v${p.version}`}</p>
-              <span className="mt-2 inline-block"><Chip fill={col.fill} text={col.stroke}>{p.status}</Chip></span>
-            </div>
-            <div className="space-y-2 border-l-2 border-navy-200 pl-3">
-              {files.length === 0 && <p className="rounded-lg border border-dashed border-navy-300 p-3 text-xs text-navy-500">Not allotted to any vendor.</p>}
-              {files.map((f) => <VendorCard key={f.assignmentId} f={f} points={p.points} />)}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------ 3. status board */
 function StatusBoard({ sel }: { sel: FlowSelection }) {
   // One column per package state, then one per stage of the vendor files.
@@ -220,10 +160,6 @@ export function LiveFlowPage() {
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
             <div data-testid="flow-board"><StatusBoard sel={sel} /></div>
-          </Card>
-          <Card>
-            <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Package, vendors, e-mails and progress</h2>
-            <div data-testid="flow-tree"><PackageTree sel={sel} /></div>
           </Card>
         </div>
       )}
