@@ -105,6 +105,29 @@ describe('paintReviewColumns centring (downloaded Excel)', () => {
   });
 });
 
+describe('paintReviewColumns heading typed by hand', () => {
+  it('puts "dt: date" back on its own line and keeps the heading look after the date was typed over', async () => {
+    const { paintReviewColumns } = await import('../src/live/compare-docs.js');
+    for (const typed of ['ABB commentdt: 12-11-2026 11:32', 'ABB comment\rdt: 12-11-2026 11:32', 'ABB comment\ndt: 12-11-2026 11:32']) {
+      const doc = {
+        sheetId: 's', name: 'S', revision: 0,
+        columns: [{ id: 'a', header: 'Item' }, { id: 'v', header: 'Vendor comment dt: {{date}}', vendorComment: true }],
+        rows: [{ id: 'r1' }, { id: 'r2' }],
+        cells: [{ r: 0, c: 1, v: typed, s: 'old' }, { r: 1, c: 1, v: 'dt: not a heading' }],
+        styles: { old: { bl: 0 } }, config: { merges: [], freezeRows: 1, freezeColumns: 0 },
+      } as never;
+      const out = paintReviewColumns(doc, undefined, []);
+      const head = out.cells.find((x) => x.r === 0 && x.c === 1)!;
+      expect(head.v).toBe('ABB comment\ndt: 12-11-2026 11:32');
+      const st = (out.styles as Record<string, { bl?: number; ht?: number; bg?: { rgb: string } }>)[head.s!]!;
+      expect(st.bl).toBe(1);
+      expect(st.ht).toBe(2);
+      expect(st.bg?.rgb).toBeTruthy();
+      expect(out.cells.find((x) => x.r === 1 && x.c === 1)!.v).toBe('dt: not a heading');
+    }
+  });
+});
+
 describe('compare view editing', () => {
   it('lets the Admin edit the vendor answers, vendor comments and Admin comments (not the master content)', () => {
     const c = comparison(true);

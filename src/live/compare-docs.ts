@@ -308,8 +308,13 @@ export function paintReviewColumns(doc: LoadedDocument, palette: Palette = DEFAU
     if (!doc.rows.length) continue;
     const at = out.findIndex((x) => x.r === 0 && x.c === c);
     const old = at >= 0 ? out[at]! : undefined;
-    if (old && old.v !== null && old.v !== undefined && old.v !== '') continue; // real content stays
-    const next = { ...(old ?? { r: 0, c }), v: dateLine ? `${title}\n${dateLine}` : title, s: commentIdx.includes(c) ? vendorHeadStyle : headStyle };
+    const hasText = !!old && old.v !== null && old.v !== undefined && old.v !== '';
+    // A heading whose date was typed over by hand ("ABB commentdt: 12-11-2026 11:32", its line break lost) is put back as title + "dt: date" on
+    // its own line and keeps the heading look (fill, bold, centred). Any other content in that cell stays as it is.
+    const typed = hasText && typeof old!.v === 'string' ? /^([^\r\n]{1,80}?)\s*(?:\r\n|\r|\n)?\s*dt\s*:[ \t]*([^\r\n]*)$/i.exec(old!.v.trim()) : null;
+    if (hasText && !typed) continue; // real content stays
+    const text = typed ? `${typed[1]!.trim()}\ndt: ${typed[2]!.trim()}`.trimEnd() : dateLine ? `${title}\n${dateLine}` : title;
+    const next = { ...(old ?? { r: 0, c }), v: text, s: commentIdx.includes(c) ? vendorHeadStyle : headStyle };
     if (at >= 0) out[at] = next as (typeof out)[number];
     else out.push(next as (typeof out)[number]);
   }

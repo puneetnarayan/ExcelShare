@@ -265,7 +265,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 function richText(p: UCell['p']): string | null {
   const stream = p?.body?.dataStream;
   if (typeof stream !== 'string') return null;
-  return stream.replace(/\r\n$/, '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+  return stream.replace(/\r\n$/, '').replace(/\r\n|\r/g, '\n').replace(/\n$/, '');
 }
 
 function scalarOf(cell: UCell, column: DocColumn | undefined): CellScalar {
