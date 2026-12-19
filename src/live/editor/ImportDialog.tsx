@@ -104,8 +104,14 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
           try {
             const { shrinkImage } = await import('../../lib/image-shrink');
             const shrunk = await shrinkImage(img.bytes);
-            const shownW = img.width || shrunk.naturalWidth;
-            const shownH = img.height || shrunk.naturalHeight;
+            let shownW = img.width || shrunk.naturalWidth;
+            let shownH = img.height || shrunk.naturalHeight;
+            if (img.fitCell) {
+              // A picture that sat inside a cell: as large as fits in the cell, keeping its proportions.
+              const k = Math.min(img.fitCell.width / shrunk.naturalWidth, img.fitCell.height / shrunk.naturalHeight);
+              shownW = Math.max(4, Math.round(shrunk.naturalWidth * k));
+              shownH = Math.max(4, Math.round(shrunk.naturalHeight * k));
+            }
             await adminApi.addSheetImage(sheetId, {
               data: shrunk.data,
               mime: shrunk.mime,

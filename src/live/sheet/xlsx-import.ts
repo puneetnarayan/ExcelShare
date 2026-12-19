@@ -41,6 +41,8 @@ export interface ImportedImage {
   /** Shown size in pixels (0 = not known: the picture's own size is used). */
   width: number;
   height: number;
+  /** A picture that sat INSIDE a cell in Excel ("Place in cell"): it is shown fitted inside that cell (this is the cell's size in pixels). */
+  fitCell?: { width: number; height: number };
 }
 export interface ImportedSheet {
   name: string;
@@ -236,6 +238,87 @@ function toRule(dv: any, resolveRange: (ref: string) => string[] | null): { rule
 }
 
 const EMU_PER_PIXEL = 9525;
+
+const attr = (tag: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
+const unescapeXml = (t: string) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+const colFromLetters = (letters: string) => [...letters.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+
+/**
+ * Pictures placed INSIDE a cell (Excel 365 "Place in cell" / IMAGE()) are not drawings: the cell carries a value-metadata number (vm) that
+ * leads, through xl/metadata.xml and xl/richData/*, to the picture file. ExcelJS ignores them, so they are read here from the package.
+ * Returns, per worksheet name, the cell and the picture's bytes. Anything that does not follow the expected layout is simply skipped.
+ */
+export async function readInCellPictures(buffer: ArrayBuffer): Promise<Map<string, { col: number; row: number; file: string; bytes: Uint8Array; extension: string }[]>> {
+  const out = new Map<string, { col: number; row: number; file: string; bytes: Uint8Array; extension: string }[]>();
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(buffer);
+  const text = async (name: string) => (await zip.file(name)?.async('string')) ?? null;
+  const metadata = await text('xl/metadata.xml');
+  const rich = await text('xl/richData/rdrichvalue.xml');
+  const structures = await text('xl/richData/rdrichvaluestructure.xml');
+  const relList = await text('xl/richData/richValueRel.xml');
+  const relRels = await text('xl/richData/_rels/richValueRel.xml.rels');
+  if (!metadata || !rich || !structures || !relList || !relRels) return out;
+
+  // vm (1-based) -> rich value number
+  const typeNames = [...metadata.matchAll(/<metadataType\b[^>]*>/g)].map((m) => attr(m[0], 'name'));
+  const richType = typeNames.indexOf('XLRICHVALUE') + 1;
+  if (richType === 0) return out;
+  const future = /<futureMetadata\b[^>]*name="XLRICHVALUE"[^>]*>([\s\S]*?)<\/futureMetadata>/.exec(metadata)?.[1] ?? '';
+  const futureRv = [...future.matchAll(/<bk\b[\s\S]*?<\/bk>/g)].map((m) => Number(/<(?:\w+:)?rvb\b[^>]*\bi="(\d+)"/.exec(m[0])?.[1] ?? -1));
+  const valueBlock = /<valueMetadata\b[^>]*>([\s\S]*?)<\/valueMetadata>/.exec(metadata)?.[1] ?? '';
+  const vmToRich = [...valueBlock.matchAll(/<bk\b[\s\S]*?<\/bk>/g)].map((m) => {
+    const rc = [...m[0].matchAll(/<rc\b[^>]*>/g)].map((r) => r[0]).find((r) => Number(attr(r, 't')) === richType);
+    return rc ? (futureRv[Number(attr(rc, 'v'))] ?? -1) : -1;
+  });
+
+  // rich value -> index into the picture list
+  const keysOfStructure = [...structures.matchAll(/<s\b[\s\S]*?<\/s>/g)].map((m) => [...m[0].matchAll(/<k\b[^>]*>/g)].map((k) => attr(k[0], 'n')));
+  const values = [...rich.matchAll(/<rv\b([^>]*)>([\s\S]*?)<\/rv>/g)].map((m) => {
+    const keys = keysOfStructure[Number(attr(m[1]!, 's') ?? -1)] ?? [];
+    const at = keys.indexOf('_rvRel:LocalImageIdentifier');
+    const vs = [...m[2]!.matchAll(/<v\b[^>]*>([^<]*)<\/v>/g)].map((v) => v[1]!);
+    return at >= 0 && vs[at] !== undefined ? Number(vs[at]) : -1;
+  });
+
+  // picture list index -> file in xl/media
+  const rIds = [...relList.matchAll(/<rel\b[^>]*>/g)].map((m) => /\br:id="([^"]*)"/.exec(m[0])?.[1] ?? attr(m[0], 'id'));
+  const targets = new Map([...relRels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attr(m[0], 'Id') ?? '', attr(m[0], 'Target') ?? ''] as const));
+  const fileOf = (n: number) => {
+    const t = targets.get(rIds[n] ?? '');
+    if (!t) return null;
+    const parts = ('xl/richData/' + t).split('/');
+    const stack: string[] = [];
+    for (const part of parts) {
+      if (part === '..') stack.pop();
+      else if (part !== '.') stack.push(part);
+    }
+    return stack.join('/');
+  };
+
+  // worksheet name -> its xml part
+  const workbook = await text('xl/workbook.xml');
+  const wbRels = await text('xl/_rels/workbook.xml.rels');
+  if (!workbook || !wbRels) return out;
+  const sheetTargets = new Map([...wbRels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attr(m[0], 'Id') ?? '', attr(m[0], 'Target') ?? ''] as const));
+  for (const m of workbook.matchAll(/<sheet\b[^>]*>/g)) {
+    const name = unescapeXml(attr(m[0], 'name') ?? '');
+    const target = sheetTargets.get(/\br:id="([^"]*)"/.exec(m[0])?.[1] ?? '');
+    if (!name || !target) continue;
+    const xml = await text(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+    if (!xml) continue;
+    for (const c of xml.matchAll(/<c\b[^>]*\bvm="(\d+)"[^>]*>/g)) {
+      const ref = /\br="([A-Z]+)(\d+)"/.exec(c[0]);
+      const file = fileOf(values[vmToRich[Number(c[1]) - 1] ?? -1] ?? -1);
+      const entry = file ? zip.file(file) : null;
+      if (!ref || !file || !entry) continue;
+      const list = out.get(name) ?? [];
+      list.push({ col: colFromLetters(ref[1]!), row: Number(ref[2]) - 1, file, bytes: await entry.async('uint8array'), extension: file.split('.').pop() ?? 'png' });
+      out.set(name, list);
+    }
+  }
+  return out;
+}
 /**
  * The pictures of one worksheet, with their position and size. Two-cell anchors (picture stretched between two cells) are measured with
  * Excel's own column widths and row heights, so the picture keeps the size it has in Excel.
@@ -328,6 +411,9 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
 
   const usedNames = new Set<string>();
   const mediaReferenced = new Set<number>();
+  // Pictures placed inside cells (not drawings): read from the package; a file that does not follow the layout just has none.
+  const inCell = await readInCellPictures(buffer).catch(() => new Map<string, { col: number; row: number; file: string; bytes: Uint8Array; extension: string }[]>());
+  const inCellFiles = new Map<string, number>();
   const toRead = worksheets.slice(0, MAX_SHEETS_PER_WORKBOOK);
   for (const [wsIndex, ws] of toRead.entries()) {
     await tell(`Reading worksheet ${wsIndex + 1} of ${toRead.length}: ${String(ws.name)}`);
@@ -515,7 +601,22 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
 
     const pics = readSheetImages(wb, ws);
     pics.mediaUsed.forEach((m) => mediaReferenced.add(m));
-    if (pics.images.length) result.warnings.push({ sheet: name, message: `${pics.images.length} picture(s) will be imported. They are shrunk to keep the file small (longest side at most 1600 pixels) and cannot be edited in the grid.` });
+    let inCellCount = 0;
+    for (const p of inCell.get(String(ws.name)) ?? []) {
+      if (pics.images.length >= MAX_IMAGES_PER_SHEET) {
+        pics.skipped++;
+        continue;
+      }
+      if (!inCellFiles.has(p.file)) inCellFiles.set(p.file, -1 - inCellFiles.size);
+      mediaReferenced.add(inCellFiles.get(p.file)!);
+      const colW = ws.getColumn(p.col + 1).width;
+      const rowH = ws.getRow(p.row + 1).height;
+      // Fitted inside the cell, leaving a pixel of cell border on every side so the grid lines stay visible around it.
+      const fitCell = { width: Math.max(8, (colW ? Math.round(colW * 7 + 5) : 64) - 2), height: Math.max(8, (rowH ? Math.round((rowH * 4) / 3) : 20) - 2) };
+      pics.images.push({ bytes: p.bytes, extension: p.extension, col: p.col, row: p.row, colOffset: 1, rowOffset: 1, width: 0, height: 0, fitCell });
+      inCellCount++;
+    }
+    if (pics.images.length) result.warnings.push({ sheet: name, message: `${pics.images.length} picture(s) will be imported. They are shrunk to keep the file small (longest side at most 1600 pixels). ${inCellCount ? `${inCellCount} of them sat inside a cell; each is fitted inside that cell. ` : ''}In the Admin workbook editor they can be moved, resized or deleted.` });
     if (pics.skipped) result.warnings.push({ sheet: name, message: `${pics.skipped} more picture(s) were not imported: a worksheet can hold at most ${MAX_IMAGES_PER_SHEET} pictures.` });
     if (pics.unreadable) result.warnings.push({ sheet: name, message: `${pics.unreadable} picture(s) could not be read and were not imported.` });
 

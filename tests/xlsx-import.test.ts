@@ -118,6 +118,36 @@ describe('XLSX import', () => {
     expect(result.sheets[0]!.images[0]).toMatchObject({ col: 0, row: 0, width: 75 + 145, height: 40 + 20 });
   });
 
+  it('imports a picture placed inside a cell, fitted in that cell with a pixel of border around it', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Cell pics');
+    ws.getColumn(2).width = 20; // 145 px
+    ws.getRow(2).height = 75; // 100 px
+    ws.getCell('A1').value = 'x';
+    ws.getCell('B2').value = '#VALUE!';
+    const plain = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(plain);
+    const sheetXml = (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace(/<c r="B2"/, '<c r="B2" vm="1"');
+    expect(sheetXml).toContain('vm="1"');
+    zip.file('xl/worksheets/sheet1.xml', sheetXml);
+    zip.file('xl/media/cellpic1.png', PNG);
+    zip.file('xl/metadata.xml', '<metadata xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE" minSupportedVersion="120000"/></metadataTypes><futureMetadata name="XLRICHVALUE" count="1"><bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="0"/></ext></extLst></bk></futureMetadata><valueMetadata count="1"><bk><rc t="1" v="0"/></bk></valueMetadata></metadata>');
+    zip.file('xl/richData/rdrichvaluestructure.xml', '<rvStructures count="1"><s t="_localImage"><k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/></s></rvStructures>');
+    zip.file('xl/richData/rdrichvalue.xml', '<rvData count="1"><rv s="0"><v>0</v><v>5</v></rv></rvData>');
+    zip.file('xl/richData/richValueRel.xml', '<richValueRels xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><rel r:id="rId1"/></richValueRels>');
+    zip.file('xl/richData/_rels/richValueRel.xml.rels', '<Relationships><Relationship Id="rId1" Type="x" Target="../media/cellpic1.png"/></Relationships>');
+    const out = (await zip.generateAsync({ type: 'arraybuffer' })) as ArrayBuffer;
+    const result = await parseWorkbook(out, 'incell.xlsx', randomUUID);
+    expect(result.errors).toEqual([]);
+    const pics = result.sheets[0]!.images;
+    expect(pics).toHaveLength(1);
+    expect(pics[0]).toMatchObject({ col: 1, row: 1, colOffset: 1, rowOffset: 1, fitCell: { width: 143, height: 98 } });
+    expect(Buffer.from(pics[0]!.bytes).equals(PNG)).toBe(true);
+    expect(result.warnings.map((w) => w.message).join('\n')).toMatch(/sat inside a cell/);
+    expect(result.unsupported.map((u) => u.feature)).not.toContain('Images');
+  });
+
   it('refuses non-xlsx, corrupt and oversized input with a clear message', async () => {
     const notZip = await parseWorkbook(new TextEncoder().encode('a,b\n1,2').buffer as ArrayBuffer, 'data.csv', randomUUID);
     expect(notZip.errors[0]?.message).toMatch(/not an \.xlsx/);

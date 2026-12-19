@@ -9,6 +9,7 @@
   "rewrites": [
     { "source": "/api/admin/:path*", "destination": "/api/admin/[...path]" },
     { "source": "/api/vendor/workbooks/:path*", "destination": "/api/vendor/[...path]" },
+    { "source": "/api/vendor/images/:path*", "destination": "/api/vendor/[...path]" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "headers": [
