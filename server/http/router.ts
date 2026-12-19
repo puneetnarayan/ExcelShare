@@ -1,5 +1,5 @@
 import type { OpenDatabase } from '../db/client.js';
-import { json, type HttpMethod, type Route } from './route.js';
+import { json, requestUrl, type HttpMethod, type Route } from './route.js';
 
 export interface PatternRoute {
   /** e.g. /api/admin/vendors/:id/users */
@@ -44,7 +44,7 @@ export function createRouter(table: PatternRoute[]) {
   const route: Route = {
     methods,
     async handle(request: Request, openDb?: OpenDatabase) {
-      const hit = match(new URL(request.url).pathname);
+      const hit = match(requestUrl(request).pathname);
       if (!hit) return json(404, { error: { code: 'not_found', message: 'Not found' } });
       return hit.route.handle(request, openDb, hit.params);
     },

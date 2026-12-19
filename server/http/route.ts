@@ -211,7 +211,7 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, op
       def.precheck?.();
       if (UNSAFE_METHODS.has(method)) assertSameOrigin(request);
 
-      const url = new URL(request.url);
+      const url = requestUrl(request);
       const secure = isSecureRequest(url, request.headers);
       let auth: AuthContext | null = null;
       if (def.policy !== 'public' || request.headers.get('cookie')) {
@@ -269,6 +269,17 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, op
   }
 
   return { methods, handle };
+}
+
+/** The address of a request. The platform sometimes hands over only the path (after a rewrite): then the Host header completes it. */
+export function requestUrl(request: Request): URL {
+  try {
+    return new URL(request.url);
+  } catch {
+    const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? 'localhost';
+    const proto = request.headers.get('x-forwarded-proto') ?? 'https';
+    return new URL(request.url, `${proto}://${host}`);
+  }
 }
 
 /** Adapter to the Vercel Functions Web-handler signature. */
