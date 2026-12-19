@@ -146,6 +146,7 @@ describe('XLSX import', () => {
     expect(Buffer.from(pics[0]!.bytes).equals(PNG)).toBe(true);
     expect(result.warnings.map((w) => w.message).join('\n')).toMatch(/sat inside a cell/);
     expect(result.unsupported.map((u) => u.feature)).not.toContain('Images');
+    expect(result.sheets[0]!.doc.cells.some((c) => c.r === 1 && c.c === 1)).toBe(false); // the #VALUE! text Excel keeps next to the picture is dropped
   });
 
   it('refuses non-xlsx, corrupt and oversized input with a clear message', async () => {

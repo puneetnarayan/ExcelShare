@@ -15,7 +15,6 @@ import { PageMenu } from './PageMenu';
 import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
 import { ExportDialog } from './editor/ExportDialog';
 import { exportMasterWorkbook } from '@/lib/export/run';
-import { fitWithin } from '@shared/sheet-images';
 import { LazySheetEngine, type EngineApi, type LoadedDocument, type SheetController } from './sheet';
 
 /** /admin/workbooks/:id - workbook details, worksheet tabs and the spreadsheet editor. */
@@ -79,12 +78,14 @@ export function WorkbookEditorPage() {
     if (!c) return;
     setAddingPicture(true);
     try {
-      const { sheetId, col, row } = c.pictureAnchor();
+      const { sheetId, col, row, cellWidth, cellHeight } = c.pictureAnchor();
       if (c.hasUnsavedChanges()) await c.flush(); // so the cell the picture starts in exists on the server
       const doc = (await adminApi.getSheetDocument(sheetId)).document;
       const { shrinkImage } = await import('@/lib/image-shrink');
       const shrunk = await shrinkImage(new Uint8Array(await file.arrayBuffer()));
-      const fit = fitWithin(shrunk.naturalWidth, shrunk.naturalHeight, 480);
+      // The picture goes INSIDE the selected cell: as large as fits, keeping its proportions, with a pixel of cell border left around it.
+      const k = Math.min((cellWidth - 2) / shrunk.naturalWidth, (cellHeight - 2) / shrunk.naturalHeight);
+      const fit = { width: Math.round(shrunk.naturalWidth * k), height: Math.round(shrunk.naturalHeight * k) };
       await adminApi.addSheetImage(sheetId, {
         data: shrunk.data,
         mime: shrunk.mime,
@@ -94,8 +95,8 @@ export function WorkbookEditorPage() {
         rowId: doc.rows[row]?.id ?? null,
         col,
         row,
-        colOffset: 0,
-        rowOffset: 0,
+        colOffset: 1,
+        rowOffset: 1,
         displayWidth: Math.max(4, fit.width),
         displayHeight: Math.max(4, fit.height),
       });

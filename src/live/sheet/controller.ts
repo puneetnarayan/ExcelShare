@@ -577,9 +577,10 @@ export class SheetController {
   }
 
   /** Where "Insert picture" puts a picture: the selected cell of the open worksheet. */
-  pictureAnchor(): { sheetId: string; col: number; row: number } {
+  pictureAnchor(): { sheetId: string; col: number; row: number; cellWidth: number; cellHeight: number } {
     const { row, col } = this.activeCell();
-    return { sheetId: this.activeSheetId(), col, row };
+    const fs = this.wb.getActiveSheet();
+    return { sheetId: this.activeSheetId(), col, row, cellWidth: Math.round(fs.getColumnWidth(col)), cellHeight: Math.round(fs.getRowHeight(row)) };
   }
 
   activeSheetId(): string {

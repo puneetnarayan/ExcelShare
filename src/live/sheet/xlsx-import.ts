@@ -614,6 +614,9 @@ export async function parseWorkbook(buffer: ArrayBuffer, fileName: string, newId
       // Fitted inside the cell, leaving a pixel of cell border on every side so the grid lines stay visible around it.
       const fitCell = { width: Math.max(8, (colW ? Math.round(colW * 7 + 5) : 64) - 2), height: Math.max(8, (rowH ? Math.round((rowH * 4) / 3) : 20) - 2) };
       pics.images.push({ bytes: p.bytes, extension: p.extension, col: p.col, row: p.row, colOffset: 1, rowOffset: 1, width: 0, height: 0, fitCell });
+      // Excel stores such a cell as the error #VALUE! next to the picture; other programs show that text, so it is not kept.
+      const at = cells.findIndex((c) => c.r === p.row && c.c === p.col && typeof c.v === 'string' && /^#VALUE!?$/i.test(c.v));
+      if (at >= 0) cells.splice(at, 1);
       inCellCount++;
     }
     if (pics.images.length) result.warnings.push({ sheet: name, message: `${pics.images.length} picture(s) will be imported. They are shrunk to keep the file small (longest side at most 1600 pixels). ${inCellCount ? `${inCellCount} of them sat inside a cell; each is fitted inside that cell. ` : ''}In the Admin workbook editor they can be moved, resized or deleted.` });
