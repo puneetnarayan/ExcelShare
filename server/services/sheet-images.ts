@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, notExists, sql } from 'drizzle-orm';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import {
   MAX_IMAGE_BYTES,
@@ -8,6 +8,7 @@ import {
   sniffImageMime,
   type DocImage,
   type StoredPlacement,
+  type MoveSheetImageInput,
   type UploadSheetImageInput,
 } from '../../shared/sheet-images.js';
 import type { Database } from '../db/client.js';
@@ -128,4 +129,75 @@ export async function getImageForUser(db: Database, user: SessionUser, imageId: 
   const [img] = await db.select({ mime: sheetImages.mime, data: sheetImages.data }).from(sheetImages).where(eq(sheetImages.id, imageId)).limit(1);
   if (!img) throw notFound();
   return { mime: img.mime, data: Buffer.from(img.data, 'base64') };
+}
+
+async function placementOf(db: Database, masterSheetId: string, placementId: string) {
+  const [p] = await db
+    .select({ id: masterSheetImages.id, imageId: masterSheetImages.imageId })
+    .from(masterSheetImages)
+    .where(and(eq(masterSheetImages.id, placementId), eq(masterSheetImages.masterSheetId, masterSheetId)))
+    .limit(1);
+  if (!p) throw notFound('Picture not found');
+  return p;
+}
+
+/** The Admin moved (or resized) a picture: store its new place. The cell it starts in is found from the position, so it keeps following that cell. */
+export async function moveSheetImage(db: Database, masterSheetId: string, placementId: string, input: MoveSheetImageInput, actor: SessionUser, meta: AuditMeta) {
+  const [sheet] = await db.select({ masterWorkbookId: masterSheets.masterWorkbookId, archivedAt: masterSheets.archivedAt }).from(masterSheets).where(eq(masterSheets.id, masterSheetId)).limit(1);
+  if (!sheet) throw notFound('Sheet not found');
+  if (sheet.archivedAt) throw conflict('This worksheet is archived.');
+  await placementOf(db, masterSheetId, placementId);
+  const [cols, rows] = await Promise.all([
+    db.select({ id: masterColumns.id }).from(masterColumns).where(and(eq(masterColumns.sheetId, masterSheetId), isNull(masterColumns.archivedAt))).orderBy(asc(masterColumns.position), asc(masterColumns.createdAt)),
+    db.select({ id: masterRows.id }).from(masterRows).where(and(eq(masterRows.sheetId, masterSheetId), isNull(masterRows.archivedAt))).orderBy(asc(masterRows.position), asc(masterRows.createdAt)),
+  ]);
+  await db
+    .update(masterSheetImages)
+    .set({
+      columnId: cols[input.col]?.id ?? null,
+      rowId: rows[input.row]?.id ?? null,
+      columnIndex: input.col,
+      rowIndex: input.row,
+      colOffset: input.colOffset,
+      rowOffset: input.rowOffset,
+      width: input.displayWidth,
+      height: input.displayHeight,
+    })
+    .where(eq(masterSheetImages.id, placementId));
+  await recordActivity(db, {
+    actorUserId: actor.id,
+    actorRole: actor.role,
+    action: 'master_sheet.image_moved',
+    entityType: 'master_sheet',
+    entityId: masterSheetId,
+    masterWorkbookId: sheet.masterWorkbookId,
+    metadata: { placementId },
+    ipAddress: meta.ipAddress,
+    userAgent: meta.userAgent,
+    requestId: meta.requestId,
+  });
+  return { placementId };
+}
+
+/** Removes a picture from a worksheet. The stored bytes are removed too once no worksheet uses them. */
+export async function deleteSheetImage(db: Database, masterSheetId: string, placementId: string, actor: SessionUser, meta: AuditMeta) {
+  const [sheet] = await db.select({ masterWorkbookId: masterSheets.masterWorkbookId, archivedAt: masterSheets.archivedAt }).from(masterSheets).where(eq(masterSheets.id, masterSheetId)).limit(1);
+  if (!sheet) throw notFound('Sheet not found');
+  if (sheet.archivedAt) throw conflict('This worksheet is archived.');
+  const p = await placementOf(db, masterSheetId, placementId);
+  await db.delete(masterSheetImages).where(eq(masterSheetImages.id, placementId));
+  await db.delete(sheetImages).where(and(eq(sheetImages.id, p.imageId), notExists(db.select({ x: masterSheetImages.id }).from(masterSheetImages).where(eq(masterSheetImages.imageId, p.imageId)))));
+  await recordActivity(db, {
+    actorUserId: actor.id,
+    actorRole: actor.role,
+    action: 'master_sheet.image_removed',
+    entityType: 'master_sheet',
+    entityId: masterSheetId,
+    masterWorkbookId: sheet.masterWorkbookId,
+    metadata: { placementId, imageId: p.imageId },
+    ipAddress: meta.ipAddress,
+    userAgent: meta.userAgent,
+    requestId: meta.requestId,
+  });
+  return { placementId };
 }

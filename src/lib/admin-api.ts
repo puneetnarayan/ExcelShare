@@ -1,5 +1,5 @@
 import type { AppSettings } from '@shared/schemas/settings';
-import type { UploadSheetImageInput } from '@shared/sheet-images';
+import type { MoveSheetImageInput, UploadSheetImageInput } from '@shared/sheet-images';
 import type { ConnectionsReport, FlowReport, IdleReport, StorageReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignableUser, AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
@@ -154,6 +154,9 @@ export const adminApi = {
 
   /** Places one (already shrunk) picture in a master worksheet. */
   addSheetImage: (sheetId: string, body: UploadSheetImageInput) => api.post<{ placementId: string; imageId: string }>(`/api/admin/sheets/${sheetId}/images`, body),
+
+  moveSheetImage: (sheetId: string, placementId: string, body: MoveSheetImageInput) => api.patch<{ placementId: string }>(`/api/admin/sheets/${sheetId}/images/${placementId}`, body),
+  deleteSheetImage: (sheetId: string, placementId: string) => api.delete<{ placementId: string }>(`/api/admin/sheets/${sheetId}/images/${placementId}`, undefined),
 
   createColumn: (sheetId: string, body: Record<string, unknown>) => api.post<{ column: MasterColumn }>(`/api/admin/sheets/${sheetId}/columns`, body),
   updateColumn: (columnId: string, body: Record<string, unknown>) => api.patch<{ column: MasterColumn }>(`/api/admin/columns/${columnId}`, body),

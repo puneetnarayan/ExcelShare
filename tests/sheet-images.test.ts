@@ -179,6 +179,54 @@ describe('worksheet pictures', () => {
   });
 });
 
+describe('moving and deleting pictures', () => {
+  it('moves and resizes a picture, resolving the cell it now starts in', async () => {
+    const f = await fixture();
+    const up = await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images`, 'POST', upload());
+    const [placed] = await db.select().from(s.masterSheetImages).where(eq(s.masterSheetImages.masterSheetId, f.sheetId));
+    const mv = await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images/${placed!.id}`, 'PATCH', { col: 0, row: 3, colOffset: 10, rowOffset: 12, displayWidth: 300, displayHeight: 150 });
+    expect(mv.status, JSON.stringify(mv.body)).toBe(200);
+    const doc = (await as(adminCookie, `/api/admin/sheets/${f.sheetId}/document`)).body.document;
+    expect(doc.images[0]).toMatchObject({ imageId: up.body.imageId, col: 0, row: 3, colOffset: 10, rowOffset: 12, width: 300, height: 150 });
+    const [after] = await db.select().from(s.masterSheetImages).where(eq(s.masterSheetImages.id, placed!.id));
+    expect(after!.columnId).toBe(f.cA.id);
+    expect(after!.rowId).toBe(f.rows[3]!.id);
+    // Beyond the used range there is no cell to follow: only the position is kept.
+    expect((await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images/${placed!.id}`, 'PATCH', { col: 9, row: 20, colOffset: 0, rowOffset: 0, displayWidth: 300, displayHeight: 150 })).status).toBe(200);
+    const [far] = await db.select().from(s.masterSheetImages).where(eq(s.masterSheetImages.id, placed!.id));
+    expect(far!.columnId).toBeNull();
+    expect(far!.rowId).toBeNull();
+  });
+
+  it('deletes a picture, and its stored bytes once no worksheet uses them', async () => {
+    const f = await fixture();
+    const unique = Buffer.concat([Buffer.from(PNG_B, 'base64'), Buffer.from(randomUUID())]).toString('base64'); // used by no other test
+    await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images`, 'POST', upload({ data: unique }));
+    await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images`, 'POST', upload({ data: unique, col: 0 }));
+    const placed = await db.select().from(s.masterSheetImages).where(eq(s.masterSheetImages.masterSheetId, f.sheetId));
+    const imageId = placed[0]!.imageId;
+    expect((await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images/${placed[0]!.id}`, 'DELETE')).status).toBe(200);
+    expect(await db.select().from(s.sheetImages).where(eq(s.sheetImages.id, imageId))).toHaveLength(1); // still used by the other placement
+    expect((await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images/${placed[1]!.id}`, 'DELETE')).status).toBe(200);
+    expect(await db.select().from(s.sheetImages).where(eq(s.sheetImages.id, imageId))).toHaveLength(0);
+    expect((await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images/${placed[1]!.id}`, 'DELETE')).status).toBe(404);
+    const logged = await db.select().from(s.activityLogs).where(eq(s.activityLogs.action, 'master_sheet.image_removed'));
+    expect(logged.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('refuses vendors, other worksheets\' pictures, and bad positions', async () => {
+    const f = await fixture();
+    const other = await fixture(false);
+    await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images`, 'POST', upload());
+    const [placed] = await db.select().from(s.masterSheetImages).where(eq(s.masterSheetImages.masterSheetId, f.sheetId));
+    const place = { col: 0, row: 0, colOffset: 0, rowOffset: 0, displayWidth: 100, displayHeight: 100 };
+    expect((await as(abbCookie, `/api/admin/sheets/${f.sheetId}/images/${placed!.id}`, 'PATCH', place)).status).toBeGreaterThanOrEqual(401);
+    expect((await as(abbCookie, `/api/admin/sheets/${f.sheetId}/images/${placed!.id}`, 'DELETE')).status).toBeGreaterThanOrEqual(401);
+    expect((await as(adminCookie, `/api/admin/sheets/${other.sheetId}/images/${placed!.id}`, 'PATCH', place)).status).toBe(404);
+    expect((await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images/${placed!.id}`, 'PATCH', { ...place, displayWidth: 1 })).status).toBe(422);
+  });
+});
+
 describe('pictures in the Excel file', () => {
   it('are written where they are on screen, once per distinct picture, and read back by the importer', async () => {
     const wb = new ExcelJS.Workbook();

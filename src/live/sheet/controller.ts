@@ -37,6 +37,7 @@ import {
   SHEET_FONT_SIZE,
   contentOf,
   drawingsResource,
+  DRAWING_RESOURCE_NAME,
   type LoadedDocument,
   type SizeFix,
   type Snapshot,
@@ -90,6 +91,14 @@ export interface VendorEdit {
   formula: string | null;
   expectedVersion: number;
 }
+export interface MovePicture {
+  col: number;
+  row: number;
+  colOffset: number;
+  rowOffset: number;
+  displayWidth: number;
+  displayHeight: number;
+}
 export interface EngineApi {
   saveSheet?(sheetId: string, input: SaveSheetDocumentInput, opts?: SyncOptions): Promise<{ revision: number }>;
   /** Fresh copy from the server; used to recognise a save whose reply was lost (so a retry is not reported as a conflict). */
@@ -98,6 +107,9 @@ export interface EngineApi {
   renameSheet?(sheetId: string, name: string): Promise<void>;
   archiveSheet?(sheetId: string): Promise<void>;
   reorderSheets?(ids: string[]): Promise<void>;
+  /** Admin only: store a picture's new place / size, or remove it. */
+  movePicture?(sheetId: string, placementId: string, place: MovePicture): Promise<void>;
+  deletePicture?(sheetId: string, placementId: string): Promise<void>;
   saveResponses?(sheetId: string, edits: VendorEdit[], opts?: SyncOptions): Promise<{ versions: { rowId: string; columnId: string; version: number }[] }>;
 }
 export interface ControllerOptions {
@@ -215,6 +227,10 @@ export class SheetController {
   private states = new Map<string, SheetState>();
   /** Univer sheet id -> database sheet id (only differs for sheets created in this session). */
   private idMap = new Map<string, string>();
+  /** The pictures the server holds for each worksheet (placement id -> place), to tell what the Admin moved or deleted. */
+  private pictureKnown = new Map<string, Map<string, DocImage>>();
+  private picturesEditable = false;
+  private pictureTimer: ReturnType<typeof setTimeout> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private maxTimer: ReturnType<typeof setTimeout> | undefined;
   private localTimer: ReturnType<typeof setTimeout> | undefined;
@@ -258,6 +274,7 @@ export class SheetController {
     markStage('start');
     // The picture code is only fetched when a worksheet of this workbook has pictures: sheets without any open exactly as fast as before.
     const withPictures = docs.some((d) => (d.images?.length ?? 0) > 0);
+    this.picturesEditable = this.o.mode === 'admin' && !(docs[0] as any)?.readOnly && !!this.o.api.movePicture;
     const [{ createUniver, LocaleType, mergeLocales }, core, coreEn, dv, dvEn, find, findEn, drawing, drawingEn] = await Promise.all([
       import('@univerjs/presets'),
       import('@univerjs/preset-sheets-core'),
@@ -420,6 +437,7 @@ export class SheetController {
       const converted = docToUniver(shown, { padded: true, stylePrefix: `${i}_`, tableLook: this.o.mode === 'vendor' });
       Object.assign(styles, converted.styles);
       sheets[server.sheetId] = converted.sheet;
+      if (server.images?.length) this.pictureKnown.set(server.sheetId, new Map(server.images.map((im) => [im.id, im])));
       if (server.images?.length) pictures.push({ sheetId: server.sheetId, images: server.images, sheet: converted.sheet });
       this.idMap.set(server.sheetId, server.sheetId);
       // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
@@ -519,6 +537,51 @@ export class SheetController {
       };
     });
   }
+  /** Compares the pictures on screen with what the server holds, and stores the differences (moved, resized, deleted). */
+  private async syncPictures() {
+    const api = this.o.api;
+    if (!api.movePicture || !api.deletePicture || this.destroyed) return;
+    try {
+      // Positions are stored as column / row numbers, which the server turns into ids: make sure it knows the current rows and columns first.
+      if (this.hasUnsavedChanges()) await this.flush();
+      const resource = ((this.wb as any).save?.()?.resources ?? []).find((r: any) => r.name === DRAWING_RESOURCE_NAME);
+      const parsed = resource?.data ? (JSON.parse(resource.data) as Record<string, { data?: Record<string, any> }>) : {};
+      for (const [sheetId, known] of this.pictureKnown) {
+        const now = parsed[sheetId]?.data ?? {};
+        for (const [id, img] of [...known]) {
+          const d = now[id];
+          if (!d) {
+            await api.deletePicture(sheetId, id);
+            known.delete(id);
+            continue;
+          }
+          const from = d.axisAlignSheetTransform?.from;
+          const t = d.transform;
+          if (!from || !t) continue;
+          const next = {
+            col: Math.max(0, Math.round(from.column ?? img.col)),
+            row: Math.max(0, Math.round(from.row ?? img.row)),
+            colOffset: Math.min(5000, Math.max(0, Math.round(from.columnOffset ?? 0))),
+            rowOffset: Math.min(5000, Math.max(0, Math.round(from.rowOffset ?? 0))),
+            displayWidth: Math.min(5000, Math.max(4, Math.round(t.width ?? img.width))),
+            displayHeight: Math.min(5000, Math.max(4, Math.round(t.height ?? img.height))),
+          };
+          if (next.col === img.col && next.row === img.row && next.colOffset === img.colOffset && next.rowOffset === img.rowOffset && next.displayWidth === img.width && next.displayHeight === img.height) continue;
+          await api.movePicture(sheetId, id, next);
+          known.set(id, { ...img, col: next.col, row: next.row, colOffset: next.colOffset, rowOffset: next.rowOffset, width: next.displayWidth, height: next.displayHeight });
+        }
+      }
+    } catch (err) {
+      this.o.onNotice(`The picture change could not be saved (${err instanceof Error ? err.message : 'unknown error'}). Reload the workbook to see what is stored.`);
+    }
+  }
+
+  /** Where "Insert picture" puts a picture: the selected cell of the open worksheet. */
+  pictureAnchor(): { sheetId: string; col: number; row: number } {
+    const { row, col } = this.activeCell();
+    return { sheetId: this.activeSheetId(), col, row };
+  }
+
   activeSheetId(): string {
     return this.wb.getActiveSheet().getSheetId();
   }
@@ -732,12 +795,22 @@ export class SheetController {
       }
     });
     if (this.o.mode === 'vendor') on(E.BeforeCommandExecute, (e: any) => this.guardVendorCommand(e));
-    // Worksheet pictures are shown, never edited: adding, pasting, moving, resizing, deleting or restyling one is refused for everybody.
+    // Worksheet pictures: the Admin can move, resize and delete them in a master worksheet (inserting is the "Insert picture" button, which
+    // stores the picture first). Everything else, and everything for vendors, is refused.
     on(E.BeforeCommandExecute, (e: any) => {
-      if (/^sheet\.command\.(insert-(cell|float|sheet)-image|remove-sheet-image|delete-drawing|move-drawing|set-sheet-image|set-drawing-placement|set-drawing-arrange|group-sheet-image|ungroup-sheet-image|toggle-flip-drawings|(add|set|delete)-worksheet-background-image|save-cell-images)$/.test(String(e?.id))) {
-        e.cancel = true;
-        this.o.onNotice('Pictures in a worksheet cannot be added, moved or removed here.');
+      const id = String(e?.id);
+      if (!/^sheet\.command\.(insert-(cell|float|sheet)-image|remove-sheet-image|delete-drawing|move-drawing|set-sheet-image|set-drawing-placement|set-drawing-arrange|group-sheet-image|ungroup-sheet-image|toggle-flip-drawings|(add|set|delete)-worksheet-background-image|save-cell-images)$/.test(id)) return;
+      const own = /^sheet\.command\.(remove-sheet-image|delete-drawing|move-drawing|set-sheet-image)$/.test(id);
+      if (this.picturesEditable && own) {
+        const drawings: any[] = e?.params?.drawings ?? [];
+        if (drawings.some((d) => d?.transform && (Math.abs(d.transform.angle ?? 0) > 0.01 || d.transform.flipX || d.transform.flipY))) {
+          e.cancel = true;
+          this.o.onNotice('Pictures can be moved, resized and deleted, but not rotated or flipped.');
+        }
+        return;
       }
+      e.cancel = true;
+      this.o.onNotice(this.picturesEditable ? 'Use "Insert picture" to add a picture. It can then be moved, resized or deleted here.' : 'Pictures in a worksheet cannot be added, moved or removed here.');
     });
     // Bold, italic, underline and strike-through are switched off everywhere (menu, toolbar and Ctrl+B/I/U).
     on(E.BeforeCommandExecute, (e: any) => {
@@ -770,6 +843,12 @@ export class SheetController {
   }
 
   private onCommandExecuted(e: any) {
+    // The Admin moved, resized or deleted a picture (or undid / redid that): store it. Changes Univer makes itself because rows or columns
+    // moved carry a `reference` and are skipped: the picture follows its cell on the server through the cell's id.
+    if (this.picturesEditable && e?.id === 'sheet.mutation.set-drawing-apply' && (e.params?.type === 1 || e.params?.type === 2) && !e.params?.reference) {
+      clearTimeout(this.pictureTimer);
+      this.pictureTimer = setTimeout(() => void this.syncPictures(), 600);
+    }
     // The facade's SelectionChanged event is not delivered reliably for every selection change
     // (e.g. the first click after load), so the underlying operation is observed as well.
     if (e?.id === 'sheet.operation.set-selections') {

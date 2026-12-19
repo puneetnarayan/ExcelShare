@@ -54,6 +54,17 @@ export const uploadSheetImageSchema = z.object({
 });
 export type UploadSheetImageInput = z.infer<typeof uploadSheetImageSchema>;
 
+/** Where a picture now sits after the Admin moved (or resized) it. The server works out the column / row ids from the positions. */
+export const moveSheetImageSchema = z.object({
+  col: z.number().int().min(0).max(16_383),
+  row: z.number().int().min(0).max(1_048_575),
+  colOffset: z.number().int().min(0).max(5_000),
+  rowOffset: z.number().int().min(0).max(5_000),
+  displayWidth: z.number().int().min(4).max(5_000),
+  displayHeight: z.number().int().min(4).max(5_000),
+});
+export type MoveSheetImageInput = z.infer<typeof moveSheetImageSchema>;
+
 /** The longest side limited to `max`, keeping the proportions; never enlarges. */
 export function fitWithin(width: number, height: number, max: number = IMAGE_LONG_SIDE): { width: number; height: number } {
   const longest = Math.max(width, height);

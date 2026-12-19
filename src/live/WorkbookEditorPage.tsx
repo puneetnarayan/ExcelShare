@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
@@ -15,7 +15,8 @@ import { PageMenu } from './PageMenu';
 import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
 import { ExportDialog } from './editor/ExportDialog';
 import { exportMasterWorkbook } from '@/lib/export/run';
-import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
+import { fitWithin } from '@shared/sheet-images';
+import { LazySheetEngine, type EngineApi, type LoadedDocument, type SheetController } from './sheet';
 
 /** /admin/workbooks/:id - workbook details, worksheet tabs and the spreadsheet editor. */
 export function WorkbookEditorPage() {
@@ -30,6 +31,9 @@ export function WorkbookEditorPage() {
   const [exporting, setExporting] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const controllerRef = useRef<SheetController | null>(null);
+  const pictureInput = useRef<HTMLInputElement>(null);
+  const [addingPicture, setAddingPicture] = useState(false);
   const [publishing, setPublishing] = useState(false);
 
   const workbook = wb.data?.workbook;
@@ -59,6 +63,8 @@ export function WorkbookEditorPage() {
       renameSheet: async (sheetId, name) => void (await adminApi.updateSheet(sheetId, { name })),
       archiveSheet: async (sheetId) => void (await adminApi.updateSheet(sheetId, { archived: true })),
       reorderSheets: async (ids) => void (await adminApi.reorderSheets(id, ids)),
+      movePicture: async (sheetId, placementId, place) => void (await adminApi.moveSheetImage(sheetId, placementId, place)),
+      deletePicture: async (sheetId, placementId) => void (await adminApi.deleteSheetImage(sheetId, placementId)),
     }),
     [id],
   );
@@ -66,6 +72,41 @@ export function WorkbookEditorPage() {
     setReloadKey((k) => k + 1);
     wb.reload();
   }, [wb]);
+
+  /** "Insert picture": shrinks the chosen picture, stores it at the selected cell, then reopens the editor so it shows. */
+  async function insertPicture(file: File) {
+    const c = controllerRef.current;
+    if (!c) return;
+    setAddingPicture(true);
+    try {
+      const { sheetId, col, row } = c.pictureAnchor();
+      if (c.hasUnsavedChanges()) await c.flush(); // so the cell the picture starts in exists on the server
+      const doc = (await adminApi.getSheetDocument(sheetId)).document;
+      const { shrinkImage } = await import('@/lib/image-shrink');
+      const shrunk = await shrinkImage(new Uint8Array(await file.arrayBuffer()));
+      const fit = fitWithin(shrunk.naturalWidth, shrunk.naturalHeight, 480);
+      await adminApi.addSheetImage(sheetId, {
+        data: shrunk.data,
+        mime: shrunk.mime,
+        width: shrunk.width,
+        height: shrunk.height,
+        columnId: doc.columns[col]?.id ?? null,
+        rowId: doc.rows[row]?.id ?? null,
+        col,
+        row,
+        colOffset: 0,
+        rowOffset: 0,
+        displayWidth: Math.max(4, fit.width),
+        displayHeight: Math.max(4, fit.height),
+      });
+      push('success', 'Picture added');
+      reloadEngine();
+    } catch (e) {
+      push('error', `The picture could not be added: ${errorMessage(e)}`);
+    } finally {
+      setAddingPicture(false);
+    }
+  }
 
   async function act(fn: () => Promise<unknown>, success: string): Promise<boolean> {
     setBusy(true);
@@ -161,6 +202,14 @@ export function WorkbookEditorPage() {
                   {busy && publishing ? 'Publishing…' : workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
                 </Button>
               )}
+              {!archivedWorkbook && (
+                <>
+                  <input ref={pictureInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" data-testid="picture-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void insertPicture(f); }} />
+                  <Button size="sm" variant="secondary" data-testid="insert-picture" onClick={() => pictureInput.current?.click()} disabled={busy || addingPicture} busy={addingPicture} title="Adds a picture at the selected cell. Drag it to move it, drag its corners to resize it, press Delete to remove it.">
+                    {addingPicture ? 'Adding picture…' : 'Insert picture'}
+                  </Button>
+                </>
+              )}
               <Button size="sm" data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
                 Assign vendors
               </Button>
@@ -187,6 +236,7 @@ export function WorkbookEditorPage() {
               }
               onReload={reloadEngine}
               onController={(c) => {
+                controllerRef.current = c;
                 if (c) {
                   setEngineReady(reloadKey);
                   docs.clear();

@@ -63,8 +63,8 @@ import { assignVendorsSchema, assignmentCcSchema, assignmentUsersSchema } from '
 import { reviewSchema } from '../../shared/schemas/review.js';
 import { saveVendorResponsesSchema } from '../../shared/sheet-document.js';
 import { MAX_SHEET_DOCUMENT_BYTES, saveSheetDocumentSchema } from '../../shared/sheet-document.js';
-import { uploadSheetImageSchema } from '../../shared/sheet-images.js';
-import { addSheetImage } from '../services/sheet-images.js';
+import { moveSheetImageSchema, uploadSheetImageSchema } from '../../shared/sheet-images.js';
+import { addSheetImage, deleteSheetImage, moveSheetImage } from '../services/sheet-images.js';
 import { notFound, validationFailed } from '../http/errors.js';
 import { compareWorkbook, comparisonOverview, recordExport } from '../services/comparison.js';
 import { createRouter } from '../http/router.js';
@@ -663,6 +663,18 @@ const sheetImagesRoute = defineRoute({
     handler: async (c) => ({ ...(await addSheetImage(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
 }, { resources: { id: 'sheet' } });
+/** Moves / resizes or removes one picture of a master worksheet. */
+const sheetImageItem = defineRoute({
+  PATCH: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: moveSheetImageSchema,
+    handler: async (c) => ({ ...(await moveSheetImage(c.db, idParam(c.params), idParam(c.params, 'placementId'), c.body, c.auth.user, meta(c))) }),
+  }),
+  DELETE: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    handler: async (c) => ({ ...(await deleteSheetImage(c.db, idParam(c.params), idParam(c.params, 'placementId'), c.auth.user, meta(c))) }),
+  }),
+}, { resources: { id: 'sheet' } });
 const sheetRowsReorder = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
@@ -809,6 +821,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/sheets/:id/columns/reorder', route: sheetColumnsReorder },
   { pattern: '/api/admin/sheets/:id/rows', route: sheetRows },
   { pattern: '/api/admin/sheets/:id/images', route: sheetImagesRoute },
+  { pattern: '/api/admin/sheets/:id/images/:placementId', route: sheetImageItem },
   { pattern: '/api/admin/sheets/:id/rows/reorder', route: sheetRowsReorder },
   { pattern: '/api/admin/columns/:id', route: columnItem },
   { pattern: '/api/admin/rows/:id', route: rowItem },
