@@ -2189,7 +2189,8 @@ export class SheetController {
         // Network trouble or a server error: nothing is lost (it is on this device), retry with growing delays.
         const delay = Math.min(5000 * 3 ** this.retryCount, 300_000);
         this.retryCount++;
-        this.setPhase('error', `Sync failed. Your changes are saved on this device. Retrying automatically in ${Math.round(delay / 1000)} s.`);
+        const why = err?.status ? ` (error ${err.status}${err.message ? `: ${String(err.message).slice(0, 120)}` : ''})` : err?.message ? ` (${String(err.message).slice(0, 120)})` : '';
+        this.setPhase('error', `Sync failed${why}. Your changes are saved on this device. Retrying automatically in ${Math.round(delay / 1000)} s.`);
         this.retryTimer = setTimeout(() => void this.flush(), delay);
       }
     } finally {
