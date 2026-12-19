@@ -65,7 +65,7 @@ const sinceAllotted = (iso: string): string => {
   return n === null ? '' : n === 0 ? 'allotted today' : `${n} day${n === 1 ? '' : 's'} since allotted`;
 };
 const allottedOn = (iso: string | null) => (iso ? `Allotted ${new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : '');
-const vendorLines = (f: FlowFile) => ({ name: wrapText(f.vendorName, VENDOR_NAME_CHARS), date: allottedOn(f.assignedAt), mails: (f.toEmail ? [f.toEmail] : []).flatMap((m) => wrapText(m, MAIL_CHARS)) });
+const vendorLines = (f: FlowFile) => ({ name: wrapText(f.vendorName, VENDOR_NAME_CHARS), date: allottedOn(f.assignedAt), mails: (f.userEmails[0] ? [f.userEmails[0]] : f.toEmail ? [f.toEmail] : []).flatMap((m) => wrapText(m, MAIL_CHARS)) });
 
 interface Row {
   f: FlowFile | null;

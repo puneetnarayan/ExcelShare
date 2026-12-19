@@ -4,7 +4,7 @@ import type { ConnectionsReport, FlowFile, FlowPackage, FlowReport, IdleReport, 
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
 import { excelPasswordFlags } from './excel-password.js';
-import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendorMembers, vendorWorkbooks, vendors } from '../db/schema/index.js';
+import { masterWorkbooks, procurementCategories, users, vendorAssignments, vendorMembers, vendorWorkbookUsers, vendorWorkbooks, vendors } from '../db/schema/index.js';
 
 /** Package = master workbook. Everything here is read-only. */
 
@@ -251,6 +251,14 @@ export async function flowReport(db: Database, departmentId: string | null = nul
     .from(vendorWorkbooks);
   const assigned = new Map((await db.select({ id: vendorAssignments.id, at: vendorAssignments.assignedAt }).from(vendorAssignments)).map((a) => [a.id, a.at]));
   const wbByAssignment = new Map(wbRows.map((w) => [w.assignmentId, w]));
+  // The portal users the Admin assigned to each workbook (not every user of the vendor).
+  const assignedUsers = new Map<string, string[]>();
+  for (const r of await db.select({ wb: vendorWorkbookUsers.vendorWorkbookId, email: users.email, active: users.isActive }).from(vendorWorkbookUsers).innerJoin(users, eq(users.id, vendorWorkbookUsers.userId))) {
+    if (r.active === false) continue;
+    const list = assignedUsers.get(r.wb) ?? [];
+    list.push(r.email.toLowerCase());
+    assignedUsers.set(r.wb, list);
+  }
   const answered = new Map(
     rowsOf(
       await db.execute(sql`
@@ -303,7 +311,7 @@ export async function flowReport(db: Database, departmentId: string | null = nul
       assignmentStatus: a.status,
       toEmail: a.toEmail?.toLowerCase() ?? null,
       ccEmails: a.ccEmails.map((e) => e.toLowerCase()),
-      userEmails: conn.users.filter((u) => u.vendorId === a.vendorId && u.active).map((u) => u.email.toLowerCase()),
+      userEmails: [...new Set(wb ? (assignedUsers.get(wb.id) ?? []) : [])].sort(),
       status: wb?.status ?? 'NOT_STARTED',
       answered: wb ? (answered.get(wb.id)?.n ?? 0) : 0,
       assignedAt: iso(assigned.get(a.assignmentId)),
