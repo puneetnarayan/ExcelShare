@@ -1758,7 +1758,7 @@ export class SheetController {
     for (const [i, r] of Object.entries(data.rowData ?? {})) if (r?.custom?.id) rowIdx.set(String(r.custom.id), Number(i));
     for (const [i, c] of Object.entries(data.columnData ?? {})) if (c?.custom?.id) colIdx.set(String(c.custom.id), Number(i));
     const snap = this.snapshotApi();
-    const { snapshot } = readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
+    const { snapshot } = readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId), this.o.mode === 'vendor');
     let sup = this.dismissed.get(univerId);
     if (!sup) this.dismissed.set(univerId, (sup = new Map()));
     let cleared = 0;
@@ -2073,7 +2073,7 @@ export class SheetController {
 
   private changedPositions(univerId: string, s: SheetState, already?: { snapshot: Snapshot; cells: { r: number; c: number; key: string }[] }): string[] {
     const snap = this.snapshotApi();
-    const { snapshot, cells } = already ?? readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId));
+    const { snapshot, cells } = already ?? readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId), this.o.mode === 'vendor');
     const out: string[] = [];
     const sup = this.dismissed.get(univerId);
     for (const c of cells) {
@@ -2262,7 +2262,7 @@ export class SheetController {
   private collectVendorEdits(univerId: string, s: SheetState) {
     const snap = this.snapshotApi();
     const sheet = snap.sheets[univerId] as USheet;
-    const { snapshot, cells } = readSheet(sheet, snap.styles, this.sizeFix(univerId));
+    const { snapshot, cells } = readSheet(sheet, snap.styles, this.sizeFix(univerId), true);
     const edits: VendorEdit[] = [];
     const seen = new Set<string>();
     for (const c of cells) {
@@ -2329,7 +2329,7 @@ export class SheetController {
   private collectVendorEditsSnapshot(s: SheetState): Snapshot {
     const univerId = [...this.states].find(([, v]) => v === s)?.[0] ?? s.dbId;
     const snap = this.snapshotApi();
-    return readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId)).snapshot;
+    return readSheet(snap.sheets[univerId] as USheet, snap.styles, this.sizeFix(univerId), true).snapshot;
   }
 
   /** Admin: creates, renames, archives and reorders worksheets so the database matches the tabs. */
@@ -2506,7 +2506,7 @@ export class SheetController {
     try {
       for (const rule of fs.getDataValidations()) rule.delete();
       const data = this.sheetData(univerId);
-      const need = layoutNeeds(data);
+      const need = layoutNeeds(data, this.o.mode === 'vendor');
       const lastRow = Math.max(need.lastRow, 0);
       const lastCol = Math.max(need.lastCol, 0);
       for (const seg of listRuleSegments(data, lastRow, lastCol).slice(0, 2000)) {

@@ -241,3 +241,20 @@ describe('bold is for the header (frozen) rows only', () => {
     expect(out.styles[out.cells[2]!.s!]).toMatchObject({ cl: { rgb: '#123456' } });
   });
 });
+
+describe('vendor workbook: formatting outside the table is not part of it', () => {
+  it('a styled cell in the empty area does not stop the answers from being read', async () => {
+    const { readSheet } = await import('../src/live/sheet/adapter.js');
+    const sheet = {
+      id: 's', name: 'S', rowCount: 100, columnCount: 30,
+      rowData: { 0: { custom: { id: 'r0' } }, 1: { custom: { id: 'r1' } } },
+      columnData: { 0: { custom: { id: 'c0' } }, 1: { custom: { id: 'c1' } } },
+      cellData: { 1: { 1: { v: 'ok' } }, 40: { 10: { s: 'x' } } },
+    } as never;
+    expect(() => readSheet(sheet, { x: { bg: { rgb: '#ff0000' } } } as never)).toThrow(/without ids/);
+    const out = readSheet(sheet, { x: { bg: { rgb: '#ff0000' } } } as never, undefined, true);
+    expect(out.snapshot.rows).toHaveLength(2);
+    expect(out.snapshot.columns).toHaveLength(2);
+    expect(out.cells.map((c) => `${c.r}|${c.c}`)).toEqual(['1|1']);
+  });
+});

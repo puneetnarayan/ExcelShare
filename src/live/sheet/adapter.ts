@@ -300,11 +300,19 @@ const rowHasContent = (sheet: USheet, r: number) => {
 };
 
 /** Used extent: everything up to the last row/column that has an id, content, formatting or a merge. */
-export function layoutNeeds(sheet: USheet): LayoutNeeds {
+export function layoutNeeds(sheet: USheet, idsOnly = false): LayoutNeeds {
   let lastRow = -1;
   let lastCol = -1;
   for (const [k, v] of Object.entries(sheet.rowData ?? {})) if (v?.custom?.id) lastRow = Math.max(lastRow, Number(k));
   for (const [k, v] of Object.entries(sheet.columnData ?? {})) if (v?.custom?.id) lastCol = Math.max(lastCol, Number(k));
+  // A vendor workbook never gets new rows or columns: formatting or text outside the table (in the empty area around it) is not part of it.
+  if (idsOnly) {
+    const rowsNeedingId: number[] = [];
+    const colsNeedingId: number[] = [];
+    for (let r = 0; r <= lastRow; r++) if (!sheet.rowData?.[r]?.custom?.id) rowsNeedingId.push(r);
+    for (let c = 0; c <= lastCol; c++) if (!sheet.columnData?.[c]?.custom?.id) colsNeedingId.push(c);
+    return { rowsNeedingId, colsNeedingId, lastRow, lastCol };
+  }
   for (const [rk, row] of Object.entries(sheet.cellData ?? {})) {
     if (!row || !rowHasContent(sheet, Number(rk))) continue;
     lastRow = Math.max(lastRow, Number(rk));
@@ -344,8 +352,8 @@ export interface SizeFix {
   row(id: string, height: number | null): number | null;
 }
 
-export function readSheet(sheet: USheet, workbookStyles: Record<string, Style>, fix?: SizeFix): { snapshot: Snapshot; cells: (DocCell & { key: string; styleJson: string | null })[]; styleOf: (json: string) => Style } {
-  const need = layoutNeeds(sheet);
+export function readSheet(sheet: USheet, workbookStyles: Record<string, Style>, fix?: SizeFix, idsOnly = false): { snapshot: Snapshot; cells: (DocCell & { key: string; styleJson: string | null })[]; styleOf: (json: string) => Style } {
+  const need = layoutNeeds(sheet, idsOnly);
   if (need.rowsNeedingId.length || need.colsNeedingId.length) throw new Error('Rows or columns without ids: stamp them first');
   const columns: DocColumn[] = [];
   for (let c = 0; c <= need.lastCol; c++) {
