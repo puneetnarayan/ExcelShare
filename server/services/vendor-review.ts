@@ -13,6 +13,8 @@ import { conflict, notFound } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
 import { getSheetDocument } from './sheet-document.js';
+import { withoutRemovals } from './vendor-removals.js';
+import { imagesForVendor } from '../../shared/sheet-images.js';
 import { listSheetsFor, requireVendorSheet, writeVendorResponses } from './vendor-sheets.js';
 
 /*
@@ -84,7 +86,7 @@ export async function getAdminVendorWorkbook(db: Database, id: string): Promise<
 export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<VendorSheetDocument> {
   const wb = await loadWorkbook(db, vendorWorkbookId);
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
-  const master = await getSheetDocument(db, masterSheetId);
+  const master = await withoutRemovals(db, wb.id, masterSheetId, await getSheetDocument(db, masterSheetId));
   const responses = (await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))).filter((r) => !isHeadingEcho(r.value)); // a saved column title is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
@@ -144,7 +146,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
     if (r !== undefined && c !== undefined) edited.push({ r, c });
   }
   const [assignment] = await db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1);
-  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: { ...master.config, merges: master.config.merges.filter((m) => { for (let c = m.c1; c <= m.c2; c++) if (!newIdx.has(c)) return false; return true; }).map((m) => ({ ...m, c1: newIdx.get(m.c1)!, c2: newIdx.get(m.c2)! })), freezeColumns: keep.filter((i) => i < master.config.freezeColumns).length }, edited, ...(assignment?.changeColour ? { changeColour: assignment.changeColour } : {}) };
+  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: { ...master.config, merges: master.config.merges.filter((m) => { for (let c = m.c1; c <= m.c2; c++) if (!newIdx.has(c)) return false; return true; }).map((m) => ({ ...m, c1: newIdx.get(m.c1)!, c2: newIdx.get(m.c2)! })), freezeColumns: keep.filter((i) => i < master.config.freezeColumns).length }, edited, images: imagesForVendor(master.images ?? [], newIdx, master.columns.length), ...(assignment?.changeColour ? { changeColour: assignment.changeColour } : {}) };
 }
 
 export async function saveAdminVendorResponses(db: Database, admin: SessionUser, vendorWorkbookId: string, masterSheetId: string, input: SaveVendorResponsesInput, meta: AuditMeta) {

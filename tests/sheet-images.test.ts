@@ -93,6 +93,37 @@ async function fixture(withVendor = true) {
   return { sheetId, wbId, cA, cB, cHidden, rows };
 }
 
+describe('Admin removes columns and rows from one vendor workbook', () => {
+  it('leaves them out of that workbook only (vendor and Admin views), keeps pictures in step, and refuses foreign ids', async () => {
+    const f = await fixture();
+    await as(adminCookie, `/api/admin/sheets/${f.sheetId}/images`, 'POST', upload({ columnId: f.cB.id, rowId: f.rows[2]!.id }));
+    const url = `/api/admin/vendor-workbooks/${f.wbId}/sheets/${f.sheetId}`;
+    const before = (await as(abbCookie, `/api/vendor/workbooks/${f.wbId}/sheets/${f.sheetId}/document`)).body.document;
+    expect(before.columns).toHaveLength(2);
+    expect(before.rows).toHaveLength(4);
+    expect((await as(abbCookie, `${url}/remove`, 'POST', { columnIds: [f.cA.id] })).status).toBe(403);
+    const done = await as(adminCookie, `${url}/remove`, 'POST', { columnIds: [f.cA.id], rowIds: [f.rows[0]!.id] });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body.result).toEqual({ removedColumns: 1, removedRows: 1 });
+    const after = (await as(abbCookie, `/api/vendor/workbooks/${f.wbId}/sheets/${f.sheetId}/document`)).body.document;
+    expect(after.columns.map((c: { id: string }) => c.id)).toEqual([f.cB.id]);
+    expect(after.rows).toHaveLength(3);
+    expect(after.images[0]).toMatchObject({ col: 0, row: 1 });
+    const adminView = (await as(adminCookie, `${url}/document`)).body.document;
+    expect(adminView.columns).toHaveLength(2); // B and the hidden one
+    expect(adminView.rows).toHaveLength(3);
+    expect(adminView.images).toHaveLength(1);
+    // The master keeps everything.
+    const master = (await as(adminCookie, `/api/admin/sheets/${f.sheetId}/document`)).body.document;
+    expect(master.columns).toHaveLength(3);
+    expect(master.rows).toHaveLength(4);
+    // Removing the same one again is harmless; ids of other worksheets are refused.
+    expect((await as(adminCookie, `${url}/remove`, 'POST', { columnIds: [f.cA.id] })).status).toBe(200);
+    expect((await as(adminCookie, `${url}/remove`, 'POST', { columnIds: [randomUUID()] })).status).toBe(404);
+    expect((await as(adminCookie, `${url}/remove`, 'POST', {})).status).toBe(422);
+  });
+});
+
 describe('worksheet pictures', () => {
   it('stores a picture, places it, and shows it in the Admin document', async () => {
     const f = await fixture();

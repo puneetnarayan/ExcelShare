@@ -79,6 +79,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
 
   const engineApi = useMemo<EngineApi>(
     () => ({
+      ...(admin ? { removeStructure: async (sheetId: string, ids: { columnIds: string[]; rowIds: string[] }) => { await adminVendorApi.removeStructure(id, sheetId, ids); } } : {}),
       saveResponses: async (sheetId, edits, opts) => ({ versions: (await vapi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
       loadSheet: async (sheetId) => {
         const palette = await paletteOf(admin);

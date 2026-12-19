@@ -110,6 +110,8 @@ export interface EngineApi {
   /** Admin only: store a picture's new place / size, or remove it. */
   movePicture?(sheetId: string, placementId: string, place: MovePicture): Promise<void>;
   deletePicture?(sheetId: string, placementId: string): Promise<void>;
+  /** Admin viewing a vendor workbook: leave columns / rows out of THIS vendor's workbook only. */
+  removeStructure?(sheetId: string, ids: { columnIds: string[]; rowIds: string[] }): Promise<void>;
   saveResponses?(sheetId: string, edits: VendorEdit[], opts?: SyncOptions): Promise<{ versions: { rowId: string; columnId: string; version: number }[] }>;
 }
 export interface ControllerOptions {
@@ -121,6 +123,8 @@ export interface ControllerOptions {
   onState(state: SaveState): void;
   onSelection(info: SelectionInfo | null): void;
   onNotice(message: string): void;
+  /** The Admin removed columns / rows from a vendor's workbook: the page must load it again. */
+  onStructureChanged?(): void;
   /** Signed-in user and the cache namespace (mode + user [+ vendor workbook]); drafts are only ever read back under the same one. */
   userId?: string;
   cachePrefix?: string;
@@ -2389,6 +2393,13 @@ export class SheetController {
       return;
     }
     const adminView = !!this.o.adminView;
+    // The Admin may remove columns and rows from ONE vendor's workbook (the master and the other vendors keep them).
+    if (adminView && this.o.api.removeStructure && /^sheet\.command\.remove-(row|col)-confirm$/.test(id)) return; // Univer's own "are you sure" step; the removal itself is handled below
+    if (adminView && this.o.api.removeStructure && /^sheet\.command\.remove-(row|col)$/.test(id)) {
+      cancel();
+      void this.removeInVendorWorkbook(e, id.endsWith('row') ? 'row' : 'col');
+      return;
+    }
     if ((adminView ? ADMIN_VENDOR_BLOCKED : VENDOR_BLOCKED).test(id)) return cancel(adminView ? 'Rows and columns cannot be added or removed in a vendor workbook.' : 'You can only fill in the cells that are open for you.');
     if (/set-range-values|clear-selection-content|clear-selection-all|paste|cut/.test(id) && id.startsWith('sheet.command')) {
       const sheetId = e.params?.subUnitId ?? this.activeSheetId();
@@ -2404,6 +2415,30 @@ export class SheetController {
           if (message) return cancel(message);
         }
       }
+    }
+  }
+
+  private async removeInVendorWorkbook(e: any, kind: 'row' | 'col') {
+    try {
+      const sid: string = e.params?.subUnitId ?? this.activeSheetId();
+      const sheet = this.sheetData(sid);
+      const range = e.params?.range ?? this.wb.getActiveSheet().getSelection()?.getActiveRange?.()?.getRange?.();
+      if (!range) return;
+      const from = kind === 'row' ? (range.startRow ?? 0) : (range.startColumn ?? 0);
+      const to = kind === 'row' ? (range.endRow ?? from) : (range.endColumn ?? from);
+      const ids: string[] = [];
+      for (let i = from; i <= to; i++) {
+        const id = kind === 'row' ? sheet.rowData?.[i]?.custom?.id : sheet.columnData?.[i]?.custom?.id;
+        if (id) ids.push(String(id));
+      }
+      if (!ids.length) return this.o.onNotice('That is outside the table: nothing to remove.');
+      const what = `${ids.length} ${kind === 'row' ? 'row' : 'column'}${ids.length === 1 ? '' : 's'}`;
+      await this.flush();
+      await this.o.api.removeStructure!(this.idMap.get(sid) ?? sid, { columnIds: kind === 'col' ? ids : [], rowIds: kind === 'row' ? ids : [] });
+      this.o.onNotice(`Removed ${what} from this vendor's workbook.`);
+      this.o.onStructureChanged?.();
+    } catch (err) {
+      this.o.onNotice(`Could not remove: ${err instanceof Error ? err.message : 'something went wrong'}`);
     }
   }
 

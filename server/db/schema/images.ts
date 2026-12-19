@@ -1,6 +1,8 @@
 import { index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, pk } from './columns.js';
+import { users } from './identity.js';
 import { masterColumns, masterRows, masterSheets } from './master.js';
+import { vendorWorkbooks } from './vendor.js';
 
 /**
  * Pictures that appear in worksheets (screenshots, scanned diagrams). The bytes are kept ONCE per distinct picture (by SHA-256) as base64
@@ -45,4 +47,30 @@ export const masterSheetImages = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('master_sheet_images_sheet_idx').on(t.masterSheetId), index('master_sheet_images_image_idx').on(t.imageId)],
+);
+
+/**
+ * A column or row the Admin removed from ONE vendor's workbook only. The master worksheet and the other vendors keep it; the vendor's
+ * document simply leaves it out (and nothing is deleted: removing the entry brings it back).
+ */
+export const vendorWorkbookRemovals = pgTable(
+  'vendor_workbook_removals',
+  {
+    id: pk(),
+    vendorWorkbookId: uuid('vendor_workbook_id')
+      .notNull()
+      .references(() => vendorWorkbooks.id, { onDelete: 'cascade' }),
+    masterSheetId: uuid('master_sheet_id')
+      .notNull()
+      .references(() => masterSheets.id, { onDelete: 'cascade' }),
+    columnId: uuid('column_id').references(() => masterColumns.id, { onDelete: 'cascade' }),
+    rowId: uuid('row_id').references(() => masterRows.id, { onDelete: 'cascade' }),
+    removedBy: uuid('removed_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('vendor_workbook_removals_wb_idx').on(t.vendorWorkbookId, t.masterSheetId),
+    uniqueIndex('vendor_workbook_removals_col_uq').on(t.vendorWorkbookId, t.columnId),
+    uniqueIndex('vendor_workbook_removals_row_uq').on(t.vendorWorkbookId, t.rowId),
+  ],
 );

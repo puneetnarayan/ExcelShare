@@ -40,6 +40,7 @@ import { recordActivity } from './audit.js';
 import { overlayWorkDates } from './work-dates.js';
 import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
+import { withoutRemovals } from './vendor-removals.js';
 import { imagesForVendor } from '../../shared/sheet-images.js';
 import { netChangesSince } from './master-changes.js';
 import { resolveChangeColour } from '../../shared/schemas/assignment.js';
@@ -189,7 +190,7 @@ export async function getVendorSheetDocument(
   );
   changesP.catch(() => undefined);
   assignmentP.catch(() => undefined);
-  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId), db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
+  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId).then((m) => withoutRemovals(db, wb.id, masterSheetId, m)), db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
   const responses = allResponses.filter((r) => !isHeadingEcho(r.value)); // a column title that an older version saved as an answer is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown

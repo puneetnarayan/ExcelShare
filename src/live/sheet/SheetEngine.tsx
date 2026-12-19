@@ -90,6 +90,10 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const host = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const controller = useRef<SheetController | null>(null);
+  const onReloadRef = useRef(onReload);
+  useEffect(() => {
+    onReloadRef.current = onReload;
+  });
   const [state, setState] = useState<SaveState>({ phase: readOnly ? 'readonly' : 'idle' });
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -146,6 +150,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       onNotice: (m) => setNotice(m),
       ...(userId ? { userId, cachePrefix: `${mode}:${userId}${cacheKey ? `:${cacheKey}` : ''}` } : {}),
       onStale: setStale,
+      onStructureChanged: () => onReloadRef.current(),
       ...(sheetBar ? { sheetBar } : {}),
       ...(adminView ? { adminView } : {}),
       ...(reviewCells ? { reviewCells } : {}),

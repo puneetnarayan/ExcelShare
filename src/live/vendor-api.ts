@@ -73,5 +73,7 @@ export const adminVendorApi = {
     api.put<{ result: { versions: { rowId: string; columnId: string; version: number }[] } }>(`/api/admin/vendor-workbooks/${id}/sheets/${sheetId}/responses`, body, opts),
   /** What the vendor sees (locked cells, hidden columns): used to build the Excel file the Admin e-mails to a vendor. */
   vendorView: (id: string, sheetId: string) => api.get<{ document: VendorSheetDocument }>(`/api/admin/vendor-workbooks/${id}/sheets/${sheetId}/vendor-view`),
+  /** Admin only: leaves columns / rows out of this vendor's workbook (the master and the other vendors keep them). */
+  removeStructure: (id: string, sheetId: string, body: { columnIds: string[]; rowIds: string[] }) => api.post<{ result: { removedColumns: number; removedRows: number } }>(`/api/admin/vendor-workbooks/${id}/sheets/${sheetId}/remove`, body),
   review: (id: string, body: { action: 'approve' | 'reopen'; comment?: string }) => api.post<{ status: string; round: number | null }>(`/api/admin/vendor-workbooks/${id}/review`, body),
 };

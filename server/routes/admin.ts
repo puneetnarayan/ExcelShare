@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { returnedExcelSchema, submissionDateSchema } from '../../shared/schemas/returned-excel.js';
 import { checkReturnedExcel } from '../services/returned-excel.js';
 import { getVendorSheetDocument } from '../services/vendor-sheets.js';
+import { removeFromVendorWorkbook, removeFromWorkbookSchema } from '../services/vendor-removals.js';
 import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
 import { getExcelPassword, setExcelPassword } from '../services/excel-password.js';
 import { emailExcelSchema } from '../../shared/schemas/email-excel.js';
@@ -573,6 +574,13 @@ const adminVendorResponses = defineRoute({
     handler: async (c) => ({ result: await saveAdminVendorResponses(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body, meta(c)) }),
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
+const adminVendorRemove = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: removeFromWorkbookSchema,
+    handler: async (c) => ({ result: await removeFromVendorWorkbook(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body, meta(c)) }),
+  }),
+}, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
 const adminVendorReview = defineRoute({
   POST: endpoint({
     policy: { permission: 'submissions:review' },
@@ -813,6 +821,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/document', route: adminVendorSheetDocument },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/vendor-view', route: adminVendorView },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/responses', route: adminVendorResponses },
+  { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/remove', route: adminVendorRemove },
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },
   { pattern: '/api/admin/sheets/:id', route: sheetItem },
