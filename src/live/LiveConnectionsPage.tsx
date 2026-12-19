@@ -207,7 +207,7 @@ export function LiveConnectionsPage() {
     const header = [model.corner, ...(model.extraHeader ? [model.extraHeader] : []), ...model.cols.map((c) => (c.sub ? `${c.sub}\n${c.title}` : c.title)), 'Count'];
     const rows = model.rows.map((r) => [r.plain, ...(model.extraHeader ? [r.extraPlain ?? ''] : []), ...model.cols.map((c) => (r.on.has(c.key) ? '✓' : '')), String(r.on.size)]);
     const day = new Date().toISOString().slice(0, 10);
-    downloadFile(await buildTableXlsx(model.corner.slice(0, 20) + ' connections', header, rows, { headerColor: 'FFF97316' }), `Package connections - ${TABS.find((t) => t[0] === tab)?.[1].split(':')[0]} ${day}.xlsx`, 'xlsx');
+    await downloadFile(await buildTableXlsx(model.corner.slice(0, 20) + ' connections', header, rows, { headerColor: 'FFF97316' }), `Package connections - ${TABS.find((t) => t[0] === tab)?.[1].split(':')[0]} ${day}.xlsx`, 'xlsx');
   };
 
   return (

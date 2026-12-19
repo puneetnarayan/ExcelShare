@@ -24,7 +24,7 @@ async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat,
     await deliver(bytes, fileName);
     return fileName;
   }
-  downloadFile(bytes, fileName, format);
+  if (!(await downloadFile(bytes, fileName, format))) return fileName; // the person cancelled the save dialog: nothing was saved, nothing is logged
   // The audit entry must never block the download the Admin already has.
   if (audit) void api.post('/api/admin/exports', { kind, id, format, fileName }).catch(() => undefined);
   return fileName;

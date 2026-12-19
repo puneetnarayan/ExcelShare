@@ -31,7 +31,7 @@ function OpeningTimes() {
       const header = ['Date and time', 'Workbook', 'Loaded in (s)', ...LOAD_COLUMNS];
       const rows = log.map((e) => [formatDate(e.at), e.label ?? '', e.took.toFixed(1), ...loadColumns(e.detail)]);
       const day = new Date().toISOString().slice(0, 10);
-      downloadFile(await buildTableXlsx('Opening times', header, rows), `Workbook opening times ${day}.xlsx`, 'xlsx');
+      await downloadFile(await buildTableXlsx('Opening times', header, rows), `Workbook opening times ${day}.xlsx`, 'xlsx');
     } finally {
       setExporting(false);
     }

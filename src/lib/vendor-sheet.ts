@@ -40,7 +40,7 @@ async function sheetBytes(sheetName: string, header: { header: string; width: nu
 
 export async function downloadVendorDirectory(rows: VendorDirectoryRow[], label: string): Promise<void> {
   const bytes = await sheetBytes('Vendors', COLUMNS, rows.map((r) => COLUMNS.map((c) => r[c.key])));
-  downloadFile(bytes, `${safe(label)}_vendors_${stamp()}.xlsx`, 'xlsx');
+  await downloadFile(bytes, `${safe(label)}_vendors_${stamp()}.xlsx`, 'xlsx');
 }
 
 /** The new logins created by an import, so the temporary passwords can be handed over (they are shown only once). */
@@ -52,7 +52,7 @@ export async function downloadNewLogins(logins: VendorImportResult['logins'], la
     { header: 'Temporary password', width: 30 },
   ];
   const bytes = await sheetBytes('New logins', head, logins.map((l) => [l.vendorCode, l.displayName, l.email, l.password]));
-  downloadFile(bytes, `${safe(label)}_new_logins_${stamp()}.xlsx`, 'xlsx');
+  await downloadFile(bytes, `${safe(label)}_new_logins_${stamp()}.xlsx`, 'xlsx');
 }
 
 /** Header words (lower-case, letters only) accepted for each field. */
@@ -168,7 +168,7 @@ export async function downloadPackages(rows: PackageExportRow[], label: string):
     { header: 'Master workbooks', width: 18 },
   ];
   const bytes = await sheetBytes('Packages', head, rows.map((r) => [r.code, r.name, r.description, r.status, String(r.workbooks)]));
-  downloadFile(bytes, `${safe(label)}_packages_${stamp()}.xlsx`, 'xlsx');
+  await downloadFile(bytes, `${safe(label)}_packages_${stamp()}.xlsx`, 'xlsx');
 }
 
 export async function parsePackageSheet(file: File): Promise<PackageImportRow[]> {
