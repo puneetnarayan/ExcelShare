@@ -159,6 +159,9 @@ describe('Network transfer per workbook', () => {
     expect(rep.body.measuring).toBe(true);
     const v = rep.body.rows.find((r: any) => r.id === wb.id);
     expect(v).toMatchObject({ kind: 'vendor', opens: 2 });
+    expect(v.vendorName).toBeTruthy();
+    expect(v.department).toBeTruthy();
+    expect(v.packageName).toBeTruthy();
     expect(v.perOpenBytes).toBeGreaterThan(100);
     expect(v.monthBytes).toBe(v.totalBytes);
     expect(v.totalBytes).toBeGreaterThanOrEqual(v.perOpenBytes * 2 - 2);

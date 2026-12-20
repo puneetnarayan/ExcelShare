@@ -165,6 +165,9 @@ export interface TransferRow {
   name: string;
   /** Vendor workbooks only. */
   vendorName: string | null;
+  /** Department and package (procurement category) of the workbook. */
+  department: string;
+  packageName: string;
   /** Size of one full open (each worksheet's latest served size added up); null until it has been opened since logging started. */
   perOpenBytes: number | null;
   opens: number;

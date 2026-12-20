@@ -17,8 +17,11 @@ const td = 'px-3 py-1.5';
 
 function TransferTable({ rows }: { rows: TransferRow[] }) {
   const { sorted, toggle, ariaSort } = useSort(rows, {
-    workbook: (r) => r.code,
+    workbook: (r) => r.name,
     kind: (r) => r.kind,
+    department: (r) => r.department,
+    package: (r) => r.packageName,
+    vendor: (r) => r.vendorName ?? '',
     perOpen: (r) => r.perOpenBytes ?? -1,
     opens: (r) => r.opens,
     month: (r) => r.monthBytes,
@@ -31,6 +34,9 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
         <tr>
           <SortTh label="Workbook" onSort={() => toggle('workbook')} ariaSort={ariaSort('workbook')} className={th} />
           <SortTh label="Kind" onSort={() => toggle('kind')} ariaSort={ariaSort('kind')} className={th} />
+          <SortTh label="Department" onSort={() => toggle('department')} ariaSort={ariaSort('department')} className={th} />
+          <SortTh label="Package" onSort={() => toggle('package')} ariaSort={ariaSort('package')} className={th} />
+          <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className={th} />
           <SortTh label="MB per open" onSort={() => toggle('perOpen')} ariaSort={ariaSort('perOpen')} className={`${th} text-right`} />
           <SortTh label="Opens" onSort={() => toggle('opens')} ariaSort={ariaSort('opens')} className={`${th} text-right`} />
           <SortTh label="MB added this month" onSort={() => toggle('month')} ariaSort={ariaSort('month')} className={`${th} text-right`} />
@@ -42,9 +48,12 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
         {sorted.map((r) => (
           <tr key={`${r.kind}-${r.id}`}>
             <td className={td}>
-              {r.kind === 'vendor' ? `${r.vendorName} · ${r.name}` : r.name} <span className="font-mono text-xs text-navy-500">{r.code}</span>
+              {r.name} <span className="font-mono text-xs text-navy-500">{r.code}</span>
             </td>
             <td className={td}><Badge tone="neutral">{r.kind === 'master' ? 'Master' : 'Vendor'}</Badge></td>
+            <td className={td}>{r.department}</td>
+            <td className={td}>{r.packageName}</td>
+            <td className={td}>{r.vendorName ?? '—'}</td>
             <td className={`${td} text-right tabular-nums`}>{r.perOpenBytes === null ? '—' : mb(r.perOpenBytes)}</td>
             <td className={`${td} text-right tabular-nums`}>{r.opens}</td>
             <td className={`${td} text-right tabular-nums`}>{mb(r.monthBytes)}</td>
@@ -52,7 +61,7 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
             <td className={td}>{r.lastAt ? formatDateTime(r.lastAt) : '—'}</td>
           </tr>
         ))}
-        {rows.length === 0 && <tr><td colSpan={7} className="px-3 py-5 text-center text-navy-500">No workbooks yet.</td></tr>}
+        {rows.length === 0 && <tr><td colSpan={10} className="px-3 py-5 text-center text-navy-500">No workbooks yet.</td></tr>}
       </tbody>
     </table>
   );

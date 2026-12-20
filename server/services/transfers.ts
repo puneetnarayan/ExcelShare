@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { TransferReport, TransferRow } from '../../shared/schemas/reports.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
-import { masterSheets, masterWorkbooks, vendors, vendorWorkbooks, workbookTransfers } from '../db/schema/index.js';
+import { departments, masterSheets, masterWorkbooks, procurementCategories, vendors, vendorWorkbooks, workbookTransfers } from '../db/schema/index.js';
 import { neonCapacity } from './reports.js';
 
 export type TransferKind = 'master' | 'vendor' | 'admin-vendor';
@@ -35,12 +35,18 @@ export async function transferReport(db: Database, env: NodeJS.ProcessEnv = proc
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const [neon, masters, vws] = await Promise.all([
     neonCapacity(env, fetchImpl),
-    db.select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name }).from(masterWorkbooks),
     db
-      .select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code, vendorName: vendors.name, packageCode: masterWorkbooks.code, packageName: masterWorkbooks.name })
+      .select({ id: masterWorkbooks.id, code: masterWorkbooks.code, name: masterWorkbooks.name, department: departments.name, pkgCode: procurementCategories.code, pkgName: procurementCategories.name })
+      .from(masterWorkbooks)
+      .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+      .innerJoin(departments, eq(departments.id, procurementCategories.departmentId)),
+    db
+      .select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code, vendorName: vendors.name, wbName: masterWorkbooks.name, department: departments.name, pkgCode: procurementCategories.code, pkgName: procurementCategories.name })
       .from(vendorWorkbooks)
       .innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId))
-      .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId)),
+      .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
+      .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
+      .innerJoin(departments, eq(departments.id, procurementCategories.departmentId)),
   ]);
   const aggregate = async (): Promise<{ master: Agg[]; vendor: Agg[]; measuring: boolean }> => {
     const res = (await db.execute(sql`
@@ -74,13 +80,13 @@ export async function transferReport(db: Database, env: NodeJS.ProcessEnv = proc
   };
   const m = fold(agg.master);
   const v = fold(agg.vendor);
-  const row = (id: string, kind: 'master' | 'vendor', code: string, name: string, vendorName: string | null, f: ReturnType<typeof fold>): TransferRow => {
+  const row = (id: string, kind: 'master' | 'vendor', code: string, name: string, vendorName: string | null, department: string, packageName: string, f: ReturnType<typeof fold>): TransferRow => {
     const x = f.get(id);
-    return { id, kind, code, name, vendorName, perOpenBytes: x ? x.perOpen : null, opens: x?.opens ?? 0, monthBytes: x?.month ?? 0, totalBytes: x?.total ?? 0, lastAt: x?.last ? x.last.toISOString() : null };
+    return { id, kind, code, name, vendorName, department, packageName, perOpenBytes: x ? x.perOpen : null, opens: x?.opens ?? 0, monthBytes: x?.month ?? 0, totalBytes: x?.total ?? 0, lastAt: x?.last ? x.last.toISOString() : null };
   };
   const rows: TransferRow[] = [
-    ...masters.map((w) => row(w.id, 'master', w.code, w.name, null, m)),
-    ...vws.map((w) => row(w.id, 'vendor', w.code, `${w.packageName} (${w.packageCode})`, w.vendorName, v)),
+    ...masters.map((w) => row(w.id, 'master', w.code, w.name, null, w.department, `${w.pkgName} (${w.pkgCode})`, m)),
+    ...vws.map((w) => row(w.id, 'vendor', w.code, w.wbName, w.vendorName, w.department, `${w.pkgName} (${w.pkgCode})`, v)),
   ].sort((a, b) => b.monthBytes - a.monthBytes || b.totalBytes - a.totalBytes || a.code.localeCompare(b.code));
   const own = neon.projects.find((p) => p.current) ?? null;
   return {
