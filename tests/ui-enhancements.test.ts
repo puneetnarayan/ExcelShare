@@ -166,7 +166,9 @@ describe('Network transfer per workbook', () => {
     expect(v.monthBytes).toBe(v.totalBytes);
     expect(v.totalBytes).toBeGreaterThanOrEqual(v.perOpenBytes * 2 - 2);
     const untouched = rep.body.rows.find((r: any) => r.id === graph.workbooks[1]!.id);
-    expect(untouched).toMatchObject({ perOpenBytes: null, opens: 0, totalBytes: 0 });
+    expect(untouched).toMatchObject({ perOpenEstimated: true, opens: 0, totalBytes: 0 });
+    expect(untouched.perOpenBytes).toBeGreaterThan(0);
+    expect(v.perOpenEstimated).toBe(false);
     expect(rep.body.monthBytes).toBeGreaterThan(0);
     expect((await call('/api/admin/reports/transfer', { cookie: abbCookie })).status).toBeGreaterThanOrEqual(401);
   });

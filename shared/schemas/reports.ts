@@ -168,8 +168,10 @@ export interface TransferRow {
   /** Department and package (procurement category) of the workbook. */
   department: string;
   packageName: string;
-  /** Size of one full open (each worksheet's latest served size added up); null until it has been opened since logging started. */
+  /** Size of one full open: measured (each worksheet's latest served size added up), or estimated from the stored data until it has been opened since logging began. */
   perOpenBytes: number | null;
+  /** True when perOpenBytes is an estimate from the stored data (the workbook has not been opened since logging began). */
+  perOpenEstimated: boolean;
   opens: number;
   /** Added by opens this calendar month (UTC), and in total since logging started. */
   monthBytes: number;

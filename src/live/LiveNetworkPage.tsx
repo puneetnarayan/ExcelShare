@@ -3,6 +3,7 @@ import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SortTh } from '@/components/ui/SortHeader';
 import { Spinner } from '@/components/ui/Spinner';
+import { useGroupedList } from '@/components/ui/grouping';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import { useSort } from '@/lib/use-sort';
@@ -28,15 +29,23 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
     total: (r) => r.totalBytes,
     last: (r) => r.lastAt ?? '',
   });
+  const grp = useGroupedList('network-transfer', sorted, [
+    ['Kind', (r) => (r.kind === 'master' ? 'Master' : 'Vendor')],
+    ['Department', (r) => r.department],
+    ['Package', (r) => r.packageName],
+    ['Vendor', (r) => r.vendorName ?? '—'],
+  ]);
   return (
+    <>
+    {grp.bar}
     <table className="w-full text-left text-sm" data-testid="transfer-table">
       <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
         <tr>
           <SortTh label="Workbook" onSort={() => toggle('workbook')} ariaSort={ariaSort('workbook')} className={th} />
-          <SortTh label="Kind" onSort={() => toggle('kind')} ariaSort={ariaSort('kind')} className={th} />
-          <SortTh label="Department" onSort={() => toggle('department')} ariaSort={ariaSort('department')} className={th} />
-          <SortTh label="Package" onSort={() => toggle('package')} ariaSort={ariaSort('package')} className={th} />
-          <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className={th} />
+          <SortTh label="Kind" onSort={() => toggle('kind')} ariaSort={ariaSort('kind')} drag={grp.drag('Kind')} className={th} />
+          <SortTh label="Department" onSort={() => toggle('department')} ariaSort={ariaSort('department')} drag={grp.drag('Department')} className={th} />
+          <SortTh label="Package" onSort={() => toggle('package')} ariaSort={ariaSort('package')} drag={grp.drag('Package')} className={th} />
+          <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} drag={grp.drag('Vendor')} className={th} />
           <SortTh label="MB per open" onSort={() => toggle('perOpen')} ariaSort={ariaSort('perOpen')} className={`${th} text-right`} />
           <SortTh label="Opens" onSort={() => toggle('opens')} ariaSort={ariaSort('opens')} className={`${th} text-right`} />
           <SortTh label="MB added this month" onSort={() => toggle('month')} ariaSort={ariaSort('month')} className={`${th} text-right`} />
@@ -45,7 +54,7 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
         </tr>
       </thead>
       <tbody className="divide-y divide-navy-100">
-        {sorted.map((r) => (
+        {grp.items.map((g) => g.kind === 'group' ? grp.headerRow(g, 10) : ((r) => (
           <tr key={`${r.kind}-${r.id}`}>
             <td className={td}>
               {r.name} <span className="font-mono text-xs text-navy-500">{r.code}</span>
@@ -54,16 +63,17 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
             <td className={td}>{r.department}</td>
             <td className={td}>{r.packageName}</td>
             <td className={td}>{r.vendorName ?? '—'}</td>
-            <td className={`${td} text-right tabular-nums`}>{r.perOpenBytes === null ? '—' : mb(r.perOpenBytes)}</td>
+            <td className={`${td} text-right tabular-nums`}><span title={r.perOpenEstimated ? 'Estimated from the stored data; replaced by the measured size after the first open' : 'Measured: the size sent when it was last opened'}>{r.perOpenBytes === null ? '—' : `${r.perOpenEstimated ? '≈ ' : ''}${mb(r.perOpenBytes)}`}</span></td>
             <td className={`${td} text-right tabular-nums`}>{r.opens}</td>
             <td className={`${td} text-right tabular-nums`}>{mb(r.monthBytes)}</td>
             <td className={`${td} text-right tabular-nums`}>{mb(r.totalBytes)}</td>
             <td className={td}>{r.lastAt ? formatDateTime(r.lastAt) : '—'}</td>
           </tr>
-        ))}
+        ))(g.row))}
         {rows.length === 0 && <tr><td colSpan={10} className="px-3 py-5 text-center text-navy-500">No workbooks yet.</td></tr>}
       </tbody>
     </table>
+    </>
   );
 }
 
@@ -86,7 +96,7 @@ export function LiveNetworkPage() {
               <div><p className="text-xs uppercase text-navy-500">Allowance{n?.resetsAt ? ` (resets ${formatDateOnly(n.resetsAt)})` : ''}</p><p className="text-lg font-semibold">{n ? mb(n.limitBytes) : '—'}</p></div>
             </div>
             <p className="px-3 pb-3 text-xs text-navy-500">
-              These sizes are the data sent to the browser each time a worksheet is opened (Admin and vendors), counted from the moment logging began. They approximate, and do not equal, Neon&apos;s own meter, which also counts saves, searches, reports and everything else the app reads from the database.
+              These sizes are the data sent to the browser each time a worksheet is opened (Admin and vendors), counted from the moment logging began. MB per open shows ≈ (an estimate from the stored data) until the workbook has been opened once. They approximate, and do not equal, Neon&apos;s own meter, which also counts saves, searches, reports and everything else the app reads from the database.
               {!n?.configured && ' Neon\u2019s own figure needs NEON_API_KEY.'}
             </p>
             {!data.measuring && <p role="note" className="px-3 pb-3 text-sm text-amber-800" data-testid="transfer-unmeasured">Counting has not started: the database update that creates the log table (migration 0017) has not been applied yet.</p>}

@@ -41,7 +41,7 @@ export async function transferReport(db: Database, env: NodeJS.ProcessEnv = proc
       .innerJoin(procurementCategories, eq(procurementCategories.id, masterWorkbooks.categoryId))
       .innerJoin(departments, eq(departments.id, procurementCategories.departmentId)),
     db
-      .select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code, vendorName: vendors.name, wbName: masterWorkbooks.name, department: departments.name, pkgCode: procurementCategories.code, pkgName: procurementCategories.name })
+      .select({ id: vendorWorkbooks.id, masterId: vendorWorkbooks.masterWorkbookId, code: vendorWorkbooks.code, vendorName: vendors.name, wbName: masterWorkbooks.name, department: departments.name, pkgCode: procurementCategories.code, pkgName: procurementCategories.name })
       .from(vendorWorkbooks)
       .innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId))
       .innerJoin(masterWorkbooks, eq(masterWorkbooks.id, vendorWorkbooks.masterWorkbookId))
@@ -64,6 +64,21 @@ export async function transferReport(db: Database, env: NodeJS.ProcessEnv = proc
     const map = (g: string): Agg[] => rows.filter((r) => r.grp === g).map((r) => ({ wb: String(r.wb), sheet: String(r.sheet), n: Number(r.n), month: Number(r.month), total: Number(r.total), latest: Number(r.latest), last: r.last ? new Date(r.last as string) : null }));
     return { master: map('m'), vendor: map('v'), measuring: true };
   };
+  // Until a workbook has been opened (and measured), one open is estimated from the text size of what is stored for it:
+  // the master's columns, rows and cells, plus (for a vendor's copy) that vendor's answers.
+  const estimateRows = async (query: ReturnType<typeof sql>): Promise<Map<string, number>> => {
+    const res = (await db.execute(query)) as unknown as { rows?: Record<string, unknown>[] } & Record<string, unknown>[];
+    return new Map(((res.rows ?? res) as Record<string, unknown>[]).map((r) => [String(r.id), Number(r.b) || 0]));
+  };
+  const [masterEstimate, answerEstimate] = await Promise.all([
+    estimateRows(sql`
+      select id, sum(b)::bigint as b from (
+        select ms.master_workbook_id::text as id, sum(octet_length(t::text)) as b from master_cells t join master_sheets ms on ms.id = t.sheet_id group by 1
+        union all select ms.master_workbook_id::text, sum(octet_length(t::text)) from master_columns t join master_sheets ms on ms.id = t.sheet_id group by 1
+        union all select ms.master_workbook_id::text, sum(octet_length(t::text)) from master_rows t join master_sheets ms on ms.id = t.sheet_id group by 1
+      ) x group by id`),
+    estimateRows(sql`select vs.vendor_workbook_id::text as id, sum(octet_length(r::text))::bigint as b from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id group by 1`),
+  ]);
   const agg = await orUntilMigrated(aggregate, async () => ({ master: [] as Agg[], vendor: [] as Agg[], measuring: false }));
   const fold = (list: Agg[]) => {
     const out = new Map<string, { perOpen: number; opens: number; month: number; total: number; last: Date | null }>();
@@ -80,13 +95,13 @@ export async function transferReport(db: Database, env: NodeJS.ProcessEnv = proc
   };
   const m = fold(agg.master);
   const v = fold(agg.vendor);
-  const row = (id: string, kind: 'master' | 'vendor', code: string, name: string, vendorName: string | null, department: string, packageName: string, f: ReturnType<typeof fold>): TransferRow => {
+  const row = (id: string, kind: 'master' | 'vendor', estimate: number, code: string, name: string, vendorName: string | null, department: string, packageName: string, f: ReturnType<typeof fold>): TransferRow => {
     const x = f.get(id);
-    return { id, kind, code, name, vendorName, department, packageName, perOpenBytes: x ? x.perOpen : null, opens: x?.opens ?? 0, monthBytes: x?.month ?? 0, totalBytes: x?.total ?? 0, lastAt: x?.last ? x.last.toISOString() : null };
+    return { id, kind, code, name, vendorName, department, packageName, perOpenBytes: x ? x.perOpen : estimate, perOpenEstimated: !x, opens: x?.opens ?? 0, monthBytes: x?.month ?? 0, totalBytes: x?.total ?? 0, lastAt: x?.last ? x.last.toISOString() : null };
   };
   const rows: TransferRow[] = [
-    ...masters.map((w) => row(w.id, 'master', w.code, w.name, null, w.department, `${w.pkgName} (${w.pkgCode})`, m)),
-    ...vws.map((w) => row(w.id, 'vendor', w.code, w.wbName, w.vendorName, w.department, `${w.pkgName} (${w.pkgCode})`, v)),
+    ...masters.map((w) => row(w.id, 'master', masterEstimate.get(w.id) ?? 0, w.code, w.name, null, w.department, `${w.pkgName} (${w.pkgCode})`, m)),
+    ...vws.map((w) => row(w.id, 'vendor', (masterEstimate.get(w.masterId) ?? 0) + (answerEstimate.get(w.id) ?? 0), w.code, w.wbName, w.vendorName, w.department, `${w.pkgName} (${w.pkgCode})`, v)),
   ].sort((a, b) => b.monthBytes - a.monthBytes || b.totalBytes - a.totalBytes || a.code.localeCompare(b.code));
   const own = neon.projects.find((p) => p.current) ?? null;
   return {
