@@ -67,11 +67,18 @@ export function docEtag(fingerprint: string | null, parts: { kind: string; userI
   return `"${h}"`;
 }
 
-/** True when the browser's If-None-Match names this ETag (a leading W/ added by compression is ignored). */
+const tokens = (header: string | null) => (header ?? '').split(',').map((t) => t.trim().replace(/^W\//, '')).filter(Boolean);
+
+/**
+ * True when the browser's saved copy is this version. The app also sends the tag in its own X-Doc-Etag header, because the hosting
+ * platform can answer the standard If-None-Match itself without the server seeing it. When both arrive they must both name this version
+ * (the standard one describes the body the browser will actually reuse).
+ */
 export function etagMatches(request: Request, etag: string): boolean {
-  const header = request.headers.get('if-none-match');
-  if (!header) return false;
-  return header.split(',').some((t) => t.trim().replace(/^W\//, '') === etag);
+  const standard = tokens(request.headers.get('if-none-match'));
+  const own = tokens(request.headers.get('x-doc-etag'));
+  if (own.length) return own.includes(etag) && (!standard.length || standard.includes(etag));
+  return standard.includes(etag);
 }
 
 const CACHE_HEADERS = { 'Cache-Control': 'private, no-cache', Vary: 'Cookie' } as const;

@@ -37,20 +37,57 @@ export const setApiDepartment = (id: string | null) => {
   scopeDepartment = id;
 };
 
-async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
+/**
+ * Worksheet documents are large and rarely change. The browser keeps the last copy; this remembers its ETag and sends it in our own
+ * header too, because the hosting platform can answer the standard If-None-Match itself without the server ever seeing it (then the
+ * database would still be read in full). The server replies 304 when the copy is current, and the browser supplies its saved body.
+ */
+const DOC_PATH = /\/(document|vendor-view)$/;
+const ETAG_KEY = 'bhq-doc-etags';
+function etagMap(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(ETAG_KEY) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function rememberEtag(path: string, etag: string | null): void {
+  try {
+    const map = etagMap();
+    if (etag) map[path] = etag;
+    else delete map[path];
+    const keys = Object.keys(map);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 400))) delete map[k];
+    localStorage.setItem(ETAG_KEY, JSON.stringify(map));
+  } catch {
+    /* storage unavailable: the document is simply downloaded each time */
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}, skipEtag = false): Promise<T> {
   let response: Response;
   const startedAt = performance.now();
+  const isDoc = method === 'GET' && DOC_PATH.test(path.split('?')[0]!);
+  const known = isDoc && !skipEtag ? etagMap()[path] : undefined;
   try {
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}) },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}), ...(known ? { 'X-Doc-Etag': known } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       // Browsers refuse keepalive bodies over ~64 KB; larger saves rely on the local copy instead.
       ...(opts.keepalive && typeof body !== 'undefined' && JSON.stringify(body).length < 60_000 ? { keepalive: true } : {}),
     });
   } catch {
     throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection and try again.');
+  }
+  if (isDoc) {
+    // 304 with no saved body (the browser dropped its copy): forget the tag and ask again without it.
+    if (response.status === 304) {
+      rememberEtag(path, null);
+      return request<T>(method, path, body, opts, true);
+    }
+    if (response.ok) rememberEtag(path, response.headers.get('etag'));
   }
   const text = await response.text().catch(() => '');
   noteRequest(path, startedAt, performance.now(), Number(/app;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') ?? '')?.[1] ?? NaN), wireBytes(path, text.length));
