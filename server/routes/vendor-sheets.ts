@@ -8,6 +8,7 @@ import { defineRoute, endpoint } from '../http/route.js';
 import { recordOwnWorkbookLoad } from '../services/audit-log.js';
 import { emailSubmissionCopy } from '../services/submission-copy.js';
 import { getImageForUser } from '../services/sheet-images.js';
+import { recordTransfer } from '../services/transfers.js';
 import { endActivity, heartbeat, notifySubmitted, startActivity } from '../services/activity.js';
 import {
   findMissingRequired,
@@ -56,9 +57,11 @@ const workbookItem = defineRoute({
 const sheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:read' },
-    handler: async ({ db, auth, params }) => ({
-      document: await getVendorSheetDocument(db, auth.user, param(params, 'id'), param(params, 'sheetId')),
-    }),
+    handler: async ({ db, auth, params }) => {
+      const document = await getVendorSheetDocument(db, auth.user, param(params, 'id'), param(params, 'sheetId'));
+      await recordTransfer(db, { kind: 'vendor', sheetId: param(params, 'sheetId'), vendorWorkbookId: param(params, 'id') }, document);
+      return { document };
+    },
   }),
 });
 const responses = defineRoute({

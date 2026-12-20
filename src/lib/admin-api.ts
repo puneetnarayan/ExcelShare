@@ -1,6 +1,6 @@
 import type { AppSettings } from '@shared/schemas/settings';
 import type { MoveSheetImageInput, UploadSheetImageInput } from '@shared/sheet-images';
-import type { ConnectionsReport, FlowReport, IdleReport, StorageReport } from '@shared/schemas/reports';
+import type { ConnectionsReport, FlowReport, IdleReport, StorageReport, TransferReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignableUser, AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
 import type {
@@ -134,6 +134,7 @@ export const adminApi = {
   setUserPassword: (id: string, body: { password?: string; sendEmail?: boolean }) => api.post<{ user: AdminUser; password: string; email: { result: 'sent' | 'skipped' | 'failed'; note?: string } | null }>(`/api/admin/users/${id}/password`, body),
   setDepartmentAdminPassword: (id: string, body: { password?: string; sendEmail?: boolean }) => api.post<{ user: DepartmentAdminRow; password: string; email: { result: 'sent' | 'skipped' | 'failed'; note?: string } | null }>(`/api/admin/department-admins/${id}/password`, body),
   saveSettings: (v: AppSettings) => api.put<{ settings: AppSettings }>('/api/admin/settings', v),
+  transferReport: () => api.get<TransferReport>('/api/admin/reports/transfer'),
   storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
   assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string, userIds?: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(userIds ? { userIds } : {}), ...(changeColour ? { changeColour } : {}) }),
   getExcelPassword: (vendorWorkbookId: string) => api.get<{ password: string | null }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/excel-password`),

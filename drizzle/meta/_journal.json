@@ -120,6 +120,13 @@
       "when": 1797675877027,
       "tag": "0016_vendor_workbook_removals",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797738262951,
+      "tag": "0017_workbook_transfers",
+      "breakpoints": true
     }
   ]
 }

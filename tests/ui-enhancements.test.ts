@@ -145,6 +145,30 @@ describe('Cc list, connections report and storage report (API)', () => {
   });
 });
 
+describe('Network transfer per workbook', () => {
+  it('logs each opened worksheet and adds the MB up per workbook (master, vendor and Admin views)', async () => {
+    const wb = graph.workbooks[0]!;
+    const sheetUrl = `/api/vendor/workbooks/${wb.id}/sheets/${graph.sheet.id}/document`;
+    expect((await call(sheetUrl, { cookie: abbCookie })).status).toBe(200);
+    expect((await call(sheetUrl, { cookie: abbCookie })).status).toBe(200);
+    expect((await call(`/api/admin/sheets/${graph.sheet.id}/document`, { cookie: adminCookie })).status).toBe(200);
+    const masterRow = (await call('/api/admin/reports/transfer', { cookie: adminCookie })).body.rows.find((r: any) => r.id === graph.master.id);
+    expect(masterRow).toMatchObject({ kind: 'master', opens: 1 });
+    const rep = await call('/api/admin/reports/transfer', { cookie: adminCookie });
+    expect(rep.status).toBe(200);
+    expect(rep.body.measuring).toBe(true);
+    const v = rep.body.rows.find((r: any) => r.id === wb.id);
+    expect(v).toMatchObject({ kind: 'vendor', opens: 2 });
+    expect(v.perOpenBytes).toBeGreaterThan(100);
+    expect(v.monthBytes).toBe(v.totalBytes);
+    expect(v.totalBytes).toBeGreaterThanOrEqual(v.perOpenBytes * 2 - 2);
+    const untouched = rep.body.rows.find((r: any) => r.id === graph.workbooks[1]!.id);
+    expect(untouched).toMatchObject({ perOpenBytes: null, opens: 0, totalBytes: 0 });
+    expect(rep.body.monthBytes).toBeGreaterThan(0);
+    expect((await call('/api/admin/reports/transfer', { cookie: abbCookie })).status).toBeGreaterThanOrEqual(401);
+  });
+});
+
 describe('Neon capacity (all projects in the account)', () => {
   const fakeFetch = (calls: string[]): typeof fetch =>
     (async (url: string, init: any) => {

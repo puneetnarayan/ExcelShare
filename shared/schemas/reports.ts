@@ -156,3 +156,29 @@ export interface FlowReport {
   packages: FlowPackage[];
   files: FlowFile[];
 }
+
+/** One workbook of the Network transfer page. Sizes are estimates from the JSON served to the browser. */
+export interface TransferRow {
+  id: string;
+  kind: 'master' | 'vendor';
+  code: string;
+  name: string;
+  /** Vendor workbooks only. */
+  vendorName: string | null;
+  /** Size of one full open (each worksheet's latest served size added up); null until it has been opened since logging started. */
+  perOpenBytes: number | null;
+  opens: number;
+  /** Added by opens this calendar month (UTC), and in total since logging started. */
+  monthBytes: number;
+  totalBytes: number;
+  lastAt: string | null;
+}
+export interface TransferReport {
+  rows: TransferRow[];
+  /** False until migration 0017 (the log table) has been applied. */
+  measuring: boolean;
+  monthStart: string;
+  monthBytes: number;
+  totalBytes: number;
+  neon: { configured: boolean; transferBytes: number | null; limitBytes: number; resetsAt: string | null };
+}

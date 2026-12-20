@@ -103,6 +103,7 @@ import {
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
+import { recordTransfer, transferReport } from '../services/transfers.js';
 import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, revokeAssignment, setAssignmentCc, setAssignmentFrozen, setAssignmentUsers } from '../services/assignments.js';
 import { addReviewColumn, removeReviewColumnAt, reviewColumnState, undoReviewColumn } from '../services/review-columns.js';
@@ -478,6 +479,13 @@ const storageRoute = defineRoute({
     },
   }),
 });
+const transferRoute = defineRoute({
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, auth }) => {
+      requireSuperAdmin(auth.user); // the Neon meter is shared by every department
+      return { ...(await transferReport(db)) };
+    },
+  }),
+});
 const idleRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, departmentId }) => ({ ...(await idleReport(db, new Date(), departmentId)) }) }),
 });
@@ -543,13 +551,21 @@ const adminVendorWorkbook = defineRoute({
 const adminVendorSheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
-    handler: async ({ db, params }) => ({ document: await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId')) }),
+    handler: async ({ db, params }) => {
+      const document = await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId'));
+      await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, document);
+      return { document };
+    },
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
 const adminVendorView = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
-    handler: async ({ db, params, auth }) => ({ document: await getVendorSheetDocument(db, auth.user, idParam(params), idParam(params, 'sheetId')) }),
+    handler: async ({ db, params, auth }) => {
+      const document = await getVendorSheetDocument(db, auth.user, idParam(params), idParam(params, 'sheetId'));
+      await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, document);
+      return { document };
+    },
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
 const adminReturnedExcel = defineRoute({
@@ -619,7 +635,11 @@ const sheetItem = defineRoute({
 const sheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'masterWorkbooks:read' },
-    handler: async ({ db, params }) => ({ document: await getSheetDocument(db, idParam(params)) }),
+    handler: async ({ db, params }) => {
+      const document = await getSheetDocument(db, idParam(params));
+      await recordTransfer(db, { kind: 'master', sheetId: idParam(params) }, document);
+      return { document };
+    },
   }),
   PUT: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
@@ -811,6 +831,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/reports/connections', route: connectionsRoute },
   { pattern: '/api/admin/reports/flow', route: flowRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },
+  { pattern: '/api/admin/reports/transfer', route: transferRoute },
   { pattern: '/api/admin/reports/idle', route: idleRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
