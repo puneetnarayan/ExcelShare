@@ -1,3 +1,4 @@
+import { useAppSettings } from '@/lib/app-settings';
 import { Button } from '@/components/ui/Button';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Card } from '@/components/ui/Card';
@@ -13,7 +14,6 @@ import { FlowStats } from './FlowStats';
 import { FlowTrain } from './FlowTrain';
 import { ErrorNote } from './ui';
 
-const REFRESH_MS = 10_000;
 const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
   DRAFT: { fill: '#fef9c3', stroke: '#a16207' },
   PUBLISHED: { fill: '#dcfce7', stroke: '#15803d' },
@@ -81,16 +81,19 @@ export function LiveFlowPage() {
   // Live: the report is read again every few seconds while this tab is visible, and at once when the tab is shown again.
   // The page keeps showing the last data meanwhile, so nothing flickers and a clicked package or vendor stays selected.
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  // Automatic refreshing is a Config choice (off by default); "Refresh now" always works.
+  const { flowAutoRefresh, flowRefreshSeconds } = useAppSettings();
   useEffect(() => {
+    if (!flowAutoRefresh) return;
     const tick = () => document.visibilityState === 'visible' && reload();
-    const id = setInterval(tick, REFRESH_MS);
+    const id = setInterval(tick, flowRefreshSeconds * 1000);
     document.addEventListener('visibilitychange', tick);
     return () => {
       clearInterval(id);
       document.removeEventListener('visibilitychange', tick);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [flowAutoRefresh, flowRefreshSeconds]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (data) setUpdatedAt(new Date());
@@ -119,8 +122,8 @@ export function LiveFlowPage() {
       {data && (
         <InHeader>
           <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-navy-600" data-testid="flow-live" aria-live="polite">
-            <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-red-400' : 'animate-pulse bg-green-500'}`} />
-            {error ? 'Live updates paused' : 'Live'}
+            <span className={`inline-block h-2 w-2 rounded-full ${error ? 'bg-red-400' : flowAutoRefresh ? 'animate-pulse bg-green-500' : 'bg-navy-300'}`} />
+            {error ? 'Live updates paused' : flowAutoRefresh ? 'Live' : 'Auto-refresh off'}
             {updatedAt && <span>· updated {updatedAt.toLocaleTimeString()}</span>}
             <Button variant="ghost" size="sm" data-testid="flow-refresh" onClick={reload} disabled={loading}>Refresh now</Button>
           </div>

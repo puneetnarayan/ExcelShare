@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { ALWAYS_OPEN_TABS, PASTEL_SWATCHES, appSettingsSchema, isPastel, type AppSettings } from '@shared/schemas/settings';
+import { ALWAYS_OPEN_TABS, FLOW_REFRESH_MAX, FLOW_REFRESH_MIN, PASTEL_SWATCHES, appSettingsSchema, isPastel, type AppSettings } from '@shared/schemas/settings';
 import { ADMIN_NAV } from './AppShell';
 import { stampText } from '@shared/stamp';
 import { isSuperAdmin } from '@shared/schemas/auth';
@@ -142,6 +142,31 @@ export function LiveConfigPage() {
             <label className="flex items-center gap-2">
               <input type="checkbox" data-testid="allow-grouping" checked={form.allowGrouping} onChange={(e) => set('allowGrouping', e.target.checked)} />
               Allow grouping of tables
+            </label>
+          </div>
+        </Card>
+        <Card title="Flow page">
+          <div className="space-y-2 p-3 text-sm">
+            <p className="text-xs text-navy-500">When ticked, the Flow page reads its data again by itself after the number of seconds below (and when you return to its tab). Untick it and the page loads once; use “Refresh now” on the page to update it.</p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="flow-auto-refresh" checked={form.flowAutoRefresh} onChange={(e) => set('flowAutoRefresh', e.target.checked)} />
+              Refresh the Flow page automatically
+            </label>
+            <label className="flex items-center gap-2">
+              Every
+              <input
+                type="number"
+                data-testid="flow-refresh-seconds"
+                className="input h-8 w-24"
+                min={FLOW_REFRESH_MIN}
+                max={FLOW_REFRESH_MAX}
+                step={1}
+                disabled={!form.flowAutoRefresh}
+                value={form.flowRefreshSeconds}
+                onChange={(e) => set('flowRefreshSeconds', Math.round(Number(e.target.value)) || 0)}
+                onBlur={() => set('flowRefreshSeconds', Math.min(FLOW_REFRESH_MAX, Math.max(FLOW_REFRESH_MIN, form.flowRefreshSeconds || 60)))}
+              />
+              seconds ({FLOW_REFRESH_MIN}–{FLOW_REFRESH_MAX}; the usual setting is 60)
             </label>
           </div>
         </Card>
