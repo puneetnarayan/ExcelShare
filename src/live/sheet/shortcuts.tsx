@@ -51,7 +51,7 @@ export const SHORTCUT_GROUPS: { title: string; items: Shortcut[] }[] = [
     title: 'Format (Admin only)',
     items: [
       { keys: 'Ctrl+B / I / U', does: 'Bold / italic / underline' },
-      { keys: 'Ctrl+Shift+X or Ctrl+5', does: 'Strikethrough' },
+      { keys: 'Ctrl+Shift+X', does: 'Strikethrough' },
       { keys: 'Ctrl+Enter / Alt+Enter', does: 'Fill the selection / line break in a cell' },
     ],
   },
