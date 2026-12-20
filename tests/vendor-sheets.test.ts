@@ -16,13 +16,14 @@ let categoryId: string;
 let siemensCookie: string;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-async function call(path: string, init: { method?: string; body?: unknown; cookie?: string } = {}) {
+async function call(path: string, init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) {
   const method = init.method ?? 'GET';
   const headers = new Headers({
     host: 'bhq.example.test',
     'x-forwarded-proto': 'https',
   });
   if (init.cookie) headers.set('cookie', init.cookie);
+  for (const [k, v] of Object.entries(init.headers ?? {})) headers.set(k, v);
   if (method !== 'GET') headers.set('origin', ORIGIN);
   if (init.body !== undefined) headers.set('content-type', 'application/json');
   const hit = resolveRoute(new URL(ORIGIN + path).pathname);
@@ -102,13 +103,15 @@ const row = (over: Record<string, unknown> = {}) => ({
 const config = { merges: [], freezeRows: 0, freezeColumns: 0 };
 const save = (sheetId: string, doc: Record<string, unknown>) => admin(`/api/admin/sheets/${sheetId}/document`, 'PUT', doc);
 
-const as = async (cookie: string, path: string, method = 'GET', body?: unknown) => {
+const as = async (cookie: string, path: string, method = 'GET', body?: unknown, extraHeaders?: Record<string, string>) => {
   const res = await call(path, {
     method,
     cookie,
+    ...(extraHeaders ? { headers: extraHeaders } : {}),
     ...(body === undefined ? {} : { body }),
   });
-  return { status: res.status, body: (await res.json()) as any };
+  if (res.status === 304) return { status: 304, body: null as any, etag: res.headers.get('etag') };
+  return { status: res.status, body: (await res.json()) as any, etag: res.headers.get('etag') };
 };
 
 /** One master sheet that exercises every permission rule, plus ABB and Siemens vendor workbooks on it. */
@@ -449,5 +452,52 @@ describe('workbook naming', () => {
     ]);
     expect(buildVendorWorkbookCode(' bhq plc ', 'a-b-b')).toBe('BHQ_PLC_A_B_B');
     expect(() => buildVendorWorkbookCode('', 'ABB')).toThrow();
+  });
+});
+
+describe('unchanged documents are not sent again (ETag / 304)', () => {
+  it('answers 304 while nothing changed, and a full document again after any change', async () => {
+    const f = await fixture();
+    const url = `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`;
+    const first = await as(vendorCookie, url);
+    expect(first.status).toBe(200);
+    expect(first.etag).toBeTruthy();
+    const same = await as(vendorCookie, url, 'GET', undefined, { 'if-none-match': first.etag! });
+    expect(same.status).toBe(304);
+    // a vendor answer changes the document
+    await put(vendorCookie, f.abbWb, f.sheetId, [edit(f.ids.rOpen.id, f.ids.cPrice.id, 5)]);
+    const afterAnswer = await as(vendorCookie, url, 'GET', undefined, { 'if-none-match': first.etag! });
+    expect(afterAnswer.status).toBe(200);
+    expect(afterAnswer.etag).not.toBe(first.etag);
+    expect((await as(vendorCookie, url, 'GET', undefined, { 'if-none-match': afterAnswer.etag! })).status).toBe(304);
+    // an Admin edit of the master sheet changes it too
+    const m = await admin(`/api/admin/sheets/${f.sheetId}/document`);
+    const masterTag = m.body && (await call(`/api/admin/sheets/${f.sheetId}/document`, { cookie: adminCookie })).headers.get('etag');
+    expect(masterTag).toBeTruthy();
+    const doc = m.body.document;
+    await ok(save(f.sheetId, { ...doc, baseRevision: doc.revision, cells: doc.cells.map((c: any) => (c.r === 2 && c.c === 0 ? { ...c, v: 'Switch 2' } : c)) }));
+    expect((await as(vendorCookie, url, 'GET', undefined, { 'if-none-match': afterAnswer.etag! })).status).toBe(200);
+    const adminAgain = await call(`/api/admin/sheets/${f.sheetId}/document`, { cookie: adminCookie, headers: { 'if-none-match': masterTag! } });
+    expect(adminAgain.status).toBe(200);
+  });
+
+  it('never gives a 304 to another vendor or to someone without access', async () => {
+    const f = await fixture();
+    const url = `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`;
+    const mine = await as(vendorCookie, url);
+    const other = await as(siemensCookie, url, 'GET', undefined, { 'if-none-match': mine.etag! });
+    expect(other.status).toBe(404);
+    const anon = await as('', url, 'GET', undefined, { 'if-none-match': mine.etag! });
+    expect(anon.status).toBe(401);
+  });
+
+  it('counts an unchanged open as 0 bytes in the network report', async () => {
+    const f = await fixture();
+    const url = `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`;
+    const first = await as(vendorCookie, url);
+    await as(vendorCookie, url, 'GET', undefined, { 'if-none-match': first.etag! });
+    const rows = await db.select().from(s.workbookTransfers).where(eq(s.workbookTransfers.sheetId, f.sheetId));
+    expect(rows.map((r) => r.bytes).sort((a, b) => a - b)[0]).toBe(0);
+    expect(rows).toHaveLength(2);
   });
 });

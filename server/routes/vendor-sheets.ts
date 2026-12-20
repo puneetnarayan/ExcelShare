@@ -8,6 +8,8 @@ import { defineRoute, endpoint } from '../http/route.js';
 import { recordOwnWorkbookLoad } from '../services/audit-log.js';
 import { emailSubmissionCopy } from '../services/submission-copy.js';
 import { getImageForUser } from '../services/sheet-images.js';
+import { docEtag, etagMatches, jsonWithEtag, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
+import { loadAccessibleVendorWorkbook } from '../authz/vendor-access.js';
 import { recordTransfer } from '../services/transfers.js';
 import { endActivity, heartbeat, notifySubmitted, startActivity } from '../services/activity.js';
 import {
@@ -57,10 +59,19 @@ const workbookItem = defineRoute({
 const sheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:read' },
-    handler: async ({ db, auth, params }) => {
-      const document = await getVendorSheetDocument(db, auth.user, param(params, 'id'), param(params, 'sheetId'));
-      await recordTransfer(db, { kind: 'vendor', sheetId: param(params, 'sheetId'), vendorWorkbookId: param(params, 'id') }, document);
-      return { document };
+    handler: async ({ db, auth, params, request }) => {
+      const id = param(params, 'id');
+      const sheetId = param(params, 'sheetId');
+      // Access is checked first: someone else's workbook is a 404 whether or not their browser holds a copy.
+      await loadAccessibleVendorWorkbook(db, auth.user, id);
+      const etag = docEtag(await vendorDocFingerprint(db, id, sheetId), { kind: 'vendor', userId: auth.user.id, role: auth.user.role, sheetId, vendorWorkbookId: id });
+      if (etag && etagMatches(request, etag)) {
+        await recordTransfer(db, { kind: 'vendor', sheetId, vendorWorkbookId: id }, null, 0);
+        return notModified(etag);
+      }
+      const document = await getVendorSheetDocument(db, auth.user, id, sheetId);
+      await recordTransfer(db, { kind: 'vendor', sheetId, vendorWorkbookId: id }, document);
+      return jsonWithEtag({ document }, etag);
     },
   }),
 });

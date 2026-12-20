@@ -1,0 +1,84 @@
+import { createHash } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+
+/**
+ * Cheap "has this worksheet document changed?" check. The browser keeps the last document it received together with an ETag; on the next
+ * open it asks the server, which computes this fingerprint with ONE small query (a few numbers, no cell data leaves the database) and
+ * answers "304 unchanged" when it matches. Only when something changed is the whole document built and sent.
+ *
+ * The fingerprint covers every table a document is built from. To stay safe against a table that was missed, it also contains the
+ * deployed version (a new release always sends fresh documents) and the current hour (a stale copy can live for at most one hour).
+ * Any failure (for example a table that a migration has not created yet) means "no fingerprint": the document is simply sent.
+ */
+const HOUR_MS = 3_600_000;
+const BUILD = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLOYMENT_ID ?? 'dev';
+
+const num = (x: unknown) => (x === null || x === undefined ? '' : String(x));
+
+type Raw = Record<string, unknown>;
+async function one(db: Database, query: ReturnType<typeof sql>): Promise<string | null> {
+  try {
+    const res = (await db.execute(query)) as unknown as { rows?: Raw[] } & Raw[];
+    const row = (res.rows ?? res)[0];
+    return row ? Object.values(row).map(num).join('|') : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the master worksheet (and everything the Admin's master editor shows) is built from. */
+const masterPart = (sheetId: string) => sql`
+  (select md5(coalesce(string_agg(s::text, ''), '')) from master_sheets s where s.id = ${sheetId}) as sheet,
+  (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_columns where sheet_id = ${sheetId}) as cols,
+  (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_rows where sheet_id = ${sheetId}) as rows,
+  (select concat_ws(':', count(*), coalesce(sum(version), 0), max(updated_at)) from master_cells where sheet_id = ${sheetId}) as cells,
+  (select md5(coalesce(string_agg(i::text, '' order by i.id), '')) from master_sheet_images i where i.master_sheet_id = ${sheetId}) as pics,
+  (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.master_workbook_id = (select master_workbook_id from master_sheets where id = ${sheetId})) as hist,
+  (select md5(coalesce(string_agg(v::text, '' order by v.version), '')) from schema_versions v where v.master_workbook_id = (select master_workbook_id from master_sheets where id = ${sheetId})) as versions`;
+
+export async function masterDocFingerprint(db: Database, sheetId: string): Promise<string | null> {
+  return one(db, sql`select ${masterPart(sheetId)}`);
+}
+
+/** The same plus everything that makes up one vendor's copy (vendor workbook, assignment, answers, removals, submissions, history). */
+export async function vendorDocFingerprint(db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<string | null> {
+  return one(
+    db,
+    sql`select ${masterPart(masterSheetId)},
+      (select md5(coalesce(string_agg(w::text, ''), '')) from vendor_workbooks w where w.id = ${vendorWorkbookId}) as wb,
+      (select md5(coalesce(string_agg(a::text, ''), '')) from vendor_assignments a where a.id = (select assignment_id from vendor_workbooks where id = ${vendorWorkbookId})) as asg,
+      (select md5(coalesce(string_agg(v::text, ''), '')) from vendors v where v.id = (select vendor_id from vendor_workbooks where id = ${vendorWorkbookId})) as vendor,
+      (select md5(coalesce(string_agg(vs::text, '' order by vs.id), '')) from vendor_sheets vs where vs.vendor_workbook_id = ${vendorWorkbookId} and vs.master_sheet_id = ${masterSheetId}) as vsheet,
+      (select concat_ws(':', count(*), coalesce(sum(r.version), 0), max(r.updated_at)) from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id where vs.vendor_workbook_id = ${vendorWorkbookId} and vs.master_sheet_id = ${masterSheetId}) as resp,
+      (select concat_ws(':', count(*), max(created_at)) from vendor_workbook_removals where vendor_workbook_id = ${vendorWorkbookId} and master_sheet_id = ${masterSheetId}) as removals,
+      (select md5(coalesce(string_agg(s::text, '' order by s.round_number), '')) from submissions s where s.vendor_workbook_id = ${vendorWorkbookId}) as subs,
+      (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.vendor_workbook_id = ${vendorWorkbookId}) as vhist`,
+  );
+}
+
+/** The ETag: the fingerprint, who is asking (documents differ by role), what kind of document it is, the release and the hour. */
+export function docEtag(fingerprint: string | null, parts: { kind: string; userId: string; role: string; sheetId: string; vendorWorkbookId?: string }, now: number = Date.now()): string | null {
+  if (!fingerprint) return null;
+  const h = createHash('sha256')
+    .update([fingerprint, parts.kind, parts.userId, parts.role, parts.sheetId, parts.vendorWorkbookId ?? '', BUILD, Math.floor(now / HOUR_MS)].join('\u0000'))
+    .digest('hex')
+    .slice(0, 32);
+  return `"${h}"`;
+}
+
+/** True when the browser's If-None-Match names this ETag (a leading W/ added by compression is ignored). */
+export function etagMatches(request: Request, etag: string): boolean {
+  const header = request.headers.get('if-none-match');
+  if (!header) return false;
+  return header.split(',').some((t) => t.trim().replace(/^W\//, '') === etag);
+}
+
+const CACHE_HEADERS = { 'Cache-Control': 'private, no-cache', Vary: 'Cookie' } as const;
+
+export const notModified = (etag: string): Response => new Response(null, { status: 304, headers: { ETag: etag, ...CACHE_HEADERS } });
+
+export function jsonWithEtag(body: unknown, etag: string | null): Response | Record<string, unknown> {
+  if (!etag) return body as Record<string, unknown>;
+  return Response.json(body, { headers: { ETag: etag, ...CACHE_HEADERS } });
+}

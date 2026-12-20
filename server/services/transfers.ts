@@ -11,9 +11,9 @@ export type TransferKind = 'master' | 'vendor' | 'admin-vendor';
  * Notes that a worksheet document was served and how large it was. Best effort: opening a workbook never fails because of this
  * (for example before migration 0017 has been applied).
  */
-export async function recordTransfer(db: Database, input: { kind: TransferKind; sheetId: string; vendorWorkbookId?: string }, document: unknown): Promise<void> {
+export async function recordTransfer(db: Database, input: { kind: TransferKind; sheetId: string; vendorWorkbookId?: string }, document: unknown, bytesOverride?: number): Promise<void> {
   try {
-    const bytes = Buffer.byteLength(JSON.stringify(document ?? null));
+    const bytes = bytesOverride ?? Buffer.byteLength(JSON.stringify(document ?? null));
     let masterWorkbookId: string | null = null;
     if (input.kind === 'master') {
       const [s] = await db.select({ id: masterSheets.masterWorkbookId }).from(masterSheets).where(eq(masterSheets.id, input.sheetId)).limit(1);

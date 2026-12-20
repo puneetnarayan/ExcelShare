@@ -103,6 +103,7 @@ import {
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
+import { docEtag, etagMatches, jsonWithEtag, masterDocFingerprint, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
 import { recordTransfer, transferReport } from '../services/transfers.js';
 import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, revokeAssignment, setAssignmentCc, setAssignmentFrozen, setAssignmentUsers } from '../services/assignments.js';
@@ -551,20 +552,30 @@ const adminVendorWorkbook = defineRoute({
 const adminVendorSheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
-    handler: async ({ db, params }) => {
+    handler: async ({ db, params, request, auth }) => {
+      const etag = docEtag(await vendorDocFingerprint(db, idParam(params), idParam(params, 'sheetId')), { kind: 'admin-vendor', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) });
+      if (etag && etagMatches(request, etag)) {
+        await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, null, 0);
+        return notModified(etag);
+      }
       const document = await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId'));
       await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, document);
-      return { document };
+      return jsonWithEtag({ document }, etag);
     },
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
 const adminVendorView = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
-    handler: async ({ db, params, auth }) => {
+    handler: async ({ db, params, auth, request }) => {
+      const etag = docEtag(await vendorDocFingerprint(db, idParam(params), idParam(params, 'sheetId')), { kind: 'admin-view', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) });
+      if (etag && etagMatches(request, etag)) {
+        await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, null, 0);
+        return notModified(etag);
+      }
       const document = await getVendorSheetDocument(db, auth.user, idParam(params), idParam(params, 'sheetId'));
       await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, document);
-      return { document };
+      return jsonWithEtag({ document }, etag);
     },
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
@@ -635,10 +646,15 @@ const sheetItem = defineRoute({
 const sheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'masterWorkbooks:read' },
-    handler: async ({ db, params }) => {
+    handler: async ({ db, params, request, auth }) => {
+      const etag = docEtag(await masterDocFingerprint(db, idParam(params)), { kind: 'master', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params) });
+      if (etag && etagMatches(request, etag)) {
+        await recordTransfer(db, { kind: 'master', sheetId: idParam(params) }, null, 0);
+        return notModified(etag);
+      }
       const document = await getSheetDocument(db, idParam(params));
       await recordTransfer(db, { kind: 'master', sheetId: idParam(params) }, document);
-      return { document };
+      return jsonWithEtag({ document }, etag);
     },
   }),
   PUT: endpoint({
