@@ -48,8 +48,11 @@ function Allowance({ label, used, limit, text, testId }: { label: string; used: 
 /** What this month has used of each Neon allowance (Free plan figures; see NEON_*_LIMIT env names in .env.example). Shown to the super admin only. */
 function AllowanceRows({ neon }: { neon: NeonCapacity }) {
   const none = 'not available';
-  if (!neon.configured || neon.error) {
-    return <p data-testid="status-neon-unavailable" className="text-navy-300">Neon allowances: {none}{!neon.configured ? ' (needs NEON_API_KEY)' : ''}</p>;
+  if (!neon.configured) {
+    return <p data-testid="status-neon-unavailable" className="text-navy-300">Neon allowances: {none} (needs NEON_API_KEY)</p>;
+  }
+  if (neon.error) {
+    return <p data-testid="status-neon-unavailable" className="text-navy-300">Neon allowances: {none}. Neon said: <span className="text-white">{neon.error}</span></p>;
   }
   const own = neon.projects.find((p) => p.current) ?? null;
   const transfer = own?.transferBytes ?? null;
