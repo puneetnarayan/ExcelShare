@@ -1,6 +1,19 @@
 import { noteRequest } from './load-timer';
 
 /** Thin fetch wrapper for the same-origin /api backend. Session cookie is HttpOnly (not readable here). */
+/** What really crossed the network for this call: a copy the browser kept and re-checked with the server (304) costs a few hundred bytes, not the full text. */
+function wireBytes(path: string, textLength: number): number {
+  try {
+    const url = new URL(path, location.href).href;
+    const entry = performance.getEntriesByName(url, 'resource').at(-1) as PerformanceResourceTiming | undefined;
+    if (entry && entry.transferSize > 0 && entry.transferSize < textLength) return entry.transferSize;
+    if (entry && entry.transferSize === 0 && entry.encodedBodySize === 0) return 0;
+  } catch {
+    /* fall back to the text size */
+  }
+  return textLength;
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -40,7 +53,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection and try again.');
   }
   const text = await response.text().catch(() => '');
-  noteRequest(path, startedAt, performance.now(), Number(/app;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') ?? '')?.[1] ?? NaN), text.length);
+  noteRequest(path, startedAt, performance.now(), Number(/app;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') ?? '')?.[1] ?? NaN), wireBytes(path, text.length));
   const payload = (() => {
     try {
       return JSON.parse(text) as unknown;

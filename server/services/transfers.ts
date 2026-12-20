@@ -55,7 +55,7 @@ export async function transferReport(db: Database, env: NodeJS.ProcessEnv = proc
              count(*)::int as n,
              coalesce(sum(bytes) filter (where created_at >= ${monthStart.toISOString()}::timestamptz), 0)::bigint as month,
              sum(bytes)::bigint as total,
-             (array_agg(bytes order by created_at desc))[1]::bigint as latest,
+             coalesce((array_agg(bytes order by created_at desc) filter (where bytes > 0))[1], 0)::bigint as latest,
              max(created_at) as last
         from workbook_transfers
        where coalesce(master_workbook_id, vendor_workbook_id) is not null

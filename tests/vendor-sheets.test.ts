@@ -514,3 +514,18 @@ describe('unchanged documents are not sent again (ETag / 304)', () => {
     expect(rows).toHaveLength(2);
   });
 });
+
+describe('Admin opening a vendor workbook', () => {
+  it('gets 304 on the second open of both document routes', async () => {
+    const f = await fixture();
+    for (const kind of ['document', 'vendor-view']) {
+      const url = `/api/admin/vendor-workbooks/${f.abbWb}/sheets/${f.sheetId}/${kind}`;
+      const first = await call(url, { cookie: adminCookie });
+      expect(first.status).toBe(200);
+      const tag = first.headers.get('etag');
+      expect(tag, kind).toBeTruthy();
+      const again = await call(url, { cookie: adminCookie, headers: { 'if-none-match': tag! } });
+      expect(again.status, kind).toBe(304);
+    }
+  });
+});
