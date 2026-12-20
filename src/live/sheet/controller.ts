@@ -626,6 +626,12 @@ export class SheetController {
       fn();
     };
     if (e.ctrlKey && !e.shiftKey && !e.altKey && k.toLowerCase() === 's') return handled(() => void this.flush());
+    // Ctrl+5: strikethrough, as Ctrl+Shift+X (Admin only; works on the selected cells and while typing in a cell). Univer's own wrapper
+    // command picks the cell editor or the selection.
+    if ((e.ctrlKey && !e.shiftKey && !e.altKey && (k === '5' || e.code === 'Digit5' || e.code === 'Numpad5'))) {
+      if ((this.o.mode === 'admin' || this.o.adminView) && this.phase !== 'readonly') handled(() => void this.api.executeCommand('sheet.command.set-range-stroke'));
+      return;
+    }
     if (isTyping(e.target)) return;
     const ctrl = e.ctrlKey && !e.altKey;
     if (ctrl && !e.shiftKey && k === 'Home') return handled(() => this.goToA1());
