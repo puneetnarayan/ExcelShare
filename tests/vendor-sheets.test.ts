@@ -481,6 +481,19 @@ describe('unchanged documents are not sent again (ETag / 304)', () => {
     expect(adminAgain.status).toBe(200);
   });
 
+  it('an edit on one worksheet does not make the other worksheets of the workbook download again', async () => {
+    const f = await fixture();
+    const second = await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}/sheets`, 'POST', { name: 'Second' }), 201);
+    const other = second?.sheetId as string | undefined;
+    expect(other, JSON.stringify(second)).toBeTruthy();
+    const before = await call(`/api/admin/sheets/${other}/document`, { cookie: adminCookie });
+    const tag = before.headers.get('etag')!;
+    const m = (await admin(`/api/admin/sheets/${f.sheetId}/document`)).body.document;
+    await ok(save(f.sheetId, { ...m, baseRevision: m.revision, cells: m.cells.map((c: any) => (c.r === 2 && c.c === 0 ? { ...c, v: 'Other edit' } : c)) }));
+    const again = await call(`/api/admin/sheets/${other}/document`, { cookie: adminCookie, headers: { 'if-none-match': tag } });
+    expect(again.status).toBe(304);
+  });
+
   it('never gives a 304 to another vendor or to someone without access', async () => {
     const f = await fixture();
     const url = `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`;

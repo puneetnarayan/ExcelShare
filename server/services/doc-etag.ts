@@ -34,7 +34,7 @@ const masterPart = (sheetId: string) => sql`
   (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_rows where sheet_id = ${sheetId}) as rows,
   (select concat_ws(':', count(*), coalesce(sum(version), 0), max(updated_at)) from master_cells where sheet_id = ${sheetId}) as cells,
   (select md5(coalesce(string_agg(i::text, '' order by i.id), '')) from master_sheet_images i where i.master_sheet_id = ${sheetId}) as pics,
-  (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.master_workbook_id = (select master_workbook_id from master_sheets where id = ${sheetId})) as hist,
+  (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.sheet_id = ${sheetId} and h.scope = 'MASTER') as hist,
   (select md5(coalesce(string_agg(v::text, '' order by v.version), '')) from schema_versions v where v.master_workbook_id = (select master_workbook_id from master_sheets where id = ${sheetId})) as versions`;
 
 export async function masterDocFingerprint(db: Database, sheetId: string): Promise<string | null> {
@@ -53,7 +53,7 @@ export async function vendorDocFingerprint(db: Database, vendorWorkbookId: strin
       (select concat_ws(':', count(*), coalesce(sum(r.version), 0), max(r.updated_at)) from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id where vs.vendor_workbook_id = ${vendorWorkbookId} and vs.master_sheet_id = ${masterSheetId}) as resp,
       (select concat_ws(':', count(*), max(created_at)) from vendor_workbook_removals where vendor_workbook_id = ${vendorWorkbookId} and master_sheet_id = ${masterSheetId}) as removals,
       (select md5(coalesce(string_agg(s::text, '' order by s.round_number), '')) from submissions s where s.vendor_workbook_id = ${vendorWorkbookId}) as subs,
-      (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.vendor_workbook_id = ${vendorWorkbookId}) as vhist`,
+      (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.vendor_workbook_id = ${vendorWorkbookId} and h.sheet_id = ${masterSheetId}) as vhist`,
   );
 }
 
