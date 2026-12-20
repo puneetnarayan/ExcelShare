@@ -156,6 +156,8 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
   const base: NeonCapacity = { configured: false, perProjectLimitBytes: perProject, totalLimitBytes: total, transferLimitBytes: transfer, computeLimitSeconds: computeSeconds, projectsLimit, usedBytes: 0, projects: [], fetchedAt: null };
   const key = env.NEON_API_KEY?.trim();
   if (!key) return base;
+  // A key is one token. A value with spaces or line breaks was pasted wrongly (and would be echoed by the HTTP library's error), so it is never sent.
+  if (/\s/.test(key)) return { ...base, configured: true, error: 'NEON_API_KEY is not a single key (it contains spaces or line breaks). Paste only the API key.' };
   if (capacityCache && capacityCache.key === key && Date.now() - capacityCache.at < CAPACITY_CACHE_MS) return capacityCache.value;
   const get = async <T>(path: string): Promise<T> => {
     const res = await fetchImpl(`${NEON_API}${path}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
@@ -202,7 +204,9 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
     return value;
   } catch (err) {
     // The message never contains the key (it is only ever sent in a header).
-    return { ...base, configured: true, error: err instanceof Error ? err.message.slice(0, 200) : 'Neon API request failed' };
+    // Only our own status message is shown; other errors (from the HTTP library) can quote the key and are replaced.
+    const own = err instanceof Error && /^Neon API responded \d+$/.test(err.message);
+    return { ...base, configured: true, error: own ? (err as Error).message : err instanceof Error && err.name === 'TimeoutError' ? 'Neon API did not answer in time' : 'Neon API request failed' };
   }
 }
 

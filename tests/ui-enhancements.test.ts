@@ -181,6 +181,18 @@ describe('Neon capacity (all projects in the account)', () => {
     expect(p2).toMatchObject({ current: false, transferBytes: null, computeSeconds: null });
     expect(r).toMatchObject({ transferLimitBytes: 5 * 1024 ** 3, computeLimitSeconds: 100 * 3600, projectsLimit: 100 });
   });
+  it('a key with line breaks is rejected without being sent or shown', async () => {
+    const calls: string[] = [];
+    const r = await neonCapacity({ NEON_API_KEY: 'nak_secret\nAWS_SECRET=zzz' }, fakeFetch(calls));
+    expect(r.error).toContain('not a single key');
+    expect(calls).toHaveLength(0);
+    expect(JSON.stringify(r)).not.toContain('nak_secret');
+  });
+  it('a library error that quotes the header is replaced by a generic message', async () => {
+    const boom = (async () => { throw new TypeError('Headers.append: "Bearer k-secret" is an invalid header value'); }) as unknown as typeof fetch;
+    const r = await neonCapacity({ NEON_API_KEY: 'k-secret' }, boom);
+    expect(r.error).toBe('Neon API request failed');
+  });
   it('an API failure is reported without leaking the key', async () => {
     const bad = (async () => new Response('no', { status: 401 })) as unknown as typeof fetch;
     const r = await neonCapacity({ NEON_API_KEY: 'k-secret' }, bad);
