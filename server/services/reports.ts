@@ -178,7 +178,7 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
           const b = await get<{ branches?: { logical_size?: number | null }[] }>(`/projects/${id}/branches`);
           const branches = b.branches ?? [];
           // The list leaves out this month's transfer and compute; the single-project record has them (null if Neon does not send them).
-          const detail = await get<{ project?: { data_transfer_bytes?: number; compute_time_seconds?: number } }>(`/projects/${id}`).then((d) => d.project, () => undefined);
+          const detail = await get<{ project?: { data_transfer_bytes?: number; compute_time_seconds?: number; consumption_period_end?: string } }>(`/projects/${id}`).then((d) => d.project, () => undefined);
           let current = false;
           if (ownEndpoint) {
             const eps = await get<{ endpoints?: { id: string }[] }>(`/projects/${id}/endpoints`).then((e) => e.endpoints ?? [], () => []);
@@ -192,6 +192,7 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
             branches: branches.length,
             transferBytes: typeof detail?.data_transfer_bytes === 'number' ? detail.data_transfer_bytes : null,
             computeSeconds: typeof detail?.compute_time_seconds === 'number' ? detail.compute_time_seconds : null,
+            resetsAt: typeof detail?.consumption_period_end === 'string' ? detail.consumption_period_end : null,
             current,
           };
         }),

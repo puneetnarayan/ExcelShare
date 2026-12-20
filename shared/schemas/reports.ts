@@ -55,6 +55,8 @@ export interface NeonProjectUsage {
   transferBytes: number | null;
   /** Compute used this billing month, in compute-unit (CU) seconds; null when not reported. */
   computeSeconds: number | null;
+  /** When this month's transfer and compute allowances reset (end of Neon's billing period); null when not reported. */
+  resetsAt: string | null;
   /** True for the project THIS app's database lives in. */
   current: boolean;
 }

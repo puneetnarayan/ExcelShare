@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatDateTime } from '@shared/format-datetime';
+import { formatDateOnly, formatDateTime } from '@shared/format-datetime';
 import { api } from '@/lib/api';
 import { adminApi } from '@/lib/admin-api';
 import type { NeonCapacity } from '@shared/schemas/reports';
@@ -67,6 +67,7 @@ function AllowanceRows({ neon }: { neon: NeonCapacity }) {
       <Allowance testId="allow-transfer" label="Network transfer" used={transfer} limit={neon.transferLimitBytes} text={transfer == null ? none : `${(transfer / GB).toFixed(2)} GB of ${(neon.transferLimitBytes / GB).toFixed(0)} GB`} />
       <Allowance testId="allow-projects" label="Projects" used={neon.projects.length} limit={neon.projectsLimit} text={`${neon.projects.length} of ${neon.projectsLimit}`} />
       <Allowance testId="allow-compute" label="Compute" used={computeSec} limit={neon.computeLimitSeconds} text={computeSec == null ? none : `${cuh(computeSec)} of ${(neon.computeLimitSeconds / 3600).toFixed(0)} CU-hrs`} />
+      {own?.resetsAt && <p data-testid="allow-resets" className="text-navy-300">Transfer and compute reset on <span className="font-semibold text-white">{formatDateOnly(own.resetsAt)}</span></p>}
     </div>
   );
 }
