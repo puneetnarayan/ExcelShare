@@ -24,7 +24,12 @@ export interface AppSettings {
   hideAdminTints: boolean;
   /** Tables can be grouped by dragging a column heading into the bar above them. On by default. */
   allowGrouping: boolean;
+  /** Admin sidebar pages (their paths, e.g. "/admin/idle") that are switched off in Config: they do not open and a short message shows instead. */
+  blockedTabs: string[];
 }
+
+/** Pages that can never be switched off (the Dashboard is where a blocked page sends you; Config is where it is switched back on). */
+export const ALWAYS_OPEN_TABS: readonly string[] = ['/admin', '/admin/config'];
 
 export const DEFAULT_SETTINGS: AppSettings = {
   vendorColour: '#c7eef4', // pastel cyan
@@ -38,6 +43,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hideAdminColumnTint: true,
   hideAdminTints: false,
   allowGrouping: true,
+  blockedTabs: [],
 };
 
 /** "Noted; Agreed" -> ["noted", "agreed"]: trimmed, lower-cased, without empty or repeated entries. */
@@ -74,6 +80,7 @@ export const appSettingsSchema = z.object({
   hideAdminColumnTint: z.boolean().default(true),
   hideAdminTints: z.boolean().default(false),
   allowGrouping: z.boolean().default(true),
+  blockedTabs: z.array(z.string().regex(/^\/admin(\/[a-z-]+)?$/).max(60)).max(40).default([]),
 });
 
 /** Merges a stored (possibly partial or invalid) object over the defaults. */
@@ -92,5 +99,6 @@ export function withDefaults(stored: unknown): AppSettings {
     hideAdminColumnTint: typeof o.hideAdminColumnTint === 'boolean' ? o.hideAdminColumnTint : DEFAULT_SETTINGS.hideAdminColumnTint,
     hideAdminTints: typeof o.hideAdminTints === 'boolean' ? o.hideAdminTints : DEFAULT_SETTINGS.hideAdminTints,
     allowGrouping: typeof o.allowGrouping === 'boolean' ? o.allowGrouping : DEFAULT_SETTINGS.allowGrouping,
+    blockedTabs: Array.isArray(o.blockedTabs) ? [...new Set(o.blockedTabs.filter((t): t is string => typeof t === 'string' && /^\/admin(\/[a-z-]+)?$/.test(t) && !ALWAYS_OPEN_TABS.includes(t)))] : [],
   };
 }

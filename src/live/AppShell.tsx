@@ -5,6 +5,9 @@ import { AppLink } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
 import { useDepartment } from '@/live/department';
+import { useAppSettings } from '@/lib/app-settings';
+import { useAutoClose } from '@/lib/use-auto-close';
+import { ALWAYS_OPEN_TABS } from '@shared/schemas/settings';
 import { GlobalSearch } from './GlobalSearch';
 import { PageFilter } from './PageFilter';
 import { HeaderSlotContext } from './header-slot';
@@ -105,6 +108,17 @@ export function AppShell() {
   const { pathname, search } = useLocation();
   const dept = useDepartment();
   useSearchShortcut();
+  const settings = useAppSettings();
+  const [blockedNote, setBlockedNote] = useState<string | null>(null);
+  useAutoClose(blockedNote !== null, () => setBlockedNote(null));
+  const isBlocked = (to: string) => settings.blockedTabs.includes(to) && !ALWAYS_OPEN_TABS.includes(to);
+  const blockedHere = ADMIN_NAV.find((i) => !i.end && isBlocked(i.to) && (pathname === i.to || pathname.startsWith(`${i.to}/`)));
+  const blockedMessage = (label: string) => `The “${label}” page is switched off in Config.`;
+  const guardClick = (item: NavItem) => (e: { preventDefault: () => void }) => {
+    if (!isBlocked(item.to)) return;
+    e.preventDefault();
+    setBlockedNote(blockedMessage(item.label));
+  };
   const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname) || pathname === '/admin/compare/view';
   if (state.status !== 'authenticated') return null;
   const { user } = state;
@@ -117,7 +131,7 @@ export function AppShell() {
       <div className="min-h-screen bg-navy-50/40">
         <main className="min-w-0 p-1">
           <HeaderSlotContext.Provider value={headerSlot}>
-            <Outlet key={dept.epoch} />
+            {user.role === 'ADMIN' && blockedHere ? <BlockedPage label={blockedHere.label} /> : <Outlet key={dept.epoch} />}
           </HeaderSlotContext.Provider>
         </main>
       </div>
@@ -210,6 +224,7 @@ export function AppShell() {
                 to={item.to}
                 title={item.to.endsWith('/search') ? `${item.label} (${SEARCH_SHORTCUT_LABEL})` : item.label}
                 data-plain
+                onClick={guardClick(item)}
                 aria-current={active ? 'page' : undefined}
                 className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium ${active ? 'bg-white/10 text-white shadow-[inset_3px_0_0_#f59e0b]' : 'text-navy-200 hover:bg-white/5 hover:text-white'}`}
               >
@@ -257,17 +272,30 @@ export function AppShell() {
         </header>
         <nav aria-label="Main (mobile)" className="flex gap-1 overflow-x-auto border-b border-navy-100 bg-white px-2 py-1 md:hidden">
           {nav.map((item) => (
-            <AppLink key={item.to} to={item.to} className="whitespace-nowrap rounded-md px-2 py-1 text-sm">
+            <AppLink key={item.to} to={item.to} onClick={guardClick(item)} className="whitespace-nowrap rounded-md px-2 py-1 text-sm">
               {item.label}
             </AppLink>
           ))}
         </nav>
         <main className="min-w-0 flex-1 px-3 py-3 pb-10 md:px-5">
           <HeaderSlotContext.Provider value={headerSlot}>
-            <Outlet key={dept.epoch} />
+            {user.role === 'ADMIN' && blockedHere ? <BlockedPage label={blockedHere.label} /> : <Outlet key={dept.epoch} />}
           </HeaderSlotContext.Provider>
         </main>
       </div>
+      {blockedNote && <p role="alert" data-testid="blocked-tab-note" className="fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-md bg-navy-900 px-4 py-2 text-sm font-medium text-white shadow-lg">{blockedNote}</p>}
+    </div>
+  );
+}
+
+/** A page the Admin switched off in Config: it shows this note and sends nothing to the server. */
+function BlockedPage({ label }: { label: string }) {
+  const [shown, setShown] = useState(true);
+  useAutoClose(true, () => setShown(false));
+  return (
+    <div data-testid="blocked-page" className="p-6 text-sm text-navy-700">
+      <p className="font-medium text-navy-900">The “{label}” page is switched off in Config.</p>
+      {shown && <p role="alert" className="mt-2 inline-block rounded-md bg-navy-900 px-3 py-1.5 text-white">This page is not available.</p>}
     </div>
   );
 }

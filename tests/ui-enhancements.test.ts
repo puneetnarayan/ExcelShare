@@ -149,6 +149,9 @@ describe('Neon capacity (all projects in the account)', () => {
   const fakeFetch = (calls: string[]): typeof fetch =>
     (async (url: string, init: any) => {
       calls.push(`${url}|${init?.headers?.Authorization ?? ''}`);
+      if (String(url).endsWith('/projects/p1')) return Response.json({ project: { data_transfer_bytes: 2 * 1024 ** 3, compute_time_seconds: 7200 } });
+      if (String(url).endsWith('/projects/p1/endpoints')) return Response.json({ endpoints: [{ id: 'ep-mine-123' }] });
+      if (String(url).includes('/endpoints')) return Response.json({ endpoints: [{ id: 'ep-other' }] });
       if (String(url).includes('/branches')) return Response.json({ branches: [{ logical_size: 100 * 1024 * 1024 }, { logical_size: 50 * 1024 * 1024 }] });
       return Response.json({ projects: [{ id: 'p1', name: 'App one' }, { id: 'p2', name: 'App two' }] });
     }) as unknown as typeof fetch;
@@ -169,6 +172,14 @@ describe('Neon capacity (all projects in the account)', () => {
     expect(r.totalLimitBytes).toBe(10 * 1024 ** 3);
     expect(calls.every((c) => c.endsWith('|Bearer k-secret'))).toBe(true);
     expect(JSON.stringify(r)).not.toContain('k-secret');
+  });
+  it('reports this month\'s transfer and compute and finds this app\'s own project by its endpoint', async () => {
+    const r = await neonCapacity({ NEON_API_KEY: 'k', DATABASE_URL: 'postgres://u:p@ep-mine-123-pooler.c-5.ap-southeast-1.aws.neon.tech/db' }, fakeFetch([]));
+    const p1 = r.projects.find((p) => p.id === 'p1')!;
+    const p2 = r.projects.find((p) => p.id === 'p2')!;
+    expect(p1).toMatchObject({ current: true, transferBytes: 2 * 1024 ** 3, computeSeconds: 7200 });
+    expect(p2).toMatchObject({ current: false, transferBytes: null, computeSeconds: null });
+    expect(r).toMatchObject({ transferLimitBytes: 5 * 1024 ** 3, computeLimitSeconds: 100 * 3600, projectsLimit: 100 });
   });
   it('an API failure is reported without leaking the key', async () => {
     const bad = (async () => new Response('no', { status: 401 })) as unknown as typeof fetch;

@@ -51,6 +51,12 @@ export interface NeonProjectUsage {
   usedBytes: number;
   limitBytes: number;
   branches: number;
+  /** Network transfer (egress) this billing month, from Neon's project record; null when Neon did not report it. */
+  transferBytes: number | null;
+  /** Compute used this billing month, in compute-unit (CU) seconds; null when not reported. */
+  computeSeconds: number | null;
+  /** True for the project THIS app's database lives in. */
+  current: boolean;
 }
 export interface NeonCapacity {
   configured: boolean;
@@ -58,6 +64,10 @@ export interface NeonCapacity {
   /** Per-project and total limits of the Neon plan (defaults from Neon's Free plan; overridable by env). */
   perProjectLimitBytes: number;
   totalLimitBytes: number;
+  /** Other plan allowances (Free plan defaults; overridable by env). */
+  transferLimitBytes: number;
+  computeLimitSeconds: number;
+  projectsLimit: number;
   usedBytes: number;
   projects: NeonProjectUsage[];
   fetchedAt: string | null;

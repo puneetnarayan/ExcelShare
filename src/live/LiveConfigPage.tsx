@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { PASTEL_SWATCHES, appSettingsSchema, isPastel, type AppSettings } from '@shared/schemas/settings';
+import { ALWAYS_OPEN_TABS, PASTEL_SWATCHES, appSettingsSchema, isPastel, type AppSettings } from '@shared/schemas/settings';
+import { ADMIN_NAV } from './AppShell';
 import { stampText } from '@shared/stamp';
 import { isSuperAdmin } from '@shared/schemas/auth';
 import { useAuth } from '@/auth/AuthContext';
@@ -142,6 +143,28 @@ export function LiveConfigPage() {
               <input type="checkbox" data-testid="allow-grouping" checked={form.allowGrouping} onChange={(e) => set('allowGrouping', e.target.checked)} />
               Allow grouping of tables
             </label>
+          </div>
+        </Card>
+        <Card title="Pages (tabs)">
+          <div className="space-y-2 p-3 text-sm">
+            <p className="text-xs text-navy-500">Tick a page to let it open (in a new tab, as now). Untick it and the page will not open: a message shows for 2 seconds instead. The Dashboard and Config always stay open.</p>
+            <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              {ADMIN_NAV.map((item) => {
+                const fixed = ALWAYS_OPEN_TABS.includes(item.to);
+                return (
+                  <label key={item.to} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      data-testid={`tab-allow-${item.to.replace(/^\/admin\/?/, '') || 'dashboard'}`}
+                      checked={fixed || !form.blockedTabs.includes(item.to)}
+                      disabled={fixed}
+                      onChange={(e) => set('blockedTabs', e.target.checked ? form.blockedTabs.filter((t) => t !== item.to) : [...form.blockedTabs, item.to])}
+                    />
+                    {item.label}
+                  </label>
+                );
+              })}
+            </div>
           </div>
         </Card>
         <div className="flex items-center gap-3">

@@ -138,7 +138,13 @@ export function resetNeonCapacityCache(): void {
 function limits(env: NodeJS.ProcessEnv) {
   const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   // Defaults are the Neon Free plan limits stated in Neon's plans documentation (1 GB per project, 20 GB in total).
-  return { perProject: num(env.NEON_PROJECT_LIMIT_GB, 1) * GIB, total: num(env.NEON_TOTAL_LIMIT_GB, 20) * GIB };
+  return {
+    perProject: num(env.NEON_PROJECT_LIMIT_GB, 1) * GIB,
+    total: num(env.NEON_TOTAL_LIMIT_GB, 20) * GIB,
+    transfer: num(env.NEON_TRANSFER_LIMIT_GB, 5) * GIB,
+    computeSeconds: num(env.NEON_COMPUTE_LIMIT_CUH, 100) * 3600,
+    projects: Math.round(num(env.NEON_PROJECTS_LIMIT, 100)),
+  };
 }
 
 /**
@@ -146,8 +152,8 @@ function limits(env: NodeJS.ProcessEnv) {
  * Needs NEON_API_KEY (server-side only; never sent to the browser or logged). Without it the report says so.
  */
 export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<NeonCapacity> {
-  const { perProject, total } = limits(env);
-  const base: NeonCapacity = { configured: false, perProjectLimitBytes: perProject, totalLimitBytes: total, usedBytes: 0, projects: [], fetchedAt: null };
+  const { perProject, total, transfer, computeSeconds, projects: projectsLimit } = limits(env);
+  const base: NeonCapacity = { configured: false, perProjectLimitBytes: perProject, totalLimitBytes: total, transferLimitBytes: transfer, computeLimitSeconds: computeSeconds, projectsLimit, usedBytes: 0, projects: [], fetchedAt: null };
   const key = env.NEON_API_KEY?.trim();
   if (!key) return base;
   if (capacityCache && capacityCache.key === key && Date.now() - capacityCache.at < CAPACITY_CACHE_MS) return capacityCache.value;
@@ -158,15 +164,34 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
   };
   try {
     const org = env.NEON_ORG_ID?.trim();
-    const list = await get<{ projects?: { id: string; name: string }[] }>(`/projects?limit=100${org ? `&org_id=${encodeURIComponent(org)}` : ''}`);
+    const list = await get<{ projects?: { id: string; name: string; proxy_host?: string }[] }>(`/projects?limit=100${org ? `&org_id=${encodeURIComponent(org)}` : ''}`);
     const projects: NeonProjectUsage[] = [];
     const items = list.projects ?? [];
+    // This app's own database: the endpoint id in DATABASE_URL (ep-xxxx, the "-pooler" suffix removed) belongs to exactly one project.
+    const ownEndpoint = /(ep-[a-z0-9-]+?)(?:-pooler)?\./.exec(env.DATABASE_URL ?? '')?.[1] ?? null;
     for (let i = 0; i < items.length; i += 5) {
       const chunk = await Promise.all(
         items.slice(i, i + 5).map(async (p) => {
-          const b = await get<{ branches?: { logical_size?: number | null }[] }>(`/projects/${encodeURIComponent(p.id)}/branches`);
+          const id = encodeURIComponent(p.id);
+          const b = await get<{ branches?: { logical_size?: number | null }[] }>(`/projects/${id}/branches`);
           const branches = b.branches ?? [];
-          return { id: p.id, name: p.name, usedBytes: branches.reduce((s, x) => s + (x.logical_size ?? 0), 0), limitBytes: perProject, branches: branches.length };
+          // The list leaves out this month's transfer and compute; the single-project record has them (null if Neon does not send them).
+          const detail = await get<{ project?: { data_transfer_bytes?: number; compute_time_seconds?: number } }>(`/projects/${id}`).then((d) => d.project, () => undefined);
+          let current = false;
+          if (ownEndpoint) {
+            const eps = await get<{ endpoints?: { id: string }[] }>(`/projects/${id}/endpoints`).then((e) => e.endpoints ?? [], () => []);
+            current = eps.some((e) => e.id === ownEndpoint);
+          }
+          return {
+            id: p.id,
+            name: p.name,
+            usedBytes: branches.reduce((s, x) => s + (x.logical_size ?? 0), 0),
+            limitBytes: perProject,
+            branches: branches.length,
+            transferBytes: typeof detail?.data_transfer_bytes === 'number' ? detail.data_transfer_bytes : null,
+            computeSeconds: typeof detail?.compute_time_seconds === 'number' ? detail.compute_time_seconds : null,
+            current,
+          };
         }),
       );
       projects.push(...chunk);

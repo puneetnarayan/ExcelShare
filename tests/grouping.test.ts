@@ -46,3 +46,11 @@ describe('allowGrouping setting', () => {
     expect(withDefaults({ allowGrouping: false } as never).allowGrouping).toBe(false);
   });
 });
+
+describe('blockedTabs setting', () => {
+  it('is empty by default, keeps only valid admin paths and never blocks the Dashboard or Config', () => {
+    expect(DEFAULT_SETTINGS.blockedTabs).toEqual([]);
+    expect(withDefaults({} as never).blockedTabs).toEqual([]);
+    expect(withDefaults({ blockedTabs: ['/admin/idle', '/admin', '/admin/config', '/x', 5, '/admin/idle'] } as never).blockedTabs).toEqual(['/admin/idle']);
+  });
+});

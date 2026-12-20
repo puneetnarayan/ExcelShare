@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDateTime } from '@shared/format-datetime';
 import { api } from '@/lib/api';
 import { adminApi } from '@/lib/admin-api';
+import type { NeonCapacity } from '@shared/schemas/reports';
 
 interface DbStatus {
   status: string;
@@ -27,6 +28,46 @@ export function formatBytes(n: number): string {
   return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
 }
 
+const GB = 1024 ** 3;
+
+function Allowance({ label, used, limit, text, testId }: { label: string; used: number | null; limit: number; text: string; testId: string }) {
+  const pct = used != null && limit > 0 ? Math.min(100, (used / limit) * 100) : null;
+  const tone = pct == null ? '' : pct >= 90 ? 'bg-red-400' : pct >= 70 ? 'bg-amber-400' : 'bg-emerald-400';
+  return (
+    <div data-testid={testId}>
+      <p>{label}: <span className="font-semibold text-white">{text}</span></p>
+      {pct != null && (
+        <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-white/15" role="img" aria-label={`${label}: ${pct.toFixed(1)}% of the allowance used`}>
+          <div className={`h-full ${tone}`} style={{ width: `${pct}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What this month has used of each Neon allowance (Free plan figures; see NEON_*_LIMIT env names in .env.example). Shown to the super admin only. */
+function AllowanceRows({ neon }: { neon: NeonCapacity }) {
+  const none = 'not available';
+  if (!neon.configured || neon.error) {
+    return <p data-testid="status-neon-unavailable" className="text-navy-300">Neon allowances: {none}{!neon.configured ? ' (needs NEON_API_KEY)' : ''}</p>;
+  }
+  const own = neon.projects.find((p) => p.current) ?? null;
+  const transfer = own?.transferBytes ?? null;
+  const computeSec = own?.computeSeconds ?? null;
+  const used = own?.usedBytes ?? null;
+  const cuh = (s: number) => `${(s / 3600).toFixed(1)} CU-hrs`;
+  return (
+    <div className="space-y-1 border-t border-white/10 pt-1" data-testid="status-allowances">
+      <p className="font-medium text-white">Neon allowances</p>
+      <Allowance testId="allow-storage" label="Storage per project" used={used} limit={neon.perProjectLimitBytes} text={used == null ? none : `${formatBytes(used)} of ${formatBytes(neon.perProjectLimitBytes)}`} />
+      <Allowance testId="allow-total" label="Total storage (account)" used={neon.usedBytes} limit={neon.totalLimitBytes} text={`${formatBytes(neon.usedBytes)} of ${formatBytes(neon.totalLimitBytes)}`} />
+      <Allowance testId="allow-transfer" label="Network transfer" used={transfer} limit={neon.transferLimitBytes} text={transfer == null ? none : `${(transfer / GB).toFixed(2)} GB of ${(neon.transferLimitBytes / GB).toFixed(0)} GB`} />
+      <Allowance testId="allow-projects" label="Projects" used={neon.projects.length} limit={neon.projectsLimit} text={`${neon.projects.length} of ${neon.projectsLimit}`} />
+      <Allowance testId="allow-compute" label="Compute" used={computeSec} limit={neon.computeLimitSeconds} text={computeSec == null ? none : `${cuh(computeSec)} of ${(neon.computeLimitSeconds / 3600).toFixed(0)} CU-hrs`} />
+    </div>
+  );
+}
+
 /**
  * Database status in the side panel (it used to be a bar at the bottom of the page): a real database round-trip, repeated every minute while the tab is visible.
  * Everything shown comes from /api/health/db, which never returns credentials or hosts.
@@ -37,6 +78,7 @@ export function StatusBar({ open = true }: { open?: boolean }) {
   const inFlight = useRef(false);
   const planAsked = useRef(false);
   const [planBytes, setPlanBytes] = useState<number | null>(null);
+  const [neon, setNeon] = useState<NeonCapacity | null>(null);
 
   const check = useCallback(async () => {
     if (inFlight.current) return;
@@ -48,7 +90,7 @@ export function StatusBar({ open = true }: { open?: boolean }) {
       // Total storage this database may use (the plan limit per project; NEON_PROJECT_LIMIT_GB overrides it). Admin only.
       if (!planAsked.current) {
         planAsked.current = true;
-        void adminApi.storageReport().then((r) => setPlanBytes(r.neon.perProjectLimitBytes)).catch(() => undefined);
+        void adminApi.storageReport().then((r) => { setPlanBytes(r.neon.perProjectLimitBytes); setNeon(r.neon); }).catch(() => undefined);
       }
     } catch {
       setView({ kind: 'down', lastOk: lastOk.current });
@@ -119,6 +161,7 @@ export function StatusBar({ open = true }: { open?: boolean }) {
             </div>
           )}
           {data && data.storageUsedBytes === null && <p>Storage: not available</p>}
+          {neon && <AllowanceRows neon={neon} />}
           <p className="text-navy-400" data-testid="status-checked">
             {when ? `Checked ${formatDateTime(when)}` : state === 'unavailable' ? 'No successful check yet' : ''}
           </p>
