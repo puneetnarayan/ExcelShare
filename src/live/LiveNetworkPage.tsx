@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SortTh } from '@/components/ui/SortHeader';
 import { Spinner } from '@/components/ui/Spinner';
-import { useGroupedList } from '@/components/ui/grouping';
+import { levelColour, useGroupedList } from '@/components/ui/grouping';
+import { downloadFile } from '@/lib/export/download';
+import type { TableRow } from '@/lib/export/table-xlsx';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import { useSort } from '@/lib/use-sort';
@@ -35,9 +39,39 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
     ['Package', (r) => r.packageName],
     ['Vendor', (r) => r.vendorName ?? '—'],
   ]);
+  const [exporting, setExporting] = useState(false);
+  const kindOf = (r: TransferRow) => (r.kind === 'master' ? 'Master' : 'Vendor');
+  const num = (b: number) => (b / MB).toFixed(3);
+  /** Sheet 1 is the table as it is on screen (same sorting, grouping and folded groups); sheet 2 is every row, ungrouped. Orange headers, borders, fitted widths. */
+  async function exportToExcel() {
+    setExporting(true);
+    try {
+      const { buildTablesXlsx } = await import('@/lib/export/table-xlsx');
+      const header = ['Workbook', 'Kind', 'Department', 'Package', 'Vendor', 'MB per open', 'Opens', 'MB added this month', 'MB added in total', 'Last opened'];
+      const viewRow = (r: TransferRow) => [`${r.name} ${r.code}`, kindOf(r), r.department, r.packageName, r.vendorName ?? '—', r.perOpenBytes === null ? '—' : `${r.perOpenEstimated ? '≈ ' : ''}${num(r.perOpenBytes)}`, String(r.opens), num(r.monthBytes), num(r.totalBytes), r.lastAt ? formatDateTime(r.lastAt) : '—'];
+      const view: TableRow[] = grp.items.map((g) => (g.kind === 'group' ? { group: `${g.label} (${g.count})`, depth: g.depth, fill: `FF${levelColour(g.depth).fill.slice(1).toUpperCase()}` } : viewRow(g.row)));
+      const all: TableRow[] = sorted.map((r) => [`${r.name} ${r.code}`, r.name, r.code, kindOf(r), r.department, r.packageName, r.vendorName ?? '', r.perOpenBytes === null ? '' : num(r.perOpenBytes), r.perOpenEstimated ? 'Yes' : 'No', String(r.opens), num(r.monthBytes), num(r.totalBytes), r.lastAt ?? '']);
+      const fmt = [undefined, undefined, undefined, undefined, undefined, '0.000', '0', '0.000', '0.000'];
+      const bytes = await buildTablesXlsx(
+        [
+          { name: 'Network transfer (view)', header, rows: view, numberFormats: fmt },
+          { name: 'All data', header: ['Workbook (name and code)', 'Name', 'Code', 'Kind', 'Department', 'Package', 'Vendor', 'MB per open', 'MB per open is an estimate', 'Opens', 'MB added this month', 'MB added in total', 'Last opened (date and time)'], rows: all, numberFormats: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, '0.000', undefined, '0', '0.000', '0.000'] },
+        ],
+        { headerColor: 'FFF97316' },
+      );
+      await downloadFile(bytes, `Network transfer ${new Date().toISOString().slice(0, 10)}.xlsx`, 'xlsx');
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <>
-    {grp.bar}
+    <div className="mb-1 flex items-start gap-2">
+      <div className="min-w-0 flex-1">{grp.bar}</div>
+      <Button size="sm" data-testid="export-network-transfer" disabled={exporting || rows.length === 0} onClick={() => void exportToExcel()}>
+        {exporting ? 'Exporting…' : 'Export to Excel'}
+      </Button>
+    </div>
     <table className="w-full text-left text-sm" data-testid="transfer-table">
       <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
         <tr>

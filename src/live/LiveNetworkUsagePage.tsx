@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SortTh } from '@/components/ui/SortHeader';
 import { Spinner } from '@/components/ui/Spinner';
-import { useGroupedList } from '@/components/ui/grouping';
+import { levelColour, useGroupedList } from '@/components/ui/grouping';
+import { downloadFile } from '@/lib/export/download';
+import type { TableRow } from '@/lib/export/table-xlsx';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import { useSort } from '@/lib/use-sort';
@@ -39,9 +42,37 @@ function UsageTable({ rows }: { rows: UsageRow[] }) {
     ['Method', (r) => r.method],
     ['What', (r) => r.label],
   ]);
+  const [exporting, setExporting] = useState(false);
+  const who = (r: UsageRow) => (r.actor === 'admin' ? 'Admin' : r.actor === 'vendor' ? 'Vendor' : 'Not signed in');
+  /** Sheet 1 is the table as it is on screen (same sorting, grouping and folded groups); sheet 2 is every row, ungrouped, with the raw route and page. */
+  async function exportToExcel() {
+    setExporting(true);
+    try {
+      const { buildTablesXlsx } = await import('@/lib/export/table-xlsx');
+      const header = ['What it is', 'Method', 'Page it came from', 'Who', 'Times', 'Queries', 'MB read from Neon', 'KB per time', 'Server seconds', 'Last'];
+      const viewRow = (r: UsageRow) => [r.label, r.method, pageLabel(r.page), who(r), String(r.calls), String(r.queries), (r.bytes / MB).toFixed(3), (r.bytesPerCall / 1024).toFixed(1), (r.ms / 1000).toFixed(1), r.lastAt ? formatDateTime(r.lastAt) : '—'];
+      const view: TableRow[] = grp.items.map((g) => (g.kind === 'group' ? { group: `${g.label} (${g.count})`, depth: g.depth, fill: `FF${levelColour(g.depth).fill.slice(1).toUpperCase()}` } : viewRow(g.row)));
+      const all: TableRow[] = sorted.map((r) => [r.label, r.method, r.route, pageLabel(r.page), r.page, who(r), String(r.calls), String(r.queries), String(r.bytes), (r.bytes / MB).toFixed(3), String(r.bytesPerCall), String(r.ms), r.lastAt ?? '']);
+      const bytes = await buildTablesXlsx(
+        [
+          { name: 'Network usage (view)', header, rows: view, numberFormats: [undefined, undefined, undefined, undefined, '0', '0', '0.000', '0.0', '0.0'] },
+          { name: 'All data', header: ['What it is', 'Method', 'Route', 'Page it came from', 'Page address', 'Who', 'Times', 'Queries', 'Bytes read from Neon', 'MB read from Neon', 'Bytes per time', 'Server milliseconds', 'Last (date and time)'], rows: all, numberFormats: [undefined, undefined, undefined, undefined, undefined, undefined, '0', '0', '0', '0.000', '0', '0'] },
+        ],
+        { headerColor: 'FFF97316' },
+      );
+      await downloadFile(bytes, `Network usage by action ${new Date().toISOString().slice(0, 10)}.xlsx`, 'xlsx');
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <>
-      {grp.bar}
+      <div className="mb-1 flex items-start gap-2">
+        <div className="min-w-0 flex-1">{grp.bar}</div>
+        <Button size="sm" data-testid="export-network-usage" disabled={exporting || rows.length === 0} onClick={() => void exportToExcel()}>
+          {exporting ? 'Exporting…' : 'Export to Excel'}
+        </Button>
+      </div>
       <table className="w-full text-left text-sm" data-testid="usage-table">
         <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
           <tr>

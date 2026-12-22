@@ -12,7 +12,7 @@ const LEVEL_COLOURS = [
   { fill: '#fbd5e3', line: '#e59ab9' }, // rose
   { fill: '#cdeeea', line: '#7fcfc6' }, // teal
 ] as const;
-const levelColour = (i: number) => LEVEL_COLOURS[i % LEVEL_COLOURS.length]!;
+export const levelColour = (i: number) => LEVEL_COLOURS[i % LEVEL_COLOURS.length]!;
 
 /** The heading being dragged right now (browsers hide the dragged data until the drop, so it is kept here). */
 let dragging: { table: string; label: string } | null = null;
