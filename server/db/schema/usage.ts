@@ -1,4 +1,4 @@
-import { bigint, index, integer, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigint, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { pk } from './columns.js';
 
 /**
@@ -15,11 +15,13 @@ export const networkUsage = pgTable(
     route: text('route').notNull(),
     page: text('page').notNull().default(''),
     actor: text('actor').notNull().default('admin'),
+    /** The worksheet the request was about (master sheet id); the all-zero id when it was not about one. */
+    sheetId: uuid('sheet_id').notNull().default('00000000-0000-0000-0000-000000000000'),
     calls: integer('calls').notNull().default(0),
     queries: integer('queries').notNull().default(0),
     dbBytes: bigint('db_bytes', { mode: 'number' }).notNull().default(0),
     ms: bigint('ms', { mode: 'number' }).notNull().default(0),
     lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('network_usage_key').on(t.bucket, t.method, t.route, t.page, t.actor), index('network_usage_bucket_idx').on(t.bucket)],
+  (t) => [uniqueIndex('network_usage_key').on(t.bucket, t.method, t.route, t.page, t.actor, t.sheetId), index('network_usage_bucket_idx').on(t.bucket)],
 );

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { cleanPage, routeKey, usageLabel } from '../../shared/usage-labels.js';
+import { NO_SHEET, cleanPage, routeKey, sheetIdOf, usageLabel } from '../../shared/usage-labels.js';
 import type { UsageReport, UsageRow } from '../../shared/schemas/reports.js';
 
 /**
@@ -73,12 +73,23 @@ export async function recordUsage(db: Database, input: { method: string; path: s
     const at = input.now ?? new Date();
     const bucket = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000);
     const route = routeKey(input.path);
-    await db.execute(sql`
-      insert into network_usage (bucket, method, route, page, actor, calls, queries, db_bytes, ms, last_at)
-      values (${bucket.toISOString()}::timestamptz, ${input.method}, ${route}, ${cleanPage(input.page)}, ${input.actor}, 1, ${input.counter.queries}, ${Math.round(input.counter.bytes)}, ${Math.round(input.ms)}, ${at.toISOString()}::timestamptz)
-      on conflict (bucket, method, route, page, actor) do update
-        set calls = network_usage.calls + 1, queries = network_usage.queries + excluded.queries, db_bytes = network_usage.db_bytes + excluded.db_bytes,
-            ms = network_usage.ms + excluded.ms, last_at = excluded.last_at`);
+    const args = { bucket: bucket.toISOString(), method: input.method, route, page: cleanPage(input.page), actor: input.actor, queries: input.counter.queries, bytes: Math.round(input.counter.bytes), ms: Math.round(input.ms), at: at.toISOString() };
+    try {
+      await db.execute(sql`
+        insert into network_usage (bucket, method, route, page, actor, sheet_id, calls, queries, db_bytes, ms, last_at)
+        values (${args.bucket}::timestamptz, ${args.method}, ${args.route}, ${args.page}, ${args.actor}, ${sheetIdOf(input.path)}::uuid, 1, ${args.queries}, ${args.bytes}, ${args.ms}, ${args.at}::timestamptz)
+        on conflict (bucket, method, route, page, actor, sheet_id) do update
+          set calls = network_usage.calls + 1, queries = network_usage.queries + excluded.queries, db_bytes = network_usage.db_bytes + excluded.db_bytes,
+              ms = network_usage.ms + excluded.ms, last_at = excluded.last_at`);
+    } catch {
+      // Before migration 0019 (the worksheet column) the first shape of the table is still in place: keep counting without the worksheet.
+      await db.execute(sql`
+        insert into network_usage (bucket, method, route, page, actor, calls, queries, db_bytes, ms, last_at)
+        values (${args.bucket}::timestamptz, ${args.method}, ${args.route}, ${args.page}, ${args.actor}, 1, ${args.queries}, ${args.bytes}, ${args.ms}, ${args.at}::timestamptz)
+        on conflict (bucket, method, route, page, actor) do update
+          set calls = network_usage.calls + 1, queries = network_usage.queries + excluded.queries, db_bytes = network_usage.db_bytes + excluded.db_bytes,
+              ms = network_usage.ms + excluded.ms, last_at = excluded.last_at`);
+    }
   } catch {
     /* the log is optional */
   }
@@ -88,22 +99,39 @@ export async function recordUsage(db: Database, input: { method: string; path: s
 export async function usageReport(db: Database, days: number | null, now: Date = new Date()): Promise<UsageReport> {
   const since = days === null ? null : new Date(now.getTime() - days * 86_400_000);
   try {
-    const rows = rowsOf<Record<string, unknown>>(
-      await db.execute(sql`
-        select method, route, page, actor, sum(calls)::int as calls, sum(queries)::int as queries, sum(db_bytes)::bigint as bytes, sum(ms)::bigint as ms, max(last_at) as last_at
-          from network_usage
-         ${since ? sql`where bucket >= ${since.toISOString()}::timestamptz` : sql``}
-         group by 1, 2, 3, 4
-         order by sum(db_bytes) desc
-         limit 2000`),
-    );
+    const where = since ? sql`where u.bucket >= ${since.toISOString()}::timestamptz` : sql``;
+    let rows: Record<string, unknown>[];
+    try {
+      rows = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+          select u.method, u.route, u.page, u.actor, u.sheet_id, ms.name as sheet_name, mw.name as workbook_name,
+                 sum(u.calls)::int as calls, sum(u.queries)::int as queries, sum(u.db_bytes)::bigint as bytes, sum(u.ms)::bigint as ms, max(u.last_at) as last_at
+            from network_usage u
+            left join master_sheets ms on ms.id = u.sheet_id
+            left join master_workbooks mw on mw.id = ms.master_workbook_id
+           ${where}
+           group by 1, 2, 3, 4, 5, 6, 7
+           order by sum(u.db_bytes) desc
+           limit 2000`),
+      );
+    } catch {
+      // Before migration 0019 there is no worksheet column.
+      rows = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+          select u.method, u.route, u.page, u.actor, sum(u.calls)::int as calls, sum(u.queries)::int as queries, sum(u.db_bytes)::bigint as bytes, sum(u.ms)::bigint as ms, max(u.last_at) as last_at
+            from network_usage u ${where}
+           group by 1, 2, 3, 4
+           order by sum(u.db_bytes) desc
+           limit 2000`),
+      );
+    }
     const first = rowsOf<Record<string, unknown>>(await db.execute(sql`select min(bucket) as at from network_usage`))[0]?.at;
     const out: UsageRow[] = rows.map((r) => {
       const method = String(r.method);
       const route = String(r.route);
       const calls = Number(r.calls);
       const bytes = Number(r.bytes);
-      return { method, route, label: usageLabel(method, route), page: String(r.page ?? ''), actor: String(r.actor), calls, queries: Number(r.queries), bytes, bytesPerCall: calls ? Math.round(bytes / calls) : 0, ms: Number(r.ms), lastAt: r.last_at ? new Date(r.last_at as string).toISOString() : null };
+      return { method, route, label: usageLabel(method, route), page: String(r.page ?? ''), actor: String(r.actor), sheetName: r.sheet_id && r.sheet_id !== NO_SHEET ? String(r.sheet_name ?? '(removed worksheet)') : '', workbookName: r.sheet_id && r.sheet_id !== NO_SHEET ? String(r.workbook_name ?? '') : '', calls, queries: Number(r.queries), bytes, bytesPerCall: calls ? Math.round(bytes / calls) : 0, ms: Number(r.ms), lastAt: r.last_at ? new Date(r.last_at as string).toISOString() : null };
     });
     return { rows: out, measuring: true, since: first ? new Date(first as string).toISOString() : null, totalBytes: out.reduce((n, r) => n + r.bytes, 0), totalCalls: out.reduce((n, r) => n + r.calls, 0) };
   } catch {

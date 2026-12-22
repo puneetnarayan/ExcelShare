@@ -26,6 +26,8 @@ const PERIODS: ReadonlyArray<readonly [number | 'all', string]> = [[1, 'Last 24 
 function UsageTable({ rows }: { rows: UsageRow[] }) {
   const { sorted, toggle, ariaSort } = useSort(rows, {
     what: (r) => r.label,
+    workbook: (r) => r.workbookName,
+    sheet: (r) => r.sheetName,
     method: (r) => r.method,
     page: (r) => pageLabel(r.page),
     who: (r) => r.actor,
@@ -41,6 +43,8 @@ function UsageTable({ rows }: { rows: UsageRow[] }) {
     ['Who', (r) => (r.actor === 'admin' ? 'Admin' : r.actor === 'vendor' ? 'Vendor' : 'Not signed in')],
     ['Method', (r) => r.method],
     ['What', (r) => r.label],
+    ['Workbook', (r) => r.workbookName || '—'],
+    ['Worksheet', (r) => r.sheetName || '—'],
   ]);
   const [exporting, setExporting] = useState(false);
   const who = (r: UsageRow) => (r.actor === 'admin' ? 'Admin' : r.actor === 'vendor' ? 'Vendor' : 'Not signed in');
@@ -49,14 +53,14 @@ function UsageTable({ rows }: { rows: UsageRow[] }) {
     setExporting(true);
     try {
       const { buildTablesXlsx } = await import('@/lib/export/table-xlsx');
-      const header = ['What it is', 'Method', 'Page it came from', 'Who', 'Times', 'Queries', 'MB read from Neon', 'KB per time', 'Server seconds', 'Last'];
-      const viewRow = (r: UsageRow) => [r.label, r.method, pageLabel(r.page), who(r), String(r.calls), String(r.queries), (r.bytes / MB).toFixed(3), (r.bytesPerCall / 1024).toFixed(1), (r.ms / 1000).toFixed(1), r.lastAt ? formatDateTime(r.lastAt) : '—'];
+      const header = ['What it is', 'Workbook', 'Worksheet', 'Method', 'Page it came from', 'Who', 'Times', 'Queries', 'MB read from Neon', 'KB per time', 'Server seconds', 'Last'];
+      const viewRow = (r: UsageRow) => [r.label, r.workbookName || '—', r.sheetName || '—', r.method, pageLabel(r.page), who(r), String(r.calls), String(r.queries), (r.bytes / MB).toFixed(3), (r.bytesPerCall / 1024).toFixed(1), (r.ms / 1000).toFixed(1), r.lastAt ? formatDateTime(r.lastAt) : '—'];
       const view: TableRow[] = grp.items.map((g) => (g.kind === 'group' ? { group: `${g.label} (${g.count})`, depth: g.depth, fill: `FF${levelColour(g.depth).fill.slice(1).toUpperCase()}` } : viewRow(g.row)));
-      const all: TableRow[] = sorted.map((r) => [r.label, r.method, r.route, pageLabel(r.page), r.page, who(r), String(r.calls), String(r.queries), String(r.bytes), (r.bytes / MB).toFixed(3), String(r.bytesPerCall), String(r.ms), r.lastAt ?? '']);
+      const all: TableRow[] = sorted.map((r) => [r.label, r.workbookName, r.sheetName, r.method, r.route, pageLabel(r.page), r.page, who(r), String(r.calls), String(r.queries), String(r.bytes), (r.bytes / MB).toFixed(3), String(r.bytesPerCall), String(r.ms), r.lastAt ?? '']);
       const bytes = await buildTablesXlsx(
         [
-          { name: 'Network usage (view)', header, rows: view, numberFormats: [undefined, undefined, undefined, undefined, '0', '0', '0.000', '0.0', '0.0'] },
-          { name: 'All data', header: ['What it is', 'Method', 'Route', 'Page it came from', 'Page address', 'Who', 'Times', 'Queries', 'Bytes read from Neon', 'MB read from Neon', 'Bytes per time', 'Server milliseconds', 'Last (date and time)'], rows: all, numberFormats: [undefined, undefined, undefined, undefined, undefined, undefined, '0', '0', '0', '0.000', '0', '0'] },
+          { name: 'Network usage (view)', header, rows: view, numberFormats: [undefined, undefined, undefined, undefined, undefined, undefined, '0', '0', '0.000', '0.0', '0.0'] },
+          { name: 'All data', header: ['What it is', 'Workbook', 'Worksheet', 'Method', 'Route', 'Page it came from', 'Page address', 'Who', 'Times', 'Queries', 'Bytes read from Neon', 'MB read from Neon', 'Bytes per time', 'Server milliseconds', 'Last (date and time)'], rows: all, numberFormats: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, '0', '0', '0', '0.000', '0', '0'] },
         ],
         { headerColor: 'FFF97316' },
       );
@@ -77,6 +81,8 @@ function UsageTable({ rows }: { rows: UsageRow[] }) {
         <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
           <tr>
             <SortTh label="What it is" onSort={() => toggle('what')} ariaSort={ariaSort('what')} drag={grp.drag('What')} className={th} />
+            <SortTh label="Workbook" onSort={() => toggle('workbook')} ariaSort={ariaSort('workbook')} drag={grp.drag('Workbook')} className={th} />
+            <SortTh label="Worksheet" onSort={() => toggle('sheet')} ariaSort={ariaSort('sheet')} drag={grp.drag('Worksheet')} className={th} />
             <SortTh label="Method" onSort={() => toggle('method')} ariaSort={ariaSort('method')} drag={grp.drag('Method')} className={th} />
             <SortTh label="Page it came from" onSort={() => toggle('page')} ariaSort={ariaSort('page')} drag={grp.drag('Page')} className={th} />
             <SortTh label="Who" onSort={() => toggle('who')} ariaSort={ariaSort('who')} drag={grp.drag('Who')} className={th} />
@@ -91,14 +97,16 @@ function UsageTable({ rows }: { rows: UsageRow[] }) {
         <tbody className="divide-y divide-navy-100">
           {grp.items.map((g) =>
             g.kind === 'group' ? (
-              grp.headerRow(g, 10)
+              grp.headerRow(g, 12)
             ) : (
               ((r) => (
-                <tr key={`${r.method}|${r.route}|${r.page}|${r.actor}`}>
+                <tr key={`${r.method}|${r.route}|${r.page}|${r.actor}|${r.sheetName}|${r.workbookName}`}>
                   <td className={td}>
                     {r.label}
                     {r.label !== r.route && <span className="ml-1 font-mono text-xs text-navy-500">{r.route.replace(/^\/api/, '')}</span>}
                   </td>
+                  <td className={td}>{r.workbookName || '—'}</td>
+                  <td className={td}>{r.sheetName || '—'}</td>
                   <td className={td}><Badge tone="neutral">{r.method}</Badge></td>
                   <td className={td}>{pageLabel(r.page)}</td>
                   <td className={td}>{r.actor === 'admin' ? 'Admin' : r.actor === 'vendor' ? 'Vendor' : 'Not signed in'}</td>
@@ -112,7 +120,7 @@ function UsageTable({ rows }: { rows: UsageRow[] }) {
               ))(g.row)
             ),
           )}
-          {rows.length === 0 && <tr><td colSpan={10} className="px-3 py-5 text-center text-navy-500">Nothing logged for this period yet.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={12} className="px-3 py-5 text-center text-navy-500">Nothing logged for this period yet.</td></tr>}
         </tbody>
       </table>
     </>
@@ -145,7 +153,7 @@ export function LiveNetworkUsagePage() {
             <p className="px-3 pb-3 text-xs text-navy-500">
               The size is the app&apos;s own estimate of the result data each request reads from the database, so it approximates, and does not equal, Neon&apos;s meter. Page opens, clicks, saves, compares, pushes to vendors and reports all appear as the requests they make; the &ldquo;Page it came from&rdquo; column shows where the user was. Requests that read nothing from the database are not listed.
             </p>
-            {!data.measuring && <p role="note" className="px-3 pb-3 text-sm text-amber-800" data-testid="usage-unmeasured">Counting has not started: the database update that creates the log table (migration 0018) has not been applied yet.</p>}
+            {!data.measuring && <p role="note" className="px-3 pb-3 text-sm text-amber-800" data-testid="usage-unmeasured">Counting has not started: the database update that creates the log table (migration 0018, then 0019 for the worksheet column) has not been applied yet.</p>}
           </Card>
           <Card title="Biggest first">
             <UsageTable rows={data.rows} />

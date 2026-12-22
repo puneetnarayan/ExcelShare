@@ -2,6 +2,10 @@
 export const routeKey = (path: string): string =>
   (path.split('?')[0] ?? '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ':id').slice(0, 120);
 
+export const NO_SHEET = '00000000-0000-0000-0000-000000000000';
+/** The worksheet a request is about: the id after "/sheets/" (master sheet ids are used in every worksheet address), or the all-zero id. */
+export const sheetIdOf = (path: string): string => /\/sheets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(path.split('?')[0] ?? '')?.[1]?.toLowerCase() ?? NO_SHEET;
+
 /** The page (browser address) a request came from, made safe to store; anything unexpected becomes "". */
 export const cleanPage = (value: string | null | undefined): string => {
   const v = routeKey(value ?? '');

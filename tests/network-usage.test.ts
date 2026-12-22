@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database, OpenDatabase } from '../server/db/client.js';
 import { defineRoute, endpoint } from '../server/http/route.js';
 import { meterPool, recordUsage, resultBytes, usageReport, usageStore } from '../server/services/usage.js';
-import { cleanPage, pageLabel, routeKey, usageLabel } from '../shared/usage-labels.js';
-import { createTestDb } from './helpers/test-db.js';
+import { NO_SHEET, cleanPage, pageLabel, routeKey, sheetIdOf, usageLabel } from '../shared/usage-labels.js';
+import { createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let db: Database;
@@ -29,6 +29,9 @@ describe('route keys and labels', () => {
     expect(pageLabel('/admin/vendor-workbooks/:id')).toBe('A vendor workbook (Admin view)');
     expect(cleanPage(`/admin/vendor-workbooks/${id}`)).toBe('/admin/vendor-workbooks/:id');
     expect(cleanPage('javascript:alert(1)')).toBe('');
+    expect(sheetIdOf(`/api/vendor/workbooks/${id}/sheets/${id.replace('936c', 'aaaa')}/document`)).toBe(id.replace('936c', 'aaaa'));
+    expect(sheetIdOf(`/api/admin/sheets/${id.toUpperCase()}/document?x=1`)).toBe(id);
+    expect(sheetIdOf('/api/admin/reports/flow')).toBe(NO_SHEET);
   });
 });
 
@@ -104,6 +107,37 @@ describe('the usage log', () => {
       await other.db.execute(sql`drop table network_usage`);
       await recordUsage(other.db, { method: 'GET', path: '/api/x', page: '', actor: 'admin', counter: { queries: 1, bytes: 1 }, ms: 1 });
       expect(await usageReport(other.db, 7)).toMatchObject({ measuring: false, rows: [] });
+    } finally {
+      await other.close();
+    }
+  });
+
+  it('names the worksheet (and its workbook) when the request was about one', async () => {
+    const basics = await seedBasics(db);
+    const graph = await seedWorkbookGraph(db, [basics.abb.id]);
+    const now = new Date('2026-12-22T10:20:00Z');
+    const path = `/api/admin/vendor-workbooks/${graph.workbooks[0]!.id}/sheets/${graph.sheet.id}/document`;
+    await recordUsage(db, { method: 'GET', path, page: '/admin/vendor-workbooks/x', actor: 'admin', counter: { queries: 2, bytes: 5000 }, ms: 30, now });
+    await recordUsage(db, { method: 'GET', path, page: '/admin/vendor-workbooks/x', actor: 'admin', counter: { queries: 2, bytes: 5000 }, ms: 30, now });
+    const rep = await usageReport(db, null, new Date('2026-12-22T12:00:00Z'));
+    const row = rep.rows.find((r) => r.route.endsWith('/document') && r.sheetName)!;
+    expect(row).toMatchObject({ sheetName: 'Technical', workbookName: 'BHQ PLC Master', calls: 2, bytes: 10_000 });
+    // other worksheets of the same kind of request stay separate lines
+    expect(rep.rows.filter((r) => r.route.endsWith('/document')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('keeps counting (without worksheet names) until the worksheet column migration is applied', async () => {
+    const other = await createTestDb();
+    try {
+      await other.db.execute(sql`drop index network_usage_key`);
+      await other.db.execute(sql`alter table network_usage drop column sheet_id`);
+      await other.db.execute(sql`create unique index network_usage_key on network_usage (bucket, method, route, page, actor)`);
+      const path = '/api/admin/sheets/936c4237-2509-4dc5-b2b8-606dd55dacff/document';
+      await recordUsage(other.db, { method: 'GET', path, page: '', actor: 'admin', counter: { queries: 1, bytes: 700 }, ms: 5 });
+      await recordUsage(other.db, { method: 'GET', path, page: '', actor: 'admin', counter: { queries: 1, bytes: 700 }, ms: 5 });
+      const rep = await usageReport(other.db, null);
+      expect(rep.measuring).toBe(true);
+      expect(rep.rows[0]).toMatchObject({ calls: 2, bytes: 1400, sheetName: '', workbookName: '' });
     } finally {
       await other.close();
     }

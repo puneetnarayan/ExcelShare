@@ -195,6 +195,9 @@ export interface UsageRow {
   label: string;
   page: string;
   actor: string;
+  /** The worksheet the request was about (empty when it was not about one) and the master workbook it belongs to. */
+  sheetName: string;
+  workbookName: string;
   calls: number;
   queries: number;
   /** The app's estimate of the result data read from Neon (approximate; not Neon's own meter). */
