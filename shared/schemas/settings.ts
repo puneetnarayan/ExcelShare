@@ -26,14 +26,8 @@ export interface AppSettings {
   allowGrouping: boolean;
   /** Admin sidebar pages (their paths, e.g. "/admin/idle") that are switched off in Config: they do not open and a short message shows instead. */
   blockedTabs: string[];
-  /** The Flow page re-reads its data by itself every `flowRefreshSeconds` seconds. Off by default (the page has a Refresh now button). */
-  flowAutoRefresh: boolean;
-  /** Seconds between the Flow page's automatic refreshes (when on). */
-  flowRefreshSeconds: number;
 }
 
-export const FLOW_REFRESH_MIN = 5;
-export const FLOW_REFRESH_MAX = 3600;
 
 /** Pages that can never be switched off (the Dashboard is where a blocked page sends you; Config is where it is switched back on). */
 export const ALWAYS_OPEN_TABS: readonly string[] = ['/admin', '/admin/config'];
@@ -51,8 +45,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hideAdminTints: false,
   allowGrouping: true,
   blockedTabs: [],
-  flowAutoRefresh: false,
-  flowRefreshSeconds: 60,
 };
 
 /** "Noted; Agreed" -> ["noted", "agreed"]: trimmed, lower-cased, without empty or repeated entries. */
@@ -90,8 +82,6 @@ export const appSettingsSchema = z.object({
   hideAdminTints: z.boolean().default(false),
   allowGrouping: z.boolean().default(true),
   blockedTabs: z.array(z.string().regex(/^\/admin(\/[a-z-]+)?$/).max(60)).max(40).default([]),
-  flowAutoRefresh: z.boolean().default(false),
-  flowRefreshSeconds: z.number().int().min(FLOW_REFRESH_MIN, `At least ${FLOW_REFRESH_MIN} seconds`).max(FLOW_REFRESH_MAX, `At most ${FLOW_REFRESH_MAX} seconds`).default(60),
 });
 
 /** Merges a stored (possibly partial or invalid) object over the defaults. */
@@ -111,10 +101,5 @@ export function withDefaults(stored: unknown): AppSettings {
     hideAdminTints: typeof o.hideAdminTints === 'boolean' ? o.hideAdminTints : DEFAULT_SETTINGS.hideAdminTints,
     allowGrouping: typeof o.allowGrouping === 'boolean' ? o.allowGrouping : DEFAULT_SETTINGS.allowGrouping,
     blockedTabs: Array.isArray(o.blockedTabs) ? [...new Set(o.blockedTabs.filter((t): t is string => typeof t === 'string' && /^\/admin(\/[a-z-]+)?$/.test(t) && !ALWAYS_OPEN_TABS.includes(t)))] : [],
-    flowAutoRefresh: typeof o.flowAutoRefresh === 'boolean' ? o.flowAutoRefresh : DEFAULT_SETTINGS.flowAutoRefresh,
-    flowRefreshSeconds:
-      typeof o.flowRefreshSeconds === 'number' && Number.isFinite(o.flowRefreshSeconds)
-        ? Math.min(FLOW_REFRESH_MAX, Math.max(FLOW_REFRESH_MIN, Math.round(o.flowRefreshSeconds)))
-        : DEFAULT_SETTINGS.flowRefreshSeconds,
   };
 }

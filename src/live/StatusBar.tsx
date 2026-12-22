@@ -14,7 +14,6 @@ interface DbStatus {
 }
 type View = { kind: 'loading' } | { kind: 'ok'; data: DbStatus; lastOk: Date } | { kind: 'down'; lastOk: Date | null };
 
-const REFRESH_MS = 60_000;
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -103,29 +102,9 @@ export function StatusBar({ open = true }: { open?: boolean }) {
     }
   }, []);
 
+  // Checked once when the page loads; it never re-checks by itself.
   useEffect(() => {
     void check();
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const start = () => {
-      if (!timer) timer = setInterval(() => void check(), REFRESH_MS);
-    };
-    const stop = () => {
-      if (timer) clearInterval(timer);
-      timer = undefined;
-    };
-    const onVisibility = () => {
-      if (document.hidden) stop();
-      else {
-        void check();
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
   }, [check]);
 
   const state = view.kind === 'ok' ? 'connected' : view.kind === 'down' ? 'unavailable' : 'checking';

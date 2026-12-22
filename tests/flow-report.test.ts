@@ -1,5 +1,6 @@
 import { getVendorSheetDocument } from '../server/services/vendor-sheets.js';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { isPointClosed } from '../shared/compare-status.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
@@ -268,6 +269,15 @@ describe('days in each state of the train', () => {
     const sent = trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, firstActivityAt: '2026-12-02T00:00:00Z', submittedAt: '2026-12-07T12:00:00Z' }, 4, now);
     expect([sent.submitted.since, sent.approval.since, sent.working.since]).toEqual(['1 day in state', '1 day in state', '1 day in state']);
     expect(trainStates({ ...base, answered: 2, status: 'SUBMITTED', round: 1, submittedAt: '2026-12-08T09:00:00Z' }, 4, now).approval.since).toBe('since today');
+  });
+
+  it('the database counts "Point closed" and comments the same way the page rules do (case, spaces, empty text)', async () => {
+    const cases = ['Point closed', ' POINT CLOSED ', '\tpoint closed\n', 'Point  closed', 'Noted', '', '   '];
+    for (const v of cases) {
+      const norm = ((await db.execute(sql`select lower(regexp_replace(${v}::text, '^[[:space:]]+|[[:space:]]+$', '', 'g')) as norm`)) as unknown as { rows: { norm: string }[] }).rows[0]!.norm;
+      expect(norm === 'point closed', JSON.stringify(v)).toBe(isPointClosed(v));
+      expect(norm !== '', JSON.stringify(v)).toBe(v.trim() !== '');
+    }
   });
 });
 

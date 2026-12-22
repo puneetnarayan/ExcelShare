@@ -54,15 +54,3 @@ describe('blockedTabs setting', () => {
     expect(withDefaults({ blockedTabs: ['/admin/idle', '/admin', '/admin/config', '/x', 5, '/admin/idle'] } as never).blockedTabs).toEqual(['/admin/idle']);
   });
 });
-
-describe('Flow auto-refresh setting', () => {
-  it('is off and 60 seconds by default, and the seconds stay between 5 and 3600', () => {
-    expect(DEFAULT_SETTINGS.flowAutoRefresh).toBe(false);
-    expect(DEFAULT_SETTINGS.flowRefreshSeconds).toBe(60);
-    expect(withDefaults({} as never)).toMatchObject({ flowAutoRefresh: false, flowRefreshSeconds: 60 });
-    expect(withDefaults({ flowAutoRefresh: true, flowRefreshSeconds: 30 } as never)).toMatchObject({ flowAutoRefresh: true, flowRefreshSeconds: 30 });
-    expect(withDefaults({ flowRefreshSeconds: 1 } as never).flowRefreshSeconds).toBe(5);
-    expect(withDefaults({ flowRefreshSeconds: 99999 } as never).flowRefreshSeconds).toBe(3600);
-    expect(withDefaults({ flowRefreshSeconds: 'x' } as never).flowRefreshSeconds).toBe(60);
-  });
-});

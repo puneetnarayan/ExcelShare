@@ -9,3 +9,4 @@ export * from './activity.js';
 export * from './settings.js';
 export * from './images.js';
 export * from './transfers.js';
+export * from './usage.js';

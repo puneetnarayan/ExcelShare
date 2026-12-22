@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/neon-serverless';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { getDatabaseUrl } from '../config/env.js';
 import * as schema from './schema/index.js';
+import { meterPool } from '../services/usage.js';
 
 /**
  * Driver-agnostic database type. Production uses Neon's WebSocket driver; tests use
@@ -35,6 +36,7 @@ export function openDatabase(): DatabaseHandle {
   const pool = new Pool({ connectionString: getDatabaseUrl(), max: 1 });
   // Without a listener, an idle-connection error would crash the function process.
   pool.on('error', () => undefined);
+  meterPool(pool); // counts the data each query sends back, for the "Network usage by action" page
   const db = drizzle({ client: pool, schema }) as unknown as Database;
   return { db, close: () => pool.end() };
 }

@@ -187,3 +187,28 @@ export interface TransferReport {
   totalBytes: number;
   neon: { configured: boolean; transferBytes: number | null; limitBytes: number; resetsAt: string | null };
 }
+
+/** One kind of request (what it is, which page it came from, who made it) with what it made the database send to the app. */
+export interface UsageRow {
+  method: string;
+  route: string;
+  label: string;
+  page: string;
+  actor: string;
+  calls: number;
+  queries: number;
+  /** The app's estimate of the result data read from Neon (approximate; not Neon's own meter). */
+  bytes: number;
+  bytesPerCall: number;
+  /** Server time spent, added up (ms). */
+  ms: number;
+  lastAt: string | null;
+}
+export interface UsageReport {
+  rows: UsageRow[];
+  /** False until migration 0018 (the log table) has been applied. */
+  measuring: boolean;
+  since: string | null;
+  totalBytes: number;
+  totalCalls: number;
+}

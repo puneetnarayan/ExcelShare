@@ -5,6 +5,7 @@ import { cookieName, isSecureRequest, readCookie } from '../auth/cookies.js';
 import { validateSession, type AuthContext } from '../auth/session.js';
 import { assertResourceInScope, scopeDepartmentId, type ResourceKind } from '../authz/department-scope.js';
 import { ConfigError } from '../config/env.js';
+import { recordUsage, usageStore } from '../services/usage.js';
 import { openDatabase, type Database, type OpenDatabase } from '../db/client.js';
 import {
   HttpError,
@@ -183,7 +184,7 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, op
 
   async function handle(request: Request, openDb: OpenDatabase = openDatabase, params: Record<string, string> = {}): Promise<Response> {
     const t0 = performance.now();
-    const res = await handleInner(request, openDb, params);
+    const res = await usageStore.run({ queries: 0, bytes: 0 }, () => handleInner(request, openDb, params));
     try {
       res.headers.set('Server-Timing', `app;dur=${(performance.now() - t0).toFixed(0)}`); // lets the Admin's load-time log tell server time from network time
     } catch {
@@ -198,6 +199,8 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, op
     params: Record<string, string> = {},
   ): Promise<Response> {
     const requestId = request.headers.get('x-vercel-id') ?? randomUUID();
+    const startedAt = performance.now();
+    let actor = 'anon';
     let opened: ReturnType<OpenDatabase> | undefined;
     // Lazy: the database is opened only when something needs it (cookie present, handler
     // queries). Unauthenticated 401s and 405s therefore never touch the database.
@@ -217,6 +220,7 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, op
       if (def.policy !== 'public' || request.headers.get('cookie')) {
         const token = readCookie(request.headers.get('cookie'), cookieName(secure));
         auth = token ? await validateSession(getDb(), token) : null;
+        if (auth) actor = auth.user.role === 'ADMIN' ? 'admin' : 'vendor';
       }
       if (def.policy !== 'public') {
         if (!auth) throw unauthorized();
@@ -264,7 +268,15 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, op
     } catch (err) {
       return errorResponse(err, requestId);
     } finally {
-      if (opened) await opened.close().catch(() => undefined);
+      if (opened) {
+        // Add this request's database traffic to the "Network usage by action" log (best effort), then release the connection.
+        const counter = usageStore.getStore();
+        if (counter) {
+          const url = requestUrl(request);
+          await recordUsage(opened.db, { method: request.method.toUpperCase(), path: url.pathname, page: request.headers.get('x-page'), actor, counter: { ...counter }, ms: performance.now() - startedAt });
+        }
+        await opened.close().catch(() => undefined);
+      }
     }
   }
 

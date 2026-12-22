@@ -1,5 +1,4 @@
 import { eq, sql, type SQL } from 'drizzle-orm';
-import { isPointClosed } from '../../shared/compare-status.js';
 import type { ConnectionsReport, FlowFile, FlowPackage, FlowReport, IdleReport, IdleRow, NeonCapacity, NeonProjectUsage, PackageStorageRow, StorageReport, StorageRow } from '../../shared/schemas/reports.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
@@ -299,24 +298,25 @@ export async function flowReport(db: Database, departmentId: string | null = nul
          group by 1`),
     ).map((r) => [String(r.id), { n: Number(r.n), first: r.first_at ? new Date(r.first_at as string).toISOString() : null }]),
   );
-  const reviewCells = rowsOf(
-    await db.execute(sql`
-      select vs.vendor_workbook_id as id, r.value->>'v' as v, r.updated_at as at
-        from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id
-        join master_columns mc on mc.id = r.master_column_id
-       where mc.options->>'adminReview' = 'true' and r.value->>'v' is not null`),
-  );
+  // Neon does the counting: one small line per workbook instead of every review cell (about 3,000 rows) on each load.
+  // A cell counts when its text is not empty; "Point closed" (any case, surrounding whitespace ignored) is closed, anything else is a comment.
   const closed = new Map<string, number>();
   const commented = new Map<string, number>();
   const lastReview = new Map<string, string>();
-  for (const r of reviewCells) {
+  for (const r of rowsOf(
+    await db.execute(sql`
+      with t as (
+        select vs.vendor_workbook_id as id, lower(regexp_replace(r.value->>'v', '^[[:space:]]+|[[:space:]]+$', '', 'g')) as v, r.updated_at as at
+          from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id
+          join master_columns mc on mc.id = r.master_column_id
+         where mc.options->>'adminReview' = 'true' and r.value->>'v' is not null)
+      select id, count(*) filter (where v = 'point closed')::int as closed, count(*) filter (where v <> '' and v <> 'point closed')::int as commented, max(at) filter (where v <> '') as at
+        from t group by 1`),
+  )) {
     const id = String(r.id);
-    const v = r.v === null || r.v === undefined ? '' : String(r.v).trim();
-    if (!v) continue;
-    const at = r.at ? new Date(r.at as string).toISOString() : null;
-    if (at && (lastReview.get(id) ?? '') < at) lastReview.set(id, at);
-    const bucket = isPointClosed(v) ? closed : commented;
-    bucket.set(id, (bucket.get(id) ?? 0) + 1);
+    if (Number(r.closed)) closed.set(id, Number(r.closed));
+    if (Number(r.commented)) commented.set(id, Number(r.commented));
+    if (r.at) lastReview.set(id, new Date(r.at as string).toISOString());
   }
   const subs = rowsOf(
     await db.execute(sql`

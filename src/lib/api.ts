@@ -73,7 +73,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}), ...(known ? { 'X-Doc-Etag': known } : {}) },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}), ...(known ? { 'X-Doc-Etag': known } : {}), 'X-Page': location.pathname },
       body: body === undefined ? undefined : JSON.stringify(body),
       // Browsers refuse keepalive bodies over ~64 KB; larger saves rely on the local copy instead.
       ...(opts.keepalive && typeof body !== 'undefined' && JSON.stringify(body).length < 60_000 ? { keepalive: true } : {}),

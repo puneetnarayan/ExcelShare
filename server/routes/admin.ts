@@ -104,6 +104,7 @@ import {
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
 import { docEtag, etagMatches, jsonWithEtag, masterDocFingerprint, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
+import { usageReport } from '../services/usage.js';
 import { recordTransfer, transferReport } from '../services/transfers.js';
 import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, revokeAssignment, setAssignmentCc, setAssignmentFrozen, setAssignmentUsers } from '../services/assignments.js';
@@ -487,6 +488,15 @@ const transferRoute = defineRoute({
     },
   }),
 });
+const usageRoute = defineRoute({
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, auth, url }) => {
+      requireSuperAdmin(auth.user); // the Neon meter is shared by every department
+      const d = url.searchParams.get('days');
+      const days = d === 'all' ? null : Math.min(365, Math.max(1, Number(d) || 7));
+      return { ...(await usageReport(db, days)) };
+    },
+  }),
+});
 const idleRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, departmentId }) => ({ ...(await idleReport(db, new Date(), departmentId)) }) }),
 });
@@ -848,6 +858,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/reports/flow', route: flowRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },
   { pattern: '/api/admin/reports/transfer', route: transferRoute },
+  { pattern: '/api/admin/reports/network-usage', route: usageRoute },
   { pattern: '/api/admin/reports/idle', route: idleRoute },
   { pattern: '/api/admin/vendor-workbooks/:id', route: adminVendorWorkbook },
   { pattern: '/api/admin/vendor-workbooks/:id/review', route: adminVendorReview },
