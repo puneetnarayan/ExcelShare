@@ -3,6 +3,17 @@ import type { TableGrouping } from '@/lib/table-grouping';
 import { HEADER_DRAG_TYPE, useTableGrouping } from '@/lib/table-grouping';
 import { allGroupIds, buildGroups, type GroupedItem } from '@shared/grouping';
 
+/** One pastel per grouping level (1st, 2nd, 3rd …): the chip in the bar and every heading row of that level share it. */
+const LEVEL_COLOURS = [
+  { fill: '#cfe3fb', line: '#8db8ec' }, // blue
+  { fill: '#cdeed6', line: '#7ccb93' }, // green
+  { fill: '#fde7b0', line: '#e9be5c' }, // amber
+  { fill: '#e3d6f7', line: '#b49ae3' }, // violet
+  { fill: '#fbd5e3', line: '#e59ab9' }, // rose
+  { fill: '#cdeeea', line: '#7fcfc6' }, // teal
+] as const;
+const levelColour = (i: number) => LEVEL_COLOURS[i % LEVEL_COLOURS.length]!;
+
 /** The heading being dragged right now (browsers hide the dragged data until the drop, so it is kept here). */
 let dragging: { table: string; label: string } | null = null;
 
@@ -66,7 +77,9 @@ export function GroupBar({ table, grouping, groupable, allIds }: { table: string
             onDragEnd={() => setChipDrag(null)}
             onDragOver={allow}
             onDrop={(e) => accept(e, i)}
-            className="inline-flex items-center gap-1 rounded bg-navy-100 px-1.5 py-0.5 font-medium text-navy-800"
+            data-testid="group-chip"
+            style={{ background: levelColour(i).fill, borderColor: levelColour(i).line }}
+            className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-medium text-navy-800"
           >
             {l}
             <button type="button" onClick={() => grouping.remove(l)} aria-label={`Stop grouping by ${l}`} title="Remove this level" className="text-navy-500 hover:text-navy-900">
@@ -102,7 +115,7 @@ export function GroupBar({ table, grouping, groupable, allIds }: { table: string
 /** A group's heading row: fold arrow, value, count. Indented by depth. */
 export function GroupHeaderRow({ colSpan, depth, label, count, folded, onToggle }: { colSpan: number; depth: number; label: ReactNode; count: number; folded: boolean; onToggle: () => void }) {
   return (
-    <tr data-testid="group-row" className="bg-navy-50/80">
+    <tr data-testid="group-row" data-depth={depth} style={{ background: levelColour(depth).fill }}>
       <td colSpan={colSpan} className="px-3 py-1" style={{ paddingLeft: `${0.75 + depth * 1.25}rem` }}>
         <button type="button" onClick={onToggle} aria-expanded={!folded} className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-800">
           <span aria-hidden="true">{folded ? '▸' : '▾'}</span>

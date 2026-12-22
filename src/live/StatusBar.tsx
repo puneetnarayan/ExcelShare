@@ -64,7 +64,7 @@ function AllowanceRows({ neon }: { neon: NeonCapacity }) {
       <p className="font-medium text-white">Neon allowances</p>
       <Allowance testId="allow-storage" label="Storage per project" used={used} limit={neon.perProjectLimitBytes} text={used == null ? none : `${formatBytes(used)} of ${formatBytes(neon.perProjectLimitBytes)}`} />
       <Allowance testId="allow-total" label="Total storage (account)" used={neon.usedBytes} limit={neon.totalLimitBytes} text={`${formatBytes(neon.usedBytes)} of ${formatBytes(neon.totalLimitBytes)}`} />
-      <Allowance testId="allow-transfer" label="Network transfer" used={transfer} limit={neon.transferLimitBytes} text={transfer == null ? none : `${(transfer / GB).toFixed(2)} GB of ${(neon.transferLimitBytes / GB).toFixed(0)} GB`} />
+      <Allowance testId="allow-transfer" label="Network transfer" used={transfer} limit={neon.transferLimitBytes} text={transfer == null ? none : `${(transfer / GB).toFixed(2)} GB of ${(neon.transferLimitBytes / GB).toFixed(0)} GB · ${(Math.max(0, neon.transferLimitBytes - transfer) / GB).toFixed(2)} GB left`} />
       <Allowance testId="allow-projects" label="Projects" used={neon.projects.length} limit={neon.projectsLimit} text={`${neon.projects.length} of ${neon.projectsLimit}`} />
       <Allowance testId="allow-compute" label="Compute" used={computeSec} limit={neon.computeLimitSeconds} text={computeSec == null ? none : `${cuh(computeSec)} of ${(neon.computeLimitSeconds / 3600).toFixed(0)} CU-hrs`} />
       {own?.resetsAt && <p data-testid="allow-resets" className="text-navy-300">Transfer and compute reset on <span className="font-semibold text-white">{formatDateOnly(own.resetsAt)}</span></p>}

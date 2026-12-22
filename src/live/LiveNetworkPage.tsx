@@ -89,11 +89,22 @@ export function LiveNetworkPage() {
       {data && (
         <div className="space-y-3">
           <Card title="Compared with the Neon allowance">
-            <div className="grid gap-3 p-3 text-sm sm:grid-cols-4" data-testid="transfer-summary">
+            <div className="grid gap-3 p-3 text-sm sm:grid-cols-5" data-testid="transfer-summary">
               <div><p className="text-xs uppercase text-navy-500">Added by workbook opens this month</p><p className="text-lg font-semibold">{mb(data.monthBytes)}</p></div>
               <div><p className="text-xs uppercase text-navy-500">Added in total (since logging began)</p><p className="text-lg font-semibold">{mb(data.totalBytes)}</p></div>
               <div><p className="text-xs uppercase text-navy-500">Neon network transfer this month</p><p className="text-lg font-semibold" data-testid="transfer-neon">{n?.transferBytes != null ? mb(n.transferBytes) : 'not available'}</p></div>
               <div><p className="text-xs uppercase text-navy-500">Allowance{n?.resetsAt ? ` (resets ${formatDateOnly(n.resetsAt)})` : ''}</p><p className="text-lg font-semibold">{n ? mb(n.limitBytes) : '—'}</p></div>
+              <div>
+                <p className="text-xs uppercase text-navy-500">Balance left this month</p>
+                {n?.transferBytes != null ? (
+                  <p className={`text-lg font-semibold ${n.limitBytes - n.transferBytes < n.limitBytes * 0.1 ? 'text-red-600' : 'text-green-700'}`} data-testid="transfer-balance">
+                    {mb(Math.max(0, n.limitBytes - n.transferBytes))}
+                    <span className="ml-1 text-xs font-normal text-navy-500">({Math.max(0, Math.round(((n.limitBytes - n.transferBytes) / n.limitBytes) * 100))}% left)</span>
+                  </p>
+                ) : (
+                  <p className="text-lg font-semibold">not available</p>
+                )}
+              </div>
             </div>
             <p className="px-3 pb-3 text-xs text-navy-500">
               These sizes are the data sent to the browser each time a worksheet is opened (Admin and vendors), counted from the moment logging began. MB per open shows ≈ (an estimate from the stored data) until the workbook has been opened once. They approximate, and do not equal, Neon&apos;s own meter, which also counts saves, searches, reports and everything else the app reads from the database.
