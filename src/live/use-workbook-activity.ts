@@ -11,14 +11,15 @@ const newTabId = () => {
 };
 
 /**
- * Tells the server this vendor has the workbook open (heartbeat every ~30 s) so the Admin gets
- * "opened / closed" e-mails and an accurate working duration. Rules:
+ * Tells the server this vendor has the workbook open so the Admin gets "opened / closed" e-mails and a working duration.
+ * It NEVER sends anything on a timer (the app must not use the network by itself): the server hears about the visit when the
+ * workbook is opened, when the tab is hidden or shown again, and when it is closed. Rules:
  *  - one random id per page load (NOT persisted: a duplicated tab must not share an id);
  *  - `active` is true only when the tab is visible AND the vendor used keyboard/mouse/touch in the
  *    last 2 minutes, so a forgotten open tab does not count as working time;
  *  - the end signal is sent with keepalive on pagehide/unmount; if the browser is killed the server
- *    times the visit out from the last heartbeat;
- *  - failures are silent and never interrupt the vendor; the next heartbeat simply tries again.
+ *    times the visit out from the last signal it received;
+ *  - failures are silent and never interrupt the vendor.
  * Pass `enabled=false` for the Admin's own view of a vendor workbook (it is never tracked).
  */
 export function useWorkbookActivity(workbookId: string, enabled: boolean) {
@@ -27,7 +28,6 @@ export function useWorkbookActivity(workbookId: string, enabled: boolean) {
     if (!enabled || !workbookId) return;
     const clientId = newTabId();
     let stopped = false;
-    let timer: ReturnType<typeof setInterval> | undefined;
     lastInteraction.current = Date.now();
     const isActive = () => document.visibilityState === 'visible' && Date.now() - lastInteraction.current < ACTIVE_WINDOW_MS;
 
@@ -42,16 +42,11 @@ export function useWorkbookActivity(workbookId: string, enabled: boolean) {
       if (stopped) return;
       vendorApi.activityEnd(workbookId, clientId).catch(() => undefined);
     };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') beat();
-    };
+    // Tab hidden or shown again: one signal each time (no timer).
+    const onVisibility = () => beat();
 
     vendorApi
       .activityStart(workbookId, clientId)
-      .then((r) => {
-        if (stopped || !r.tracked) return;
-        timer = setInterval(beat, Math.max(10, r.heartbeatSeconds) * 1000);
-      })
       .catch(() => undefined);
 
     const events = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousemove'] as const;
@@ -62,7 +57,6 @@ export function useWorkbookActivity(workbookId: string, enabled: boolean) {
       for (const e of events) window.removeEventListener(e, touch);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', end);
-      if (timer) clearInterval(timer);
       end();
       stopped = true;
     };
