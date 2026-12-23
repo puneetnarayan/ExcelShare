@@ -16,6 +16,7 @@ import {
 } from '../../../shared/sheet-document.js';
 import { indexedDbStore, loadMarks, registerPending, saveMarks, type DraftStore } from '../../lib/draft-store.js';
 import { isTyping } from '../../lib/typing.js';
+import { buildIndexSheet, CHANGING_COMMAND, INDEX_SHEET_ID, indexCells, indexTarget, INDEX_COLUMNS, type IndexEntry } from './index-sheet';
 import {
   accessAt,
   applyAdminDraft,
@@ -263,6 +264,11 @@ export class SheetController {
   private lastNames = new Map<string, string>();
   /** Database ids of the extra worksheets (added for one vendor only), for the Index list. */
   private extraIds = new Set<string>();
+  /** What the Index worksheet lists now (one entry per worksheet, in tab order). */
+  private indexEntries: IndexEntry[] = [];
+  private indexTimer: ReturnType<typeof setTimeout> | undefined;
+  private applyingIndex = false;
+  private indexGoing = false;
   phase: SavePhase = 'idle';
 
   constructor(private o: ControllerOptions) {
@@ -459,8 +465,13 @@ export class SheetController {
       });
     }
     this.lastSheetOrder = docs.map((d) => d.sheetId);
+    this.indexEntries = docs.map((d) => ({ id: d.sheetId, name: d.name, extra: !!d.extra }));
+    sheets[INDEX_SHEET_ID] = buildIndexSheet(this.indexEntries);
     const drawings = drawingsResource('bhq-workbook', pictures);
-    this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: this.lastSheetOrder, sheets, ...(drawings ? { resources: [drawings] } : {}) });
+    this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: [INDEX_SHEET_ID, ...this.lastSheetOrder], sheets, ...(drawings ? { resources: [drawings] } : {}) });
+    // The workbook opens on the first real worksheet; the Index is the tab before it.
+    const first = docs[0] ? this.fSheet(docs[0].sheetId) : null;
+    if (first) this.wb.setActiveSheet(first);
     // Dropdown rules are drawn for a sheet the first time it is shown (ActiveSheetChanged), not for all of them while opening.
     return restored;
   }
@@ -492,7 +503,7 @@ export class SheetController {
    */
   exportSheets(): ExportSheet[] {
     const snap = this.snapshotApi();
-    return snap.sheetOrder.map((id) => {
+    return snap.sheetOrder.filter((id) => id !== INDEX_SHEET_ID).map((id) => {
       const sh = snap.sheets[id] as USheet;
       const styles: Record<string, Record<string, unknown>> = {};
       const cells: ExportSheet['cells'] = [];
@@ -755,16 +766,70 @@ export class SheetController {
     fs.scrollToCell?.(0, 0);
   }
 
-  /** The worksheets in tab order, read from the live editor (the page frees its own copy of the documents once the editor runs). */
-  sheetList(): { id: string; name: string; extra: boolean }[] {
-    return (this.wb.getSheets() as any[]).map((s) => ({ id: s.getSheetId() as string, name: s.getSheetName() as string, extra: this.extraIds.has(s.getSheetId() as string) }));
+  /** Rewrites the Index worksheet so it lists the worksheets as they are now (after one was added, renamed, moved or deleted). */
+  private scheduleIndexRefresh() {
+    clearTimeout(this.indexTimer);
+    this.indexTimer = setTimeout(() => this.refreshIndex(), 150);
   }
-
-  /** Opens the worksheet of the given database sheet id (the Index list uses it). */
-  goToSheet(dbId: string) {
-    const univerId = [...this.states].find(([, v]) => v.dbId === dbId)?.[0];
-    const target = (this.wb.getSheets() as any[]).find((s) => s.getSheetId() === univerId);
-    if (target) this.wb.setActiveSheet(target);
+  private refreshIndex() {
+    if (this.destroyed) return;
+    try {
+      const entries: IndexEntry[] = (this.wb.getSheets() as any[])
+        .filter((fs) => fs.getSheetId() !== INDEX_SHEET_ID)
+        .map((fs) => ({ id: fs.getSheetId() as string, name: fs.getSheetName() as string, extra: this.extraIds.has(fs.getSheetId() as string) }));
+      if (JSON.stringify(entries) === JSON.stringify(this.indexEntries)) return;
+      const rows = Math.max(entries.length, this.indexEntries.length) + 1;
+      const fresh = indexCells(entries);
+      const cellValue: Record<number, Record<number, unknown>> = {};
+      for (let r = 0; r < rows; r++) {
+        cellValue[r] = {};
+        for (let c = 0; c < INDEX_COLUMNS; c++) cellValue[r]![c] = fresh[r]?.[c] ?? { v: null, s: null };
+      }
+      this.indexEntries = entries;
+      this.applyingIndex = true;
+      this.applyingStyle = true;
+      try {
+        this.api.syncExecuteCommand('sheet.mutation.set-range-values', { unitId: 'bhq-workbook', subUnitId: INDEX_SHEET_ID, cellValue });
+      } finally {
+        this.applyingIndex = false;
+        this.applyingStyle = false;
+      }
+    } catch (err) {
+      console.warn('The Index worksheet could not be updated', err);
+    }
+  }
+  /** Clicking a worksheet name on the Index opens that worksheet. */
+  private followIndexClick() {
+    try {
+      const fs = this.wb.getActiveSheet();
+      if (fs.getSheetId() !== INDEX_SHEET_ID) return;
+      const r = fs.getSelection()?.getActiveRange()?.getRange();
+      if (!r || r.startRow !== r.endRow || r.startColumn !== r.endColumn) return;
+      const hit = indexTarget(this.indexEntries, r.startRow, r.startColumn);
+      if (!hit || this.indexGoing) return;
+      // Opened a moment later, once the mouse button is up: switching sheets in the middle of the click would leave the grid half selected.
+      this.indexGoing = true;
+      setTimeout(() => {
+        this.indexGoing = false;
+        if (this.destroyed) return;
+        const target = (this.wb.getSheets() as any[]).find((x) => x.getSheetId() === hit.id);
+        if (target) this.wb.setActiveSheet(target);
+      }, 120);
+    } catch {
+      /* the sheet is gone: nothing to open */
+    }
+  }
+  /** The Index cannot be edited, renamed, moved or deleted: every command that would change it is refused. */
+  private guardIndex(e: any) {
+    if (this.applyingIndex) return;
+    const id = String(e?.id ?? '');
+    if (!/^sheet\.(command|mutation)\./.test(id) || /insert-sheet|add-sheet|copy-sheet|set-worksheet-active/.test(id)) return;
+    if (!CHANGING_COMMAND.test(id)) return;
+    const p = e?.params ?? {};
+    const target = p.subUnitId ?? p.worksheetId ?? p.sheetId ?? this.activeSheetId();
+    if (target !== INDEX_SHEET_ID) return;
+    e.cancel = true;
+    if (id.startsWith('sheet.command')) this.o.onNotice('The Index worksheet cannot be changed. It updates by itself and the names open their worksheets.');
   }
 
   /** Activates the next (+1) or previous (-1) worksheet; like Excel it stops at the first and last. */
@@ -839,8 +904,14 @@ export class SheetController {
         this.o.onNotice('Bold, italic and underline are not used in these worksheets.');
       }
     });
-    on(E.SelectionChanged, () => this.reportSelection());
+    on(E.BeforeCommandExecute, (e: any) => this.guardIndex(e));
+    for (const ev of [E.SheetCreated, E.SheetDeleted, E.SheetNameChanged, E.SheetMoved]) on(ev, () => this.scheduleIndexRefresh());
+    on(E.SelectionChanged, () => { this.followIndexClick(); this.reportSelection(); });
     on(E.ActiveSheetChanged, () => {
+      if (this.activeSheetId() === INDEX_SHEET_ID) {
+        this.reportSelection();
+        return;
+      }
       this.ensureCompact(this.activeSheetId());
       this.fitSheetOnce(this.activeSheetId());
       this.fitOnShow(this.activeSheetId());
@@ -1413,7 +1484,7 @@ export class SheetController {
   private fitted = new Set<string>();
   private fitScheduled = new Set<string>();
   private fitSheetOnce(univerId: string) {
-    if (!univerId || this.fitted.has(univerId) || this.fitScheduled.has(univerId)) return;
+    if (!univerId || univerId === INDEX_SHEET_ID || this.fitted.has(univerId) || this.fitScheduled.has(univerId)) return;
     this.fitScheduled.add(univerId);
     this.holdTints = true; // no tint overlays while the sheet is being fitted
     const run = (last: boolean) => {
@@ -1455,6 +1526,7 @@ export class SheetController {
    * a fit made while the sheet was not drawn, or before fonts and widths settled, can leave a row cut off. Cheap: only the first rows.
    */
   private fitOnShow(univerId: string) {
+    if (univerId === INDEX_SHEET_ID) return;
     // The first showing of a sheet is covered by fitSheetOnce (rows on screen, whole sheet, header rows).
     if (!univerId || this.fitScheduled.has(univerId)) return;
     for (const ms of [0, 300, 1200]) {
@@ -1651,6 +1723,7 @@ export class SheetController {
    * gets it the first time it is shown. Sheets already handled are left alone, so a width dragged by hand is not compacted again.
    */
   private ensureCompact(univerId: string) {
+    if (univerId === INDEX_SHEET_ID) return;
     if (this.compactDone.has(univerId) || (!this.compactOn && this.laterWidth === null)) return;
     this.compactDone.add(univerId);
     try {
@@ -1823,7 +1896,7 @@ export class SheetController {
     const snap = this.snapshotApi();
     const active = this.activeSheetId();
     const start = active;
-    const ids = (this.wb.getSheets() as any[]).map((fs) => fs.getSheetId() as string);
+    const ids = (this.wb.getSheets() as any[]).map((fs) => fs.getSheetId() as string).filter((id) => id !== INDEX_SHEET_ID);
     ids.sort((x, y) => (x === active ? -1 : y === active ? 1 : 0));
     const apply = (id: string): number => {
       const data = snap.sheets[id];
@@ -1986,6 +2059,7 @@ export class SheetController {
     try {
       const fSheet = this.wb.getActiveSheet();
       const id = fSheet.getSheetId();
+      if (id === INDEX_SHEET_ID) return;
       const data = this.sheetData(id);
       const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
       if (id !== this.touchedSheet) {
@@ -2351,7 +2425,7 @@ export class SheetController {
   private async syncSheetList() {
     if (!this.sheetListDirty) return;
     const api = this.o.api;
-    const sheets = this.wb.getSheets() as any[];
+    const sheets = (this.wb.getSheets() as any[]).filter((fs) => fs.getSheetId() !== INDEX_SHEET_ID);
     const present = new Set<string>();
     for (const fs of sheets) {
       const univerId = fs.getSheetId() as string;
@@ -2511,6 +2585,7 @@ export class SheetController {
   /** Redraws dropdown lists from the column/cell settings. The settings, not the drawn rules, are what is saved. */
   private validated = new Set<string>();
   private ensureValidation(univerId: string) {
+    if (univerId === INDEX_SHEET_ID) return;
     if (univerId && !this.validated.has(univerId)) this.refreshValidation(univerId);
   }
   refreshValidation(univerId: string) {
@@ -2676,7 +2751,7 @@ export class SheetController {
    * was created or last changed, or the submission date (tick) when its latest work was handed in.
    */
   refreshHeaders(univerId: string, attempt = 0) {
-    if (this.destroyed) return;
+    if (this.destroyed || univerId === INDEX_SHEET_ID) return;
     const fs = this.fSheet(univerId);
     if (!fs?.customizeColumnHeader) return;
     try {
