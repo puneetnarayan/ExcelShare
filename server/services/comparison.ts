@@ -136,7 +136,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const sheetRows = await db
     .select({ id: masterSheets.id, name: masterSheets.name })
     .from(masterSheets)
-    .where(and(eq(masterSheets.masterWorkbookId, masterId), isNull(masterSheets.archivedAt)))
+    .where(and(eq(masterSheets.masterWorkbookId, masterId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId)))
     .orderBy(asc(masterSheets.position), asc(masterSheets.createdAt));
   const sheets = opts.sheetId ? sheetRows.filter((s) => s.id === opts.sheetId) : sheetRows;
   if (opts.sheetId && !sheets.length) throw notFound('Worksheet not found in this workbook');

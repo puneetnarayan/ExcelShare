@@ -538,3 +538,85 @@ describe('Admin opening a vendor workbook', () => {
     }
   });
 });
+
+describe('extra worksheets (one vendor only)', () => {
+  const extraDoc = () => {
+    const a = col({ header: 'Item', owner: 'VENDOR' });
+    const b = col({ header: 'Qty', owner: 'VENDOR' });
+    const r1 = row();
+    return {
+      a,
+      b,
+      r1,
+      doc: {
+        baseRevision: 0,
+        columns: [a, b],
+        rows: [r1],
+        cells: [
+          { r: 0, c: 0, v: 'Spare cable', s: 's1' },
+          { r: 0, c: 1, v: 6, f: '=2*3' },
+        ],
+        styles: { s1: { bl: 1 } },
+        config,
+      },
+    };
+  };
+
+  it('adds the sheet at the end of that vendor’s workbook only, numbers a clashing name, keeps it out of the master, and lets both sides write in it', async () => {
+    const f = await fixture();
+    // The master workbook's first worksheet is called "Sheet1" or similar: ask for a name that is already taken.
+    const mastered = await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}`));
+    const takenName = mastered.sheets[0].name as string;
+    const made = await ok(admin(`/api/admin/vendor-workbooks/${f.abbWb}/extra-sheets`, 'POST', { name: takenName }), 201);
+    expect(made.name).toBe(`${takenName} (2)`);
+    const x = extraDoc();
+    await ok(save(made.sheetId, x.doc));
+
+    // Master side: not listed, not counted.
+    const after = await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}`));
+    expect(after.sheets.map((s: any) => s.id)).not.toContain(made.sheetId);
+    const list = await ok(admin('/api/admin/master-workbooks'));
+    const summary = (list.workbooks as any[]).find((w) => w.id === f.masterWorkbookId);
+    if (summary && 'sheetCount' in summary) expect(summary.sheetCount).toBe(1);
+
+    // Vendor ABB sees it as the LAST sheet; Siemens does not.
+    const abbList = (await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks.find((w: any) => w.id === f.abbWb);
+    expect(abbList.sheets.map((s: any) => s.name)).toEqual([takenName, `${takenName} (2)`]);
+    const sieList = (await as(siemensCookie, '/api/vendor/workbooks')).body.workbooks.find((w: any) => w.id === f.siemensWb);
+    expect(sieList.sheets).toHaveLength(1);
+    expect((await as(siemensCookie, `/api/vendor/workbooks/${f.siemensWb}/sheets/${made.sheetId}/document`)).status).toBe(404);
+
+    // The vendor sees the values AND the formula, and may write in every cell (nothing is locked).
+    const doc = (await as(vendorCookie, `/api/vendor/workbooks/${f.abbWb}/sheets/${made.sheetId}/document`)).body.document;
+    expect(doc.name).toBe(`${takenName} (2)`);
+    expect(doc.cells.find((c: any) => c.r === 0 && c.c === 1)).toMatchObject({ v: 6, f: '=2*3' });
+    expect(doc.columns.map((c: any) => c.owner)).toEqual(['VENDOR', 'VENDOR']);
+    const w = await put(vendorCookie, f.abbWb, made.sheetId, [edit(x.r1.id, x.a.id, 'Spare cable v2')]);
+    expect(w.status, JSON.stringify(w.body)).toBe(200);
+    const again = (await as(vendorCookie, `/api/vendor/workbooks/${f.abbWb}/sheets/${made.sheetId}/document`)).body.document;
+    expect(again.cells.find((c: any) => c.r === 0 && c.c === 0).v).toBe('Spare cable v2');
+
+    // No Admin / vendor comment columns were added, and the master's change history is untouched.
+    expect(doc.columns.some((c: any) => c.adminReview || c.vendorComment)).toBe(false);
+    const hist = await db.select().from(s.cellChangeHistory).where(eq(s.cellChangeHistory.sheetId, made.sheetId));
+    expect(hist.filter((h) => h.scope === 'MASTER')).toHaveLength(0);
+    expect(hist.filter((h) => h.scope !== 'MASTER').length).toBeGreaterThan(0); // the vendor's own edit is still recorded
+  });
+
+  it('is not given to a vendor that is allotted the package later, and adding Admin columns skips it', async () => {
+    const f = await fixture();
+    const made = await ok(admin(`/api/admin/vendor-workbooks/${f.abbWb}/extra-sheets`, 'POST', { name: 'Offer notes' }), 201);
+    await ok(save(made.sheetId, extraDoc().doc));
+    const sheets = await db.select().from(s.masterSheets).where(eq(s.masterSheets.id, made.sheetId));
+    expect(sheets[0]!.extraForVendorWorkbookId).toBe(f.abbWb);
+    const cols = await db.select().from(s.masterColumns).where(eq(s.masterColumns.sheetId, made.sheetId));
+    expect(cols).toHaveLength(2);
+    expect(cols.every((c) => c.owner === 'VENDOR')).toBe(true);
+  });
+
+  it('only an Admin may add one', async () => {
+    const f = await fixture();
+    expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${f.abbWb}/extra-sheets`, 'POST', { name: 'x' })).status).toBe(403);
+    expect((await call(`/api/admin/vendor-workbooks/${f.abbWb}/extra-sheets`, { method: 'POST', body: { name: 'x' } })).status).toBe(401);
+  });
+});

@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { returnedExcelSchema, submissionDateSchema } from '../../shared/schemas/returned-excel.js';
 import { checkReturnedExcel } from '../services/returned-excel.js';
 import { getVendorSheetDocument } from '../services/vendor-sheets.js';
+import { createExtraSheet } from '../services/extra-sheets.js';
 import { removeFromVendorWorkbook, removeFromWorkbookSchema } from '../services/vendor-removals.js';
 import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
 import { getExcelPassword, setExcelPassword } from '../services/excel-password.js';
@@ -611,6 +612,13 @@ const adminVendorResponses = defineRoute({
     handler: async (c) => ({ result: await saveAdminVendorResponses(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body, meta(c)) }),
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
+const adminVendorExtraSheets = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: createSheetSchema,
+    handler: async (c) => json(201, await createExtraSheet(c.db, idParam(c.params), c.body, c.auth.user, meta(c))),
+  }),
+}, { resources: { id: 'vendorWorkbook' } });
 const adminVendorRemove = defineRoute({
   POST: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
@@ -870,6 +878,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/vendor-view', route: adminVendorView },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/responses', route: adminVendorResponses },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/remove', route: adminVendorRemove },
+  { pattern: '/api/admin/vendor-workbooks/:id/extra-sheets', route: adminVendorExtraSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },
   { pattern: '/api/admin/sheets/:id', route: sheetItem },

@@ -48,7 +48,7 @@ async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: st
   return db.transaction(async (tx) => {
     const [wb] = await tx.select({ id: masterWorkbooks.id }).from(masterWorkbooks).where(eq(masterWorkbooks.id, masterWorkbookId)).limit(1);
     if (!wb) throw notFound('Workbook not found');
-    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt))).orderBy(asc(masterSheets.position));
+    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId))).orderBy(asc(masterSheets.position));
     if (!sheets.length) throw conflict('This workbook has no worksheets.');
     let added = 0;
     for (const sh of sheets) {
@@ -135,7 +135,7 @@ export async function undoReviewColumn(db: Database, admin: SessionUser, masterW
   const kind = state.undo;
   const has = kind === 'admin' ? isReviewColumn : isVendorCommentColumn;
   return db.transaction(async (tx) => {
-    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt)));
+    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId)));
     let removed = 0;
     for (const sh of sheets) {
       const { wb: locked, sheet } = await lockSheet(asDb(tx), sh.id);
@@ -158,7 +158,7 @@ export async function undoReviewColumn(db: Database, admin: SessionUser, masterW
 /** Removes one added Admin / vendor column (the `ordinal`-th added one, oldest = 0) from every worksheet. It is archived, so history is kept. */
 export async function removeReviewColumnAt(db: Database, admin: SessionUser, masterWorkbookId: string, ordinal: number, meta: AuditMeta): Promise<{ removed: number }> {
   return db.transaction(async (tx) => {
-    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt)));
+    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId)));
     let removed = 0;
     for (const sh of sheets) {
       const { wb: locked, sheet } = await lockSheet(asDb(tx), sh.id);

@@ -268,7 +268,7 @@ export async function flowReport(db: Database, departmentId: string | null = nul
     await db.execute(sql`
       select ms.master_workbook_id as id, count(*)::int as n
         from master_rows mr join master_sheets ms on ms.id = mr.sheet_id
-       where mr.archived_at is null and ms.archived_at is null
+       where mr.archived_at is null and ms.archived_at is null and ms.extra_for_vendor_workbook_id is null
          and exists (select 1 from master_columns mc where mc.sheet_id = ms.id and mc.archived_at is null and mc.options->>'adminReview' = 'true')
        group by 1`),
   );

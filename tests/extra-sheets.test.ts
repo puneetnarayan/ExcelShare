@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { uniqueSheetName } from '../server/services/extra-sheets.js';
+import { asExtraSheetDocument } from '../src/live/extra-sheet-document.js';
+
+describe('extra worksheet helpers', () => {
+  it('numbers a name that is already taken, ignoring letter case', () => {
+    expect(uniqueSheetName('Price', ['Technical'])).toBe('Price');
+    expect(uniqueSheetName('Price', ['price'])).toBe('Price (2)');
+    expect(uniqueSheetName('Price', ['Price', 'Price (2)'])).toBe('Price (3)');
+    expect(uniqueSheetName('  ', [])).toBe('Sheet');
+    expect(uniqueSheetName('x'.repeat(120), []).length).toBe(100);
+    expect(uniqueSheetName('x'.repeat(100), ['x'.repeat(100)])).toBe(`${'x'.repeat(96)} (2)`);
+  });
+
+  it('sends every column as a vendor column and unlocks every row', () => {
+    const doc = asExtraSheetDocument({
+      name: 'S',
+      images: [],
+      errors: [],
+      stats: { rows: 1, columns: 1, cells: 1, formulas: 0, merges: 0, styledCells: 0, dropdowns: 0 },
+      doc: {
+        sheetId: 'x',
+        name: 'S',
+        revision: 0,
+        columns: [{ id: 'c', header: '', dataType: 'TEXT', owner: 'MASTER', isRequired: true, visibleToVendors: false, width: 100, choices: [], defaultValue: null, currency: null, validation: null }],
+        rows: [{ id: 'r', height: null, vendorEditable: false, isRequired: true, allowVendorDelete: true, isLocked: true, changedAt: null, changedKind: 'changed' }],
+        cells: [{ r: 0, c: 0, v: 'a' }],
+        styles: {},
+        config: { merges: [], freezeRows: 0, freezeColumns: 0 },
+      },
+    } as never);
+    expect(doc.columns[0]).toMatchObject({ owner: 'VENDOR', isRequired: false, visibleToVendors: true });
+    expect(doc.rows[0]).toMatchObject({ isLocked: false, vendorEditable: null, isRequired: false, allowVendorDelete: false });
+    expect(doc.baseRevision).toBe(0);
+  });
+});

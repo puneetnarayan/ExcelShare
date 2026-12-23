@@ -85,6 +85,12 @@ export const masterSheets = pgTable(
     config: jsonb('config').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
     /** Incremented on every successful grid save; used for optimistic concurrency. */
     revision: integer('revision').notNull().default(0),
+    /**
+     * Set for an EXTRA worksheet: one the Admin added to a single vendor's workbook (for example a sheet the vendor sent back). It is
+     * stored like a master worksheet but belongs to that vendor workbook only: it is never listed in the master, never synchronised
+     * to other vendors, never compared, and gets no Admin / vendor comment columns. NULL for every ordinary master worksheet.
+     */
+    extraForVendorWorkbookId: uuid('extra_for_vendor_workbook_id'),
     introducedVersion: integer('introduced_version').notNull(),
     archivedVersion: integer('archived_version'),
     createdAt: createdAt(),
@@ -97,6 +103,7 @@ export const masterSheets = pgTable(
       .on(t.masterWorkbookId, sql`lower(${t.name})`)
       .where(sql`${t.archivedAt} is null`),
     index('master_sheets_workbook_pos_idx').on(t.masterWorkbookId, t.position),
+    index('master_sheets_extra_idx').on(t.extraForVendorWorkbookId).where(sql`${t.extraForVendorWorkbookId} is not null`),
     check('master_sheets_archive_chk', sql`(${t.archivedAt} is null) = (${t.archivedVersion} is null)`),
   ],
 );

@@ -197,6 +197,8 @@ export interface SheetDocument {
   changed?: { r: number; c: number }[];
   /** Pictures placed in the worksheet (read-only for everyone). */
   images?: DocImage[];
+  /** True for an extra worksheet that belongs to one vendor workbook only (see server/services/extra-sheets.ts). */
+  extra?: boolean;
 }
 
 // ---- permissions ----------------------------------------------------------------------------

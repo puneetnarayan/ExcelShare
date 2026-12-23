@@ -135,7 +135,7 @@ const toColumn = (c: ColumnRow): MasterColumn => {
 
 // ------------------------------------------------------------------ guarded loaders
 /** Locks the workbook row for the rest of the transaction. 404 first so ids do not leak, then the Preview guard. */
-async function lockWorkbook(tx: Tx, id: string, opts: { allowArchived?: boolean } = {}): Promise<WorkbookRow> {
+export async function lockWorkbook(tx: Tx, id: string, opts: { allowArchived?: boolean } = {}): Promise<WorkbookRow> {
   const [wb] = await tx.select().from(masterWorkbooks).where(eq(masterWorkbooks.id, id)).for('update').limit(1);
   if (!wb) throw notFound('Workbook not found');
   assertTestCodeForChange(wb.code, 'workbook');
@@ -217,7 +217,7 @@ const workbookSelect = {
   categoryCode: procurementCategories.code,
   categoryName: procurementCategories.name,
   departmentName: sql<string>`coalesce((select d.name from departments d where d.id = ${procurementCategories.departmentId}), '')`,
-  sheetCount: sql<number>`(select count(*)::int from ${masterSheets} where ${masterSheets.masterWorkbookId} = ${masterWorkbooks.id} and ${masterSheets.archivedAt} is null)`,
+  sheetCount: sql<number>`(select count(*)::int from ${masterSheets} where ${masterSheets.masterWorkbookId} = ${masterWorkbooks.id} and ${masterSheets.archivedAt} is null and ${masterSheets.extraForVendorWorkbookId} is null)`,
 };
 const toWorkbook = (
   r: Omit<AdminMasterWorkbook, 'createdAt' | 'updatedAt' | 'archivedAt'> & {
@@ -277,7 +277,7 @@ async function listSheetSummaries(db: Database, workbookId: string): Promise<Mas
   const sheets = await db
     .select()
     .from(masterSheets)
-    .where(eq(masterSheets.masterWorkbookId, workbookId))
+    .where(and(eq(masterSheets.masterWorkbookId, workbookId), isNull(masterSheets.extraForVendorWorkbookId)))
     .orderBy(asc(masterSheets.position), asc(masterSheets.createdAt));
   if (!sheets.length) return [];
   const sheetIds = sheets.map((s) => s.id);
@@ -454,7 +454,7 @@ export async function createSheet(db: Database, workbookId: string, input: { nam
       const wb = await lockWorkbook(asDb(tx), workbookId);
       const [stats] = await tx
         .select({
-          active: sql<number>`count(*) filter (where ${masterSheets.archivedAt} is null)::int`,
+          active: sql<number>`count(*) filter (where ${masterSheets.archivedAt} is null and ${masterSheets.extraForVendorWorkbookId} is null)::int`,
           maxPos: sql<number | null>`max(${masterSheets.position})`,
         })
         .from(masterSheets)
@@ -543,7 +543,7 @@ export async function reorderSheets(db: Database, workbookId: string, ids: strin
     const active = await tx
       .select({ id: masterSheets.id })
       .from(masterSheets)
-      .where(and(eq(masterSheets.masterWorkbookId, workbookId), isNull(masterSheets.archivedAt)));
+      .where(and(eq(masterSheets.masterWorkbookId, workbookId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId)));
     assertSameSet(
       ids,
       active.map((s) => s.id),

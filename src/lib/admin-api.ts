@@ -154,6 +154,9 @@ export const adminApi = {
   saveSheetDocument: (sheetId: string, body: SaveSheetDocumentInput, opts: { importing?: boolean; keepalive?: boolean | undefined } = {}) =>
     api.put<{ result: { revision: number } }>(`/api/admin/sheets/${sheetId}/document${opts.importing ? '?import=1' : ''}`, body, opts.keepalive ? { keepalive: true } : {}),
 
+  /** Adds an empty extra worksheet at the end of ONE vendor's workbook (Flow). The name gets a number when it is already taken. */
+  createExtraSheet: (vendorWorkbookId: string, name: string) => api.post<{ sheetId: string; name: string }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/extra-sheets`, { name }),
+
   /** Places one (already shrunk) picture in a master worksheet. */
   addSheetImage: (sheetId: string, body: UploadSheetImageInput) => api.post<{ placementId: string; imageId: string }>(`/api/admin/sheets/${sheetId}/images`, body),
 

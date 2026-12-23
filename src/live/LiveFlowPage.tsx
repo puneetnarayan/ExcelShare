@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/Button';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
@@ -11,6 +11,7 @@ import { usePageFilterText } from './page-filter-store';
 import { InHeader } from './header-slot';
 import { FlowStats } from './FlowStats';
 import { FlowTrain } from './FlowTrain';
+import { ExtraSheetsDialog } from './ExtraSheetsDialog';
 import { ErrorNote } from './ui';
 
 const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
@@ -20,7 +21,7 @@ const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
 };
 
 /* ------------------------------------------------------------------ 3. status board */
-function StatusBoard({ sel }: { sel: FlowSelection }) {
+function StatusBoard({ sel, onDropFile }: { sel: FlowSelection; onDropFile: (target: { vendorWorkbookId: string; label: string }, file: File) => void }) {
   // One column per package state, then one per stage of the vendor files.
   const lanes: { key: string; title: string; items: ReactNode[]; fill: string }[] = [
     ...(['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const).map((status) => ({
@@ -39,7 +40,7 @@ function StatusBoard({ sel }: { sel: FlowSelection }) {
       fill: '#eef2f7',
       items: sel.files
         .filter((f) => stageOf(f, pointsOf(sel, f)) === s.key)
-        .map((f) => <Card2 key={f.assignmentId} href={f.vendorWorkbookId ? `/admin/vendor-workbooks/${f.vendorWorkbookId}` : undefined} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} since={inStateText(stageStart(f, s.key))} {...STAGE_COLOUR[s.key]} />),
+        .map((f) => <Card2 key={f.assignmentId} href={f.vendorWorkbookId ? `/admin/vendor-workbooks/${f.vendorWorkbookId}` : undefined} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} since={inStateText(stageStart(f, s.key))} {...STAGE_COLOUR[s.key]} {...(f.vendorWorkbookId ? { onFile: (file: File) => onDropFile({ vendorWorkbookId: f.vendorWorkbookId!, label: `${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}` }, file) } : {})} />),
     })),
   ];
   return (
@@ -55,7 +56,27 @@ function StatusBoard({ sel }: { sel: FlowSelection }) {
     </div>
   );
 }
-function Card2({ title, sub, since, fill, stroke, href }: { title: string; sub: string; since?: string; fill: string; stroke: string; href?: string }) {
+function Card2({ title, sub, since, fill, stroke, href, onFile }: { title: string; sub: string; since?: string; fill: string; stroke: string; href?: string; /** Vendor files: an Excel file dropped on the card (its worksheets can be added to that vendor's workbook). */ onFile?: (file: File) => void }) {
+  const [over, setOver] = useState(false);
+  const isFiles = (e: DragEvent) => !!onFile && [...e.dataTransfer.types].includes('Files');
+  const dropProps = onFile
+    ? {
+        onDragOver: (e: DragEvent) => {
+          if (!isFiles(e)) return;
+          e.preventDefault();
+          setOver(true);
+        },
+        onDragLeave: () => setOver(false),
+        onDrop: (e: DragEvent) => {
+          if (!isFiles(e)) return;
+          e.preventDefault();
+          setOver(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) onFile(f);
+        },
+      }
+    : {};
+  const dropCls = over ? ' outline outline-2 outline-offset-1 outline-navy-700' : '';
   const body = (
     <>
       <p className="break-words text-xs font-extrabold text-navy-900 [overflow-wrap:anywhere]">{title}</p>
@@ -66,11 +87,11 @@ function Card2({ title, sub, since, fill, stroke, href }: { title: string; sub: 
   const cls = 'block min-w-0 rounded-lg border-2 px-2 py-1.5';
   // Opens the underlying workbook in a new tab, so the board stays where it is.
   return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" title="Open in a new tab" className={`${cls} hover:brightness-95`} style={{ background: fill, borderColor: stroke }}>
+    <a href={href} target="_blank" rel="noopener noreferrer" title={onFile ? 'Open in a new tab. Drop an Excel file here to add its worksheets to this vendor’s workbook.' : 'Open in a new tab'} className={`${cls} hover:brightness-95${dropCls}`} style={{ background: fill, borderColor: stroke }} {...dropProps} data-droppable={onFile ? 'true' : undefined} draggable={false}>
       {body}
     </a>
   ) : (
-    <div className={cls} style={{ background: fill, borderColor: stroke }}>{body}</div>
+    <div className={`${cls}${dropCls}`} style={{ background: fill, borderColor: stroke }} {...dropProps}>{body}</div>
   );
 }
 
@@ -84,6 +105,8 @@ export function LiveFlowPage() {
     if (data) setUpdatedAt(new Date());
   }, [data]);
   const [focus, setFocus] = useState<Focus | null>(null);
+  // An Excel file dropped on a vendor's card: its worksheets can be added at the end of that vendor's workbook.
+  const [extra, setExtra] = useState<{ vendorWorkbookId: string; label: string; file: File } | null>(null);
   // The statistics panel starts closed so the whole diagram is in view; clicking a package or vendor opens it.
   const [statsOpen, setStatsOpen] = useState(false);
   // The header's "Filter this page" box narrows the flow as well (the flow is not made of table rows).
@@ -125,10 +148,12 @@ export function LiveFlowPage() {
           </Card>
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
-            <div data-testid="flow-board"><StatusBoard sel={sel} /></div>
+            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint">Extra worksheets from a vendor: drag their Excel file onto that vendor&apos;s card below, then tick the worksheets to add at the end of that vendor&apos;s workbook.</p>
+            <div data-testid="flow-board"><StatusBoard sel={sel} onDropFile={(t, file) => setExtra({ ...t, file })} /></div>
           </Card>
         </div>
       )}
+      {extra && <ExtraSheetsDialog vendorWorkbookId={extra.vendorWorkbookId} label={extra.label} file={extra.file} onClose={() => setExtra(null)} onAdded={() => undefined} />}
     </>
   );
 }

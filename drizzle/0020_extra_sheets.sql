@@ -1,0 +1,2 @@
+ALTER TABLE "master_sheets" ADD COLUMN "extra_for_vendor_workbook_id" uuid;--> statement-breakpoint
+CREATE INDEX "master_sheets_extra_idx" ON "master_sheets" USING btree ("extra_for_vendor_workbook_id") WHERE "master_sheets"."extra_for_vendor_workbook_id" is not null;

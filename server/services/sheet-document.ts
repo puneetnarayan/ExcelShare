@@ -180,6 +180,7 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     cells: docCells,
     styles,
     config: parseSheetConfig(sheet.config),
+    ...(sheet.extraForVendorWorkbookId ? { extra: true } : {}),
     changed,
     images: await listSheetImages(
       db,
@@ -443,7 +444,8 @@ export async function saveSheetDocument(
         version: nextVersion,
         updatedBy: actor.id,
       });
-      if ((old?.value ?? null) !== value || (old?.formula ?? null) !== formula) {
+      // An extra worksheet (one vendor's own) never counts as a change of the master: no history, so no "changed" marks or change e-mails.
+      if (!sheet.extraForVendorWorkbookId && ((old?.value ?? null) !== value || (old?.formula ?? null) !== formula)) {
         history.push({
           scope: 'MASTER',
           masterWorkbookId: wb.id,

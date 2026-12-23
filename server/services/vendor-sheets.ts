@@ -242,6 +242,7 @@ export async function getVendorSheetDocument(
       const fallback = settings?.defaultValue ?? col.defaultValue ?? m?.v ?? null;
       const out: VendorCell = { r, c: newC, v: resp ? resp.value : fallback };
       if (resp?.formula) out.f = resp.formula;
+      else if (!resp && master.extra && m?.f) out.f = m.f; // an extra worksheet keeps the formulas of the file it came from
       if (m?.s) out.s = m.s;
       if (settings) out.p = settings;
       if (resp) out.ver = resp.version;

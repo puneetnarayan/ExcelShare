@@ -219,7 +219,7 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
       const sheets = await tx
         .select({ id: masterSheets.id })
         .from(masterSheets)
-        .where(and(eq(masterSheets.masterWorkbookId, masterId), isNull(masterSheets.archivedAt)))
+        .where(and(eq(masterSheets.masterWorkbookId, masterId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId)))
         .orderBy(asc(masterSheets.position));
 
       for (const vendor of [...chosen].sort((a, b) => a.code.localeCompare(b.code))) {
