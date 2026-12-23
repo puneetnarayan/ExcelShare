@@ -269,6 +269,12 @@ export class SheetController {
   private indexTimer: ReturnType<typeof setTimeout> | undefined;
   private applyingIndex = false;
   private indexGoing = false;
+  /** When the mouse last went down on the grid itself (not on a tab or a button): only such a press opens a worksheet from the Index. */
+  private gridPressAt = 0;
+  private onGridPress = (e: Event) => {
+    const t = e.target;
+    if (t instanceof Element && t.tagName === 'CANVAS') this.gridPressAt = performance.now();
+  };
   phase: SavePhase = 'idle';
 
   constructor(private o: ControllerOptions) {
@@ -806,7 +812,7 @@ export class SheetController {
       const r = fs.getSelection()?.getActiveRange()?.getRange();
       if (!r || r.startRow !== r.endRow || r.startColumn !== r.endColumn) return;
       const hit = indexTarget(this.indexEntries, r.startRow, r.startColumn);
-      if (!hit || this.indexGoing) return;
+      if (!hit || this.indexGoing || performance.now() - this.gridPressAt > 700) return;
       // Opened a moment later, once the mouse button is up: switching sheets in the middle of the click would leave the grid half selected.
       this.indexGoing = true;
       setTimeout(() => {
@@ -869,6 +875,8 @@ export class SheetController {
         window.removeEventListener('offline', onOffline);
       },
     });
+    this.o.container.addEventListener('pointerdown', this.onGridPress, true);
+    this.disposers.push({ dispose: () => this.o.container.removeEventListener('pointerdown', this.onGridPress, true) });
     this.o.container.addEventListener('keydown', this.onKeyDownCapture, true);
     this.disposers.push({ dispose: () => this.o.container.removeEventListener('keydown', this.onKeyDownCapture, true) });
     on(E.CommandExecuted, (e: any) => this.onCommandExecuted(e));
