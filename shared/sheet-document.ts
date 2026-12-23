@@ -277,4 +277,6 @@ export interface VendorSheetDocument {
   edited?: { r: number; c: number }[];
   /** Pictures placed in the worksheet (read-only). */
   images?: DocImage[];
+  /** True for an extra worksheet added for this vendor only. */
+  extra?: boolean;
 }

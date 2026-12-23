@@ -42,9 +42,11 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
   if (text(1, 1) !== 'bhq') throw new Error('The identification sheet of this file is not readable.');
   const workbookId = text(1, 3);
   const sheetInfo = new Map<string, { name: string; idCol: number; columnIds: string[] }>();
+  let indexName = ''; // the Index worksheet (named in the hidden sheet) holds no answers, so it is not one of the candidates
   meta.eachRow((_row, rn) => {
     if (rn === 1) return;
     const kind = text(rn, 1);
+    if (kind === 'index') indexName = text(rn, 2);
     if (kind === 'sheet') sheetInfo.set(text(rn, 2), { name: text(rn, 3), idCol: Number(text(rn, 4)), columnIds: [] });
   });
   // columns, in index order
@@ -56,7 +58,7 @@ export async function parseReturnedExcel(buffer: ArrayBuffer): Promise<ParsedRet
 
   const sheets: ParsedReturned['sheets'] = [];
   const used = new Set<ExcelJSType.Worksheet>();
-  const candidates = wb.worksheets.filter((w) => w.name !== BHQ_SHEET);
+  const candidates = wb.worksheets.filter((w) => w.name !== BHQ_SHEET && !(indexName && w.name === indexName));
   const order = [...sheetInfo.keys()];
   for (const [sheetId, info] of sheetInfo) {
     // The worksheet is found by the name it was sent with; if that was changed in Excel, by its place among the worksheets.

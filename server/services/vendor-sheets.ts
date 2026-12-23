@@ -302,6 +302,7 @@ export async function getVendorSheetDocument(
     config: { merges, freezeRows: master.config.freezeRows, freezeColumns },
     changed,
     changeColour: resolveChangeColour(assignment?.changeColour),
+    ...(master.extra ? { extra: true } : {}),
     // Pictures are part of the master worksheet; a picture that starts in a column hidden from this vendor is not sent.
     images: imagesForVendor(master.images ?? [], colMap, master.columns.length),
   };

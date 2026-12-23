@@ -31,7 +31,7 @@ async function finish(bytes: ArrayBuffer, parts: string[], format: ExportFormat,
 }
 
 async function build(format: ExportFormat, data: WorkbookExport, options: ExportOptions): Promise<ArrayBuffer> {
-  if (format === 'xlsx') return (await import('./xlsx.js')).buildWorkbookXlsx(data, options);
+  if (format === 'xlsx') return (await import('./xlsx.js')).buildWorkbookXlsx(data, { ...options, index: true });
   return (await import('./pdf.js')).buildWorkbookPdf(data);
 }
 
@@ -90,7 +90,7 @@ export async function exportVendorWorkbook(id: string, format: ExportFormat, opt
       // Wherever the heading rows say "vendor" the file says this vendor's own name instead.
       const head = Math.max(1, painted.config.freezeRows || 0);
       const cells = painted.cells.map((c) => (c.r < head && typeof c.v === 'string' ? { ...c, v: vendorize(c.v, workbook.vendorName ?? '') } : c));
-      return { ...(painted as object), cells, sheetId: x.masterSheetId } as never;
+      return { ...(painted as object), cells, sheetId: x.masterSheetId, ...(x.extra ? { extra: true } : {}) } as never;
     }),
   };
   // The vendor's own Excel file keeps the app's locks: only the cells the vendor may edit stay unlocked (nothing when frozen / submitted).

@@ -309,3 +309,63 @@ describe('vendor name in the headings', () => {
   });
 });
 
+
+describe('Index worksheet', () => {
+  const load = async (bytes: ArrayBuffer) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes);
+    return wb;
+  };
+  const two = (): WorkbookExport => ({
+    info: { title: 't', facts: [] },
+    sheets: [
+      { ...sampleSheet(), name: 'Technical', sheetId: randomUUID() },
+      { ...sampleSheet(), name: "Owner's offer", sheetId: randomUUID(), extra: true },
+    ],
+  });
+
+  it('is the first worksheet, links to every worksheet, and names the type; nothing changes without the option', async () => {
+    const wb = await load(await buildWorkbookXlsx(two(), { infoSheet: true, index: true }));
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Index', 'Technical', "Owner's offer", 'Export info']);
+    const idx = wb.getWorksheet('Index')!;
+    expect(idx.getCell('B2').value).toMatchObject({ text: 'Technical', hyperlink: "#'Technical'!A1" });
+    expect(idx.getCell('B3').value).toMatchObject({ text: "Owner's offer", hyperlink: "#'Owner''s offer'!A1" });
+    expect(idx.getCell('C2').value).toBe('Master sheet');
+    expect(String(idx.getCell('C3').value)).toMatch(/^Extra sheet/);
+    expect(idx.getCell('A1').fill).toMatchObject({ fgColor: { argb: 'FF1E3A5F' } });
+    expect((idx as unknown as { sheetProtection?: unknown }).sheetProtection).toBeTruthy(); // nobody edits it
+    const plain = await load(await buildWorkbookXlsx(two(), { infoSheet: false }));
+    expect(plain.worksheets.map((w) => w.name)).toEqual(['Technical', "Owner's offer"]);
+  });
+
+  it('turns the text of A1 on every worksheet into the link back to the Index, and puts "Index" in an empty A1', async () => {
+    const empty: ExportSheet = { ...sampleSheet(), name: 'Plain', cells: [{ r: 1, c: 0, v: 'x' }], config: { merges: [], freezeRows: 0, freezeColumns: 0 } };
+    const num: ExportSheet = { ...sampleSheet(), name: 'Number', cells: [{ r: 0, c: 0, v: 42 }], config: { merges: [], freezeRows: 0, freezeColumns: 0 } };
+    const wb = await load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sampleSheet(), empty, num] }, { infoSheet: false, index: true }));
+    expect(wb.getWorksheet('Technical_ Specs_')!.getCell('A1').value).toMatchObject({ text: 'Heading', hyperlink: "#'Index'!A1" });
+    expect(wb.getWorksheet('Plain')!.getCell('A1').value).toMatchObject({ text: 'Index', hyperlink: "#'Index'!A1" });
+    expect(wb.getWorksheet('Number')!.getCell('A1').value).toBe(42); // a number is never replaced
+  });
+
+  it('keeps the name "Index" for itself when a worksheet is called Index, and leaves A1 clickable in a protected vendor file', async () => {
+    const sh = { ...sampleSheet(), name: 'Index', sheetId: randomUUID() };
+    const wb = await load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sh] }, { infoSheet: false, index: true, embedIds: { vendorWorkbookId: randomUUID() }, protect: { canEdit: true } }));
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Index', 'Index (2)', '__bhq']);
+    expect(wb.getWorksheet('Index (2)')!.getCell('A1').value).toMatchObject({ hyperlink: "#'Index'!A1" });
+    expect(wb.getWorksheet('Index (2)')!.getCell('A1').protection?.locked).toBe(false);
+    const hidden = wb.getWorksheet('__bhq')!;
+    expect([hidden.getCell('A2').value, hidden.getCell('B2').value]).toEqual(['index', 'Index']);
+  });
+
+  it('is skipped when a returned vendor file is read (by name, also for the position fallback)', async () => {
+    const { parseReturnedExcel } = await import('../src/lib/export/returned-excel.js');
+    const sh = { ...sampleSheet(), name: 'Technical', sheetId: randomUUID() };
+    const bytes = await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sh] }, { infoSheet: false, index: true, embedIds: { vendorWorkbookId: randomUUID() } });
+    // Rename the worksheet in Excel: it is then found by its place, which must not be the Index.
+    const wb = await load(bytes);
+    wb.getWorksheet('Technical')!.name = 'Renamed by vendor';
+    const back = await parseReturnedExcel((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+    expect(back.sheets).toHaveLength(1);
+    expect(back.sheets[0]!.rows[0]!.values[0]).toBe('Heading');
+  });
+});

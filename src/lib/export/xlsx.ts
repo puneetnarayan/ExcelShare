@@ -187,7 +187,11 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   wb.creator = 'BHQ Vendor Management';
   wb.created = new Date();
   const info = options.infoSheet ? ['Export info'] : [];
-  const names = excelSheetNames([...data.sheets.map((s) => s.name), ...info, ...(options.embedIds ? [BHQ_SHEET] : [])]);
+  // The Index worksheet comes first and keeps its name even when a worksheet of the workbook is also called "Index" (that one is numbered).
+  const allNames = excelSheetNames([...(options.index ? [INDEX_SHEET] : []), ...data.sheets.map((s) => s.name), ...info, ...(options.embedIds ? [BHQ_SHEET] : [])]);
+  const indexName = options.index ? allNames[0]! : null;
+  const names = options.index ? allNames.slice(1) : allNames;
+  if (indexName) writeIndexSheet(wb.addWorksheet(indexName), data.sheets, names, options.protect?.hash, options.protect?.password);
   const pictureIds = new Map<string, number>();
   for (const [i, sh] of data.sheets.entries()) {
     const ws = wb.addWorksheet(names[i]!);
@@ -195,16 +199,67 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
     if (sh.images?.length) await addWorksheetPictures(wb, ws, sh.images, pictureIds);
     polishSheet(ws, !!(options.protect || options.embedIds)); // the widths of the view are kept; a vendor workbook file is widened to fit its text
     if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash, options.protect.password);
+    if (indexName) addBackLink(ws, indexName, !!options.protect);
   }
   if (options.infoSheet) {
     const ws = wb.addWorksheet(names[data.sheets.length]!);
     writeInfoSheet(ws, data, names);
     polishSheet(ws, true);
   }
-  if (options.embedIds) writeIdSheet(wb.addWorksheet(names[names.length - 1]!), options.embedIds.vendorWorkbookId, data.sheets, names);
+  if (options.embedIds) writeIdSheet(wb.addWorksheet(names[names.length - 1]!), options.embedIds.vendorWorkbookId, data.sheets, names, indexName);
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
+
+// ---- the Index worksheet: first sheet of every master and vendor workbook file, with a link to every worksheet -------------
+/** Name of the first worksheet of a workbook file. */
+export const INDEX_SHEET = 'Index';
+const LINK_COLOUR = 'FF0563C1';
+/** A link to cell A1 of a worksheet of this same file. */
+const sheetLink = (name: string): string => `#'${name.replace(/'/g, "''")}'!A1`;
+
+/** What kind of worksheet it is: one of the master's, or an extra one that was added for this vendor only. */
+const sheetKind = (sh: ExportSheet): string => (sh.extra ? 'Extra sheet (added for this vendor)' : 'Master sheet');
+
+function writeIndexSheet(ws: ExcelJSType.Worksheet, sheets: ExportSheet[], names: string[], hash?: ExcelProtection, password?: string): void {
+  ws.addRow(['No.', 'Worksheet', 'Type']).eachCell((cell) => {
+    cell.font = HEAD_FONT;
+    cell.fill = HEAD_FILL;
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+  });
+  sheets.forEach((sh, i) => {
+    const row = ws.addRow([i + 1, { text: names[i]!, hyperlink: sheetLink(names[i]!) }, sheetKind(sh)]);
+    row.getCell(2).font = { underline: true, color: { argb: LINK_COLOUR } };
+    row.getCell(1).alignment = { horizontal: 'center' };
+  });
+  ws.getColumn(1).width = 7;
+  ws.getColumn(2).width = Math.min(60, Math.max(18, ...names.map((n) => n.length + 4)));
+  ws.getColumn(3).width = 38;
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
+  polishSheet(ws, false);
+  // Nothing in the Index can be changed (the links stay clickable): it is protected without selecting being blocked.
+  void ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: true, selectUnlockedCells: true });
+  const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
+  if (hash && prot) Object.assign(prot, hash);
+}
+
+/**
+ * Cell A1 of a worksheet becomes the link back to the Index: its own text stays (and becomes the link text); an empty A1 shows "Index".
+ * A number, date or formula in A1 is left alone. In a protected file A1 is unlocked, because a locked cell cannot be clicked there.
+ */
+function addBackLink(ws: ExcelJSType.Worksheet, indexName: string, unlock: boolean): void {
+  const cell = ws.getCell(1, 1);
+  const v = cell.value as unknown;
+  let text: string | null;
+  if (v === null || v === undefined || v === '') text = '';
+  else if (typeof v === 'string') text = v;
+  else if (typeof v === 'object' && Array.isArray((v as { richText?: unknown }).richText)) text = (v as { richText: { text: string }[] }).richText.map((t) => t.text).join('');
+  else text = null;
+  if (text === null) return;
+  cell.value = { text: text || 'Index', hyperlink: sheetLink(indexName) };
+  cell.font = { ...(cell.font ?? {}), underline: true, color: { argb: LINK_COLOUR } };
+  if (unlock) cell.protection = { locked: false };
+}
 
 // ---- hidden IDs, so a copy that comes back by e-mail can be checked against the master -------------
 /** Name of the very-hidden sheet that lists the workbook, the sheets and the column ids. */
@@ -212,8 +267,9 @@ export const BHQ_SHEET = '__bhq';
 /** Prefix of the hidden per-row cell: `bhq:<master sheet id>:<row id>`. */
 
 /** One hidden, locked column at the right end of the sheet that holds the id of each row. Returns its 0-based index. */
-function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheets: ExportSheet[], names: string[]): void {
+function writeIdSheet(ws: ExcelJSType.Worksheet, vendorWorkbookId: string, sheets: ExportSheet[], names: string[], indexName: string | null = null): void {
   ws.addRow(['bhq', 1, vendorWorkbookId]);
+  if (indexName) ws.addRow(['index', indexName]); // the Index worksheet holds no answers: a returned file is read without it
   sheets.forEach((sh, i) => {
     if (!sh.sheetId) return;
     ws.addRow(['sheet', sh.sheetId, names[i], 0]);

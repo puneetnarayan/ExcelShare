@@ -15,6 +15,8 @@ export interface ExportSheet {
   config: SheetConfig;
   /** Pictures placed in the worksheet (Excel only; the PDF does not carry them). */
   images?: DocImage[];
+  /** An extra worksheet added for one vendor only (shown as such in the Index). */
+  extra?: boolean;
 }
 
 export interface ExportInfo {
@@ -29,6 +31,8 @@ export interface WorkbookExport {
 }
 
 export interface ExportOptions {
+  /** Excel only: the first worksheet is an Index with a link to every worksheet, and cell A1 of each worksheet links back to it. */
+  index?: boolean;
   /** Add an "Export info" sheet (xlsx) describing the workbook and each column (owner, mandatory, options). */
   infoSheet: boolean;
   /**
