@@ -752,6 +752,13 @@ export class SheetController {
     fs.scrollToCell?.(0, 0);
   }
 
+  /** Opens the worksheet of the given database sheet id (the Index list uses it). */
+  goToSheet(dbId: string) {
+    const univerId = [...this.states].find(([, v]) => v.dbId === dbId)?.[0];
+    const target = (this.wb.getSheets() as any[]).find((s) => s.getSheetId() === univerId);
+    if (target) this.wb.setActiveSheet(target);
+  }
+
   /** Activates the next (+1) or previous (-1) worksheet; like Excel it stops at the first and last. */
   stepSheet(delta: 1 | -1) {
     const sheets = this.wb.getSheets() as any[];

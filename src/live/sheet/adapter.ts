@@ -108,6 +108,8 @@ export const MIN_COLUMNS = 26;
 export interface LoadedDocument {
   sheetId: string;
   name: string;
+  /** An extra worksheet added for this vendor only (listed as such in the Index). */
+  extra?: boolean;
   revision: number;
   columns: DocColumn[];
   rows: DocRow[];
