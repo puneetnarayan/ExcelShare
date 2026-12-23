@@ -261,6 +261,8 @@ export class SheetController {
   private destroyed = false;
   private lastSheetOrder: string[] = [];
   private lastNames = new Map<string, string>();
+  /** Database ids of the extra worksheets (added for one vendor only), for the Index list. */
+  private extraIds = new Set<string>();
   phase: SavePhase = 'idle';
 
   constructor(private o: ControllerOptions) {
@@ -444,6 +446,7 @@ export class SheetController {
       if (server.images?.length) this.pictureKnown.set(server.sheetId, new Map(server.images.map((im) => [im.id, im])));
       if (server.images?.length) pictures.push({ sheetId: server.sheetId, images: server.images, sheet: converted.sheet });
       this.idMap.set(server.sheetId, server.sheetId);
+      if (server.extra) this.extraIds.add(server.sheetId);
       // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
       this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
       this.lastNames.set(server.sheetId, server.name);
@@ -750,6 +753,11 @@ export class SheetController {
     const fs = this.wb.getActiveSheet();
     fs.getRange(0, 0).activate();
     fs.scrollToCell?.(0, 0);
+  }
+
+  /** The worksheets in tab order, read from the live editor (the page frees its own copy of the documents once the editor runs). */
+  sheetList(): { id: string; name: string; extra: boolean }[] {
+    return (this.wb.getSheets() as any[]).map((s) => ({ id: s.getSheetId() as string, name: s.getSheetName() as string, extra: this.extraIds.has(s.getSheetId() as string) }));
   }
 
   /** Opens the worksheet of the given database sheet id (the Index list uses it). */

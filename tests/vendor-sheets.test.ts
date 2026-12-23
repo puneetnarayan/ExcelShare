@@ -589,6 +589,9 @@ describe('extra worksheets (one vendor only)', () => {
     // The vendor sees the values AND the formula, and may write in every cell (nothing is locked).
     const doc = (await as(vendorCookie, `/api/vendor/workbooks/${f.abbWb}/sheets/${made.sheetId}/document`)).body.document;
     expect(doc.name).toBe(`${takenName} (2)`);
+    expect(doc.extra).toBe(true);
+    // The Admin's own document route flags it too (the Index list reads it).
+    expect((await admin(`/api/admin/vendor-workbooks/${f.abbWb}/sheets/${made.sheetId}/document`)).body.document.extra).toBe(true);
     expect(doc.cells.find((c: any) => c.r === 0 && c.c === 1)).toMatchObject({ v: 6, f: '=2*3' });
     expect(doc.columns.map((c: any) => c.owner)).toEqual(['VENDOR', 'VENDOR']);
     const w = await put(vendorCookie, f.abbWb, made.sheetId, [edit(x.r1.id, x.a.id, 'Spare cable v2')]);

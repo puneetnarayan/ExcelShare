@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useState, type DragEvent } from 'react';
 import type { FlowFile, FlowPackage } from '../../shared/schemas/reports.js';
 import { daysBetween, pointsOf, trainStates, type Focus, type FlowSelection, type Tone, type TrainStep } from './flow-model';
 
@@ -105,7 +105,8 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
 }
 
 /** Horizontal "train" diagram: package -> allotted vendors -> working -> submitted -> Admin approval -> final closure, one line per vendor. */
-export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void }) {
+export function FlowTrain({ sel, focus = null, onFocus, onDropFile }: { sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void; /** An Excel file dropped on a vendor's row: its worksheets can be added to that vendor's workbook. */ onDropFile?: (target: { vendorWorkbookId: string; label: string }, file: File) => void }) {
+  const [dropOver, setDropOver] = useState<string | null>(null);
   const pick = (kind: Focus['kind'], id: string) => onFocus?.(focus?.kind === kind && focus.id === id ? null : { kind, id });
   // Every button of the diagram opens in a new browser tab, so the Flow page stays where it is.
   const navigate = (path: string) => void window.open(path, '_blank', 'noopener');
@@ -184,12 +185,33 @@ export function FlowTrain({ sel, focus = null, onFocus }: { sel: FlowSelection; 
                     [5, st.closure],
                   ];
                   return (
-                    <g key={f.assignmentId} data-testid={`train-row-${f.vendorCode}`}>
+                    <g
+                      key={f.assignmentId}
+                      data-testid={`train-row-${f.vendorCode}`}
+                      {...(onDropFile && f.vendorWorkbookId
+                        ? {
+                            'data-droppable': 'true',
+                            onDragOver: (e: DragEvent<SVGGElement>) => {
+                              if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
+                              e.preventDefault();
+                              setDropOver(f.assignmentId);
+                            },
+                            onDragLeave: () => setDropOver((o) => (o === f.assignmentId ? null : o)),
+                            onDrop: (e: DragEvent<SVGGElement>) => {
+                              if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
+                              e.preventDefault();
+                              setDropOver(null);
+                              const file = e.dataTransfer?.files?.[0];
+                              if (file) onDropFile({ vendorWorkbookId: f.vendorWorkbookId!, label: `${f.vendorCode} · ${pkg.code}` }, file);
+                            },
+                          }
+                        : {})}
+                    >
                       {/* tree line: package -> this vendor */}
                       <path d={`M${xOf(0) + COLS[0].w},${pcy} C${xOf(0) + COLS[0].w + GAP / 2},${pcy} ${xOf(1) - GAP / 2},${cy} ${xOf(1)},${cy}`} fill="none" stroke={pt.stroke} strokeWidth={2} />
                       {/* vendor node */}
                       <g role="button" tabIndex={0} aria-label={`Show statistics for vendor ${f.vendorName}`} aria-pressed={focus?.kind === 'vendor' && focus.id === f.vendorId} data-testid={`train-pick-vendor-${f.vendorCode}-${pkg.code}`} style={{ cursor: 'pointer' }} onClick={() => pick('vendor', f.vendorId)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('vendor', f.vendorId)}>
-                        <rect x={xOf(1)} y={r.y} width={COLS[1].w} height={r.h} rx={9} fill={VENDOR.fill} stroke={VENDOR.stroke} strokeWidth={focus?.kind === 'vendor' && focus.id === f.vendorId ? 3.5 : 1.6} />
+                        <rect x={xOf(1)} y={r.y} width={COLS[1].w} height={r.h} rx={9} fill={VENDOR.fill} stroke={dropOver === f.assignmentId ? '#1d4ed8' : VENDOR.stroke} strokeWidth={dropOver === f.assignmentId ? 4 : focus?.kind === 'vendor' && focus.id === f.vendorId ? 3.5 : 1.6} />
                         {r.name.map((l, i) => (
                           <text key={i} x={xOf(1) + 10} y={r.y + 18 + i * 15} fontSize={13} fontWeight={800} fill={VENDOR.text}>{l}</text>
                         ))}

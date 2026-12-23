@@ -136,8 +136,8 @@ export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAd
               ))}
             </ul>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button data-testid="extra-sheets-add" disabled={ticked.size === 0} onClick={() => void add(step.result)}>Add {ticked.size || ''} worksheet(s)</Button>
+              <Button variant="ghost" icon={false} onClick={onClose}>Cancel</Button>
+              <Button data-testid="extra-sheets-add" icon={false} disabled={ticked.size === 0} onClick={() => void add(step.result)}>Add {ticked.size || ''} worksheet(s)</Button>
             </div>
           </>
         )}
@@ -149,10 +149,10 @@ export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAd
             <p className="font-semibold text-emerald-800">Added {step.added.length} worksheet(s) to {label}.</p>
             <ul className="list-disc pl-5 text-xs">{step.added.map((a) => <li key={a.to}>{a.to}{a.to !== a.from ? ` (renamed from “${a.from}”: the name was taken)` : ''}</li>)}</ul>
             {step.pictureProblems.length > 0 && <p className="text-xs text-red-700">{step.pictureProblems.length} picture(s) could not be added: {step.pictureProblems.slice(0, 3).join('; ')}</p>}
-            <div className="flex justify-end"><Button variant="ghost" onClick={onClose}>Close</Button></div>
+            <div className="flex justify-end"><Button variant="ghost" icon={false} onClick={onClose}>Close</Button></div>
           </div>
         )}
-        {error && step.kind === 'reading' && <div className="flex justify-end"><Button variant="ghost" onClick={onClose}>Close</Button></div>}
+        {error && step.kind === 'reading' && <div className="flex justify-end"><Button variant="ghost" icon={false} onClick={onClose}>Close</Button></div>}
       </div>
     </div>
   );

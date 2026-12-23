@@ -105,6 +105,25 @@ export function LiveFlowPage() {
     if (data) setUpdatedAt(new Date());
   }, [data]);
   const [focus, setFocus] = useState<Focus | null>(null);
+  // A file dropped anywhere else on the page would be opened by the browser in place of the app: it is stopped, with a hint.
+  const [strayDrop, setStrayDrop] = useState(false);
+  useEffect(() => {
+    const isFiles = (e: globalThis.DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    const over = (e: globalThis.DragEvent) => { if (isFiles(e)) e.preventDefault(); };
+    const drop = (e: globalThis.DragEvent) => {
+      if (!isFiles(e)) return;
+      e.preventDefault();
+      if (!(e.target as Element | null)?.closest?.('[data-droppable="true"]')) setStrayDrop(true);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
+  }, []);
+  useEffect(() => {
+    if (!strayDrop) return;
+    const t = window.setTimeout(() => setStrayDrop(false), 6000);
+    return () => window.clearTimeout(t);
+  }, [strayDrop]);
   // An Excel file dropped on a vendor's card: its worksheets can be added at the end of that vendor's workbook.
   const [extra, setExtra] = useState<{ vendorWorkbookId: string; label: string; file: File } | null>(null);
   // The statistics panel starts closed so the whole diagram is in view; clicking a package or vendor opens it.
@@ -137,18 +156,19 @@ export function LiveFlowPage() {
         </InHeader>
       )}
       <ErrorNote message={error} />
+      {strayDrop && <p role="status" data-testid="flow-stray-drop" className="mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">That file was not dropped on a vendor. Drop it on the vendor&apos;s name in the diagram, or on its card in the Status board.</p>}
       {loading && !data && <Spinner label="Loading flow" />}
       {data && sel && (
         <div className="space-y-2">
           <Card>
             <div className="flex flex-col gap-2 p-1 min-[1800px]:flex-row" data-testid="flow-train-section">
-              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} /></div>
+              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} onDropFile={(t, file) => setExtra({ ...t, file })} /></div>
               {statsOpen && <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />}
             </div>
           </Card>
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
-            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint">Extra worksheets from a vendor: drag their Excel file onto that vendor&apos;s card below, then tick the worksheets to add at the end of that vendor&apos;s workbook.</p>
+            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint">Extra worksheets from a vendor: drag their Excel file onto that vendor&apos;s name in the diagram above, or onto its card below, then tick the worksheets to add at the end of that vendor&apos;s workbook.</p>
             <div data-testid="flow-board"><StatusBoard sel={sel} onDropFile={(t, file) => setExtra({ ...t, file })} /></div>
           </Card>
         </div>

@@ -105,6 +105,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [freezeOpen, setFreezeOpen] = useState(false);
   // Index: the list of the workbook's worksheets; a click opens that worksheet.
   const [indexOpen, setIndexOpen] = useState(false);
+  const [indexList, setIndexList] = useState<{ id: string; name: string; extra: boolean }[]>([]);
   // Freeze opens as soon as the pointer is over it and closes shortly after the pointer leaves it and its menu.
   const freezeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const freezeHover = (on: boolean) => {
@@ -420,14 +421,14 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
           </label>
           <ShortcutsButton disabled={!ready} />
           <div className="relative">
-            <Button data-testid="index-toggle" icon={false} size="sm" variant="secondary" aria-expanded={indexOpen} aria-haspopup="true" disabled={!ready} onClick={() => setIndexOpen((o) => !o)} title="Index: every worksheet of this workbook; click one to open it">
+            <Button data-testid="index-toggle" icon={false} size="sm" variant="secondary" aria-expanded={indexOpen} aria-haspopup="true" disabled={!ready} onClick={() => { setIndexList(controller.current?.sheetList() ?? []); setIndexOpen((o) => !o); }} title="Index: every worksheet of this workbook; click one to open it">
               <span aria-hidden="true">☰ </span>Index
             </Button>
             {indexOpen && (
               <ol data-testid="index-menu" className="absolute left-0 top-full z-30 mt-1 max-h-[60vh] min-w-[16rem] overflow-auto rounded border border-navy-200 bg-white py-1 text-xs shadow-lg">
-                {docs.map((d, i) => (
-                  <li key={d.sheetId}>
-                    <button type="button" data-testid="index-item" className="flex w-full items-baseline gap-2 px-3 py-1 text-left hover:bg-navy-50" onClick={() => { controller.current?.goToSheet(d.sheetId); setIndexOpen(false); }}>
+                {indexList.map((d, i) => (
+                  <li key={d.id}>
+                    <button type="button" data-testid="index-item" className="flex w-full items-baseline gap-2 px-3 py-1 text-left hover:bg-navy-50" onClick={() => { controller.current?.goToSheet(d.id); setIndexOpen(false); }}>
                       <span className="w-5 shrink-0 text-right text-navy-500">{i + 1}</span>
                       <span className="min-w-0 flex-1 truncate font-semibold text-sky-800 underline">{d.name}</span>
                       <span className="shrink-0 text-[11px] text-navy-500">{d.extra ? 'Extra sheet' : 'Master sheet'}</span>
