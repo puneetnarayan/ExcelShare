@@ -31,7 +31,7 @@ export interface WorkbookExport {
 }
 
 export interface ExportOptions {
-  /** Excel only: the first worksheet is an Index with a link to every worksheet, and cell A1 of each worksheet links back to it. */
+  /** Excel only: the first worksheet is an Index with a link to every worksheet. */
   index?: boolean;
   /** Add an "Export info" sheet (xlsx) describing the workbook and each column (owner, mandatory, options). */
   infoSheet: boolean;

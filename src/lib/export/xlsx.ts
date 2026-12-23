@@ -199,7 +199,6 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
     if (sh.images?.length) await addWorksheetPictures(wb, ws, sh.images, pictureIds);
     polishSheet(ws, !!(options.protect || options.embedIds)); // the widths of the view are kept; a vendor workbook file is widened to fit its text
     if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash, options.protect.password);
-    if (indexName) addBackLink(ws, indexName, !!options.protect);
   }
   if (options.infoSheet) {
     const ws = wb.addWorksheet(names[data.sheets.length]!);
@@ -241,24 +240,6 @@ function writeIndexSheet(ws: ExcelJSType.Worksheet, sheets: ExportSheet[], names
   void ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: true, selectUnlockedCells: true });
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
   if (hash && prot) Object.assign(prot, hash);
-}
-
-/**
- * Cell A1 of a worksheet becomes the link back to the Index: its own text stays (and becomes the link text); an empty A1 shows "Index".
- * A number, date or formula in A1 is left alone. In a protected file A1 is unlocked, because a locked cell cannot be clicked there.
- */
-function addBackLink(ws: ExcelJSType.Worksheet, indexName: string, unlock: boolean): void {
-  const cell = ws.getCell(1, 1);
-  const v = cell.value as unknown;
-  let text: string | null;
-  if (v === null || v === undefined || v === '') text = '';
-  else if (typeof v === 'string') text = v;
-  else if (typeof v === 'object' && Array.isArray((v as { richText?: unknown }).richText)) text = (v as { richText: { text: string }[] }).richText.map((t) => t.text).join('');
-  else text = null;
-  if (text === null) return;
-  cell.value = { text: text || 'Index', hyperlink: sheetLink(indexName) };
-  cell.font = { ...(cell.font ?? {}), underline: true, color: { argb: LINK_COLOUR } };
-  if (unlock) cell.protection = { locked: false };
 }
 
 // ---- hidden IDs, so a copy that comes back by e-mail can be checked against the master -------------

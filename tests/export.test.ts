@@ -338,21 +338,15 @@ describe('Index worksheet', () => {
     expect(plain.worksheets.map((w) => w.name)).toEqual(['Technical', "Owner's offer"]);
   });
 
-  it('turns the text of A1 on every worksheet into the link back to the Index, and puts "Index" in an empty A1', async () => {
-    const empty: ExportSheet = { ...sampleSheet(), name: 'Plain', cells: [{ r: 1, c: 0, v: 'x' }], config: { merges: [], freezeRows: 0, freezeColumns: 0 } };
-    const num: ExportSheet = { ...sampleSheet(), name: 'Number', cells: [{ r: 0, c: 0, v: 42 }], config: { merges: [], freezeRows: 0, freezeColumns: 0 } };
-    const wb = await load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sampleSheet(), empty, num] }, { infoSheet: false, index: true }));
-    expect(wb.getWorksheet('Technical_ Specs_')!.getCell('A1').value).toMatchObject({ text: 'Heading', hyperlink: "#'Index'!A1" });
-    expect(wb.getWorksheet('Plain')!.getCell('A1').value).toMatchObject({ text: 'Index', hyperlink: "#'Index'!A1" });
-    expect(wb.getWorksheet('Number')!.getCell('A1').value).toBe(42); // a number is never replaced
+  it('leaves cell A1 of every worksheet as it is (no link back for now)', async () => {
+    const wb = await load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sampleSheet()] }, { infoSheet: false, index: true }));
+    expect(wb.getWorksheet('Technical_ Specs_')!.getCell('A1').value).toBe('Heading');
   });
 
-  it('keeps the name "Index" for itself when a worksheet is called Index, and leaves A1 clickable in a protected vendor file', async () => {
+  it('keeps the name "Index" for itself when a worksheet is called Index', async () => {
     const sh = { ...sampleSheet(), name: 'Index', sheetId: randomUUID() };
     const wb = await load(await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sh] }, { infoSheet: false, index: true, embedIds: { vendorWorkbookId: randomUUID() }, protect: { canEdit: true } }));
     expect(wb.worksheets.map((w) => w.name)).toEqual(['Index', 'Index (2)', '__bhq']);
-    expect(wb.getWorksheet('Index (2)')!.getCell('A1').value).toMatchObject({ hyperlink: "#'Index'!A1" });
-    expect(wb.getWorksheet('Index (2)')!.getCell('A1').protection?.locked).toBe(false);
     const hidden = wb.getWorksheet('__bhq')!;
     expect([hidden.getCell('A2').value, hidden.getCell('B2').value]).toEqual(['index', 'Index']);
   });
