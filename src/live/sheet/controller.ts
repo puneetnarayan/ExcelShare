@@ -361,6 +361,7 @@ export class SheetController {
     });
     this.univer = univer;
     this.api = univerAPI;
+    this.marksId = core.IMarkSelectionService;
     // When the grid is really drawn (Univer's lifecycle: Rendered = 2 = first-time rendering done, Steady = 3 = all lazy tasks done), for the load-time log.
     try {
       (univerAPI as any).addEvent((univerAPI as any).Event.LifeCycleChanged, (p: { stage?: number }) => {
@@ -443,6 +444,7 @@ export class SheetController {
     this.disposers = [];
     for (const d of [...this.guideDisposers, ...this.touchedDisposers]) d.dispose();
     clearTimeout(this.guideTimer);
+    clearTimeout(this.frozenLinesTimer);
     clearTimeout(this.touchedTimer);
     try {
       this.univer?.dispose();
@@ -1552,6 +1554,31 @@ export class SheetController {
   }
   private touchedDisposers: { dispose(): void }[] = [];
   private touchedStaticSig = '';
+  private marksId: any;
+  private marks: any;
+  private frozenLinesTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Univer removes every highlight shape, ours included, when a cell is copied or its editor opens or closes. The bold lines of the frozen
+   * area are such shapes: they are drawn again right after. (Univer's service exists only once the grid is drawn, so this is set up
+   * together with the first lines.)
+   */
+  private keepFrozenLines() {
+    if (this.marks) return;
+    try {
+      const marks = (this.univer as any).__getInjector().get(this.marksId);
+      this.marks = marks;
+      const removeAll = marks.removeAllShapes.bind(marks);
+      marks.removeAllShapes = () => {
+        removeAll();
+        if (this.destroyed || !this.touchedDisposers.length) return;
+        this.touchedStaticSig = '';
+        clearTimeout(this.frozenLinesTimer);
+        this.frozenLinesTimer = setTimeout(() => this.paintTouched(), 0);
+      };
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('frozen lines are not kept', err);
+    }
+  }
   private touchedSheet = '';
   /** A vendor (not the Admin looking at the vendor's workbook) sees only the master's yellow changes, not the tints of their own work. */
   private hideVendorTints = true;
@@ -2309,7 +2336,6 @@ export class SheetController {
       const id = fSheet.getSheetId();
       if (id === INDEX_SHEET_ID) return;
       const data = this.sheetData(id);
-      const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
       if (id !== this.touchedSheet) {
         for (const d of this.touchedDisposers) d.dispose();
         this.touchedDisposers = [];
@@ -2327,11 +2353,8 @@ export class SheetController {
         this.touchedDisposers = [];
         this.touchedStaticSig = sig;
         if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
-        if (frozenCols > 0) {
-          // Same shade as the frozen rows: the boundary line spans the full height, the shade only the part below the frozen rows (no double shading in the corner).
-          this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: 'rgba(0, 0, 0, 0)' }));
-          if (data.rowCount > frozenRows) this.touchedDisposers.push(fSheet.getRange(frozenRows, 0, data.rowCount - frozenRows, frozenCols).highlight({ ...none, fill: shade }));
-        }
+        if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: shade }));
+        if (this.touchedDisposers.length) this.keepFrozenLines();
       }
       const wantCells: Tint[] = [];
       if (this.showChanges || this.o.mode !== 'admin') {
