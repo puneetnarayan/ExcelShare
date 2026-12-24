@@ -129,9 +129,14 @@ export async function storageReport(db: Database, env: NodeJS.ProcessEnv = proce
 const GIB = 1024 ** 3;
 const NEON_API = 'https://console.neon.tech/api/v2';
 const CAPACITY_CACHE_MS = 60_000;
+/** Projects read at the same time (three calls each). */
+const CAPACITY_PARALLEL = 8;
 let capacityCache: { at: number; key: string; value: NeonCapacity } | null = null;
+/** A reading that is still running: the pages and the side panel that ask at the same moment share it. */
+let capacityPending: { key: string; fetchImpl: typeof fetch; result: Promise<NeonCapacity> } | null = null;
 export function resetNeonCapacityCache(): void {
   capacityCache = null;
+  capacityPending = null;
 }
 
 function limits(env: NodeJS.ProcessEnv) {
@@ -158,6 +163,18 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
   // A key is one token. A value with spaces or line breaks was pasted wrongly (and would be echoed by the HTTP library's error), so it is never sent.
   if (/\s/.test(key)) return { ...base, configured: true, error: 'NEON_API_KEY is not a single key (it contains spaces or line breaks). Paste only the API key.' };
   if (capacityCache && capacityCache.key === key && Date.now() - capacityCache.at < CAPACITY_CACHE_MS) return capacityCache.value;
+  if (capacityPending?.key === key && capacityPending.fetchImpl === fetchImpl) return capacityPending.result;
+  const pending = { key, fetchImpl, result: readCapacity(env, key, base, fetchImpl) };
+  capacityPending = pending;
+  try {
+    return await pending.result;
+  } finally {
+    if (capacityPending === pending) capacityPending = null;
+  }
+}
+
+/** Asks Neon. Its API answers per project and per subject, so many calls are needed: they go out together instead of one after the other. */
+async function readCapacity(env: NodeJS.ProcessEnv, key: string, base: NeonCapacity, fetchImpl: typeof fetch): Promise<NeonCapacity> {
   const get = async <T>(path: string): Promise<T> => {
     const res = await fetchImpl(`${NEON_API}${path}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(`Neon API responded ${res.status}`);
@@ -166,38 +183,31 @@ export async function neonCapacity(env: NodeJS.ProcessEnv = process.env, fetchIm
   try {
     const org = env.NEON_ORG_ID?.trim();
     const list = await get<{ projects?: { id: string; name: string; proxy_host?: string }[] }>(`/projects?limit=100${org ? `&org_id=${encodeURIComponent(org)}` : ''}`);
-    const projects: NeonProjectUsage[] = [];
     const items = list.projects ?? [];
     // This app's own database: the endpoint id in DATABASE_URL (ep-xxxx, the "-pooler" suffix removed) belongs to exactly one project.
     const ownEndpoint = /(ep-[a-z0-9-]+?)(?:-pooler)?\./.exec(env.DATABASE_URL ?? '')?.[1] ?? null;
-    for (let i = 0; i < items.length; i += 5) {
-      const chunk = await Promise.all(
-        items.slice(i, i + 5).map(async (p) => {
-          const id = encodeURIComponent(p.id);
-          const b = await get<{ branches?: { logical_size?: number | null }[] }>(`/projects/${id}/branches`);
-          const branches = b.branches ?? [];
-          // The list leaves out this month's transfer and compute; the single-project record has them (null if Neon does not send them).
-          const detail = await get<{ project?: { data_transfer_bytes?: number; compute_time_seconds?: number; consumption_period_end?: string } }>(`/projects/${id}`).then((d) => d.project, () => undefined);
-          let current = false;
-          if (ownEndpoint) {
-            const eps = await get<{ endpoints?: { id: string }[] }>(`/projects/${id}/endpoints`).then((e) => e.endpoints ?? [], () => []);
-            current = eps.some((e) => e.id === ownEndpoint);
-          }
-          return {
-            id: p.id,
-            name: p.name,
-            usedBytes: branches.reduce((s, x) => s + (x.logical_size ?? 0), 0),
-            limitBytes: perProject,
-            branches: branches.length,
-            transferBytes: typeof detail?.data_transfer_bytes === 'number' ? detail.data_transfer_bytes : null,
-            computeSeconds: typeof detail?.compute_time_seconds === 'number' ? detail.compute_time_seconds : null,
-            resetsAt: typeof detail?.consumption_period_end === 'string' ? detail.consumption_period_end : null,
-            current,
-          };
-        }),
-      );
-      projects.push(...chunk);
-    }
+    const projects: NeonProjectUsage[] = [];
+    const read = async (p: { id: string; name: string }): Promise<NeonProjectUsage> => {
+      const id = encodeURIComponent(p.id);
+      const [branches, detail, endpoints] = await Promise.all([
+        get<{ branches?: { logical_size?: number | null }[] }>(`/projects/${id}/branches`).then((b) => b.branches ?? []),
+        // The list leaves out this month's transfer and compute; the single-project record has them (null if Neon does not send them).
+        get<{ project?: { data_transfer_bytes?: number; compute_time_seconds?: number; consumption_period_end?: string } }>(`/projects/${id}`).then((d) => d.project, () => undefined),
+        ownEndpoint ? get<{ endpoints?: { id: string }[] }>(`/projects/${id}/endpoints`).then((e) => e.endpoints ?? [], () => []) : [],
+      ]);
+      return {
+        id: p.id,
+        name: p.name,
+        usedBytes: branches.reduce((s, x) => s + (x.logical_size ?? 0), 0),
+        limitBytes: base.perProjectLimitBytes,
+        branches: branches.length,
+        transferBytes: typeof detail?.data_transfer_bytes === 'number' ? detail.data_transfer_bytes : null,
+        computeSeconds: typeof detail?.compute_time_seconds === 'number' ? detail.compute_time_seconds : null,
+        resetsAt: typeof detail?.consumption_period_end === 'string' ? detail.consumption_period_end : null,
+        current: endpoints.some((e) => e.id === ownEndpoint),
+      };
+    };
+    for (let i = 0; i < items.length; i += CAPACITY_PARALLEL) projects.push(...(await Promise.all(items.slice(i, i + CAPACITY_PARALLEL).map(read))));
     projects.sort((a, b) => b.usedBytes - a.usedBytes);
     const value: NeonCapacity = { ...base, configured: true, projects, usedBytes: projects.reduce((s, p) => s + p.usedBytes, 0), fetchedAt: new Date().toISOString() };
     capacityCache = { at: Date.now(), key, value };

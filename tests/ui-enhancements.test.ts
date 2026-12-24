@@ -213,6 +213,23 @@ describe('Neon capacity (all projects in the account)', () => {
     expect(p2).toMatchObject({ current: false, transferBytes: null, computeSeconds: null });
     expect(r).toMatchObject({ transferLimitBytes: 5 * 1024 ** 3, computeLimitSeconds: 100 * 3600, projectsLimit: 100 });
   });
+  it('asks for everything about the projects at once, and callers at the same moment share one reading', async () => {
+    resetNeonCapacityCache();
+    const calls: string[] = [];
+    let open = 0;
+    let most = 0;
+    const slow = (async (url: string, init: any) => {
+      most = Math.max(most, ++open);
+      await new Promise((r) => setTimeout(r, 20));
+      open--;
+      return fakeFetch(calls)(url, init);
+    }) as unknown as typeof fetch;
+    const env = { NEON_API_KEY: 'k-shared', DATABASE_URL: 'postgres://u:p@ep-mine-123-pooler.c-5.ap-southeast-1.aws.neon.tech/db' };
+    const [a, b] = await Promise.all([neonCapacity(env, slow), neonCapacity(env, slow)]);
+    expect(a).toEqual(b);
+    expect(calls).toHaveLength(7); // the list, then three calls for each of the two projects
+    expect(most).toBe(6);
+  });
   it('a key with line breaks is rejected without being sent or shown', async () => {
     const calls: string[] = [];
     const r = await neonCapacity({ NEON_API_KEY: 'nak_secret\nAWS_SECRET=zzz' }, fakeFetch(calls));
