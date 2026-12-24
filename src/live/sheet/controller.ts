@@ -1559,10 +1559,10 @@ export class SheetController {
   private frozenLinesTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Univer removes every highlight shape, ours included, when a cell is copied or its editor opens or closes. The bold lines of the frozen
-   * area are such shapes: they are drawn again right after. (Univer's service exists only once the grid is drawn, so this is set up
-   * together with the first lines.)
+   * area and the tint of the active row and column are such shapes: they are drawn again right after. (Univer's service exists only once
+   * the grid is drawn, so this is set up together with the first of them.)
    */
-  private keepFrozenLines() {
+  private keepShapes() {
     if (this.marks) return;
     try {
       const marks = (this.univer as any).__getInjector().get(this.marksId);
@@ -1570,13 +1570,18 @@ export class SheetController {
       const removeAll = marks.removeAllShapes.bind(marks);
       marks.removeAllShapes = () => {
         removeAll();
-        if (this.destroyed || !this.touchedDisposers.length) return;
+        if (this.destroyed) return;
+        if (this.guideKey) {
+          this.guideKey = '';
+          this.scheduleGuides();
+        }
+        if (!this.touchedDisposers.length) return;
         this.touchedStaticSig = '';
         clearTimeout(this.frozenLinesTimer);
         this.frozenLinesTimer = setTimeout(() => this.paintTouched(), 0);
       };
     } catch (err) {
-      if (import.meta.env.DEV) console.error('frozen lines are not kept', err);
+      if (import.meta.env.DEV) console.error('highlights are not kept', err);
     }
   }
   private touchedSheet = '';
@@ -2225,6 +2230,7 @@ export class SheetController {
       // The view stays on the sheet the search was started in, whichever sheet was just filtered.
       this.stayOn(start);
       this.filterHidden.set(id, hidden);
+      this.scheduleGuides();
       return matches;
     };
     const first = ids[0] ? apply(ids[0]) : 0;
@@ -2268,6 +2274,11 @@ export class SheetController {
       this.guideKey = key;
       if (!cell) return;
       const data = this.sheetData(fSheet.getSheetId());
+      // A filter that hides every row makes Univer select the row after the last one (until rows are shown again): nothing to highlight.
+      if (cell.actualRow >= data.rowCount || cell.actualColumn >= data.columnCount) {
+        this.guideKey = '';
+        return;
+      }
       const none = { stroke: 'rgba(0,0,0,0)', strokeWidth: 0 };
       const rowRange = fSheet.getRange(cell.actualRow, 0, 1, data.columnCount);
       const colRange = fSheet.getRange(0, cell.actualColumn, data.rowCount, 1);
@@ -2275,6 +2286,7 @@ export class SheetController {
       this.guideDisposers.push(rowRange.highlight({ ...none, fill: 'rgba(147, 197, 253, 0.16)' }));
       this.guideDisposers.push(colRange.highlight({ ...none, fill: 'rgba(147, 197, 253, 0.16)' }));
       this.guideDisposers.push(cellRange.highlight({ ...none, fill: 'rgba(129, 140, 248, 0.22)' }));
+      this.keepShapes();
     } catch (err) {
       if (import.meta.env.DEV) console.error('guide paint failed', err);
     }
@@ -2354,7 +2366,7 @@ export class SheetController {
         this.touchedStaticSig = sig;
         if (frozenRows > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, frozenRows, Math.max(1, data.columnCount)).highlight({ ...bold, fill: shade }));
         if (frozenCols > 0) this.touchedDisposers.push(fSheet.getRange(0, 0, Math.max(1, data.rowCount), frozenCols).highlight({ ...bold, fill: shade }));
-        if (this.touchedDisposers.length) this.keepFrozenLines();
+        if (this.touchedDisposers.length) this.keepShapes();
       }
       const wantCells: Tint[] = [];
       if (this.showChanges || this.o.mode !== 'admin') {
