@@ -107,6 +107,8 @@ import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/aud
 import { docEtag, etagMatches, jsonWithEtag, masterDocFingerprint, masterKeyOf, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
 import { networkEventsReport, usageReport } from '../services/usage.js';
 import { recordTransfer, transferReport } from '../services/transfers.js';
+import { recordActivity } from '../services/audit.js';
+import { createBackup } from '../services/backup.js';
 import { connectionsReport, flowReport, idleReport, neonCapacity, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, revokeAssignment, setAssignmentCc, setAssignmentFrozen, setAssignmentUsers } from '../services/assignments.js';
 import { addReviewColumn, removeReviewColumnAt, reviewColumnState, undoReviewColumn } from '../services/review-columns.js';
@@ -479,6 +481,24 @@ const storageRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, auth }) => {
       requireSuperAdmin(auth.user); // database size and Neon capacity are shared by every department
       return { ...(await storageReport(db)) };
+    },
+  }),
+});
+/** The whole database as one compressed file, made only when the super admin asks for it. A POST, so another site cannot trigger it. */
+const backupRoute = defineRoute({
+  POST: endpoint({ policy: { permission: 'reports:read' }, handler: async (c) => {
+      requireSuperAdmin(c.auth.user);
+      const { file, tables, records } = await createBackup(c.db);
+      await recordActivity(c.db, { actorUserId: c.auth.user.id, actorRole: c.auth.user.role, action: 'database.backup_downloaded', entityType: 'database', metadata: { bytes: file.length, tables, records }, ...meta(c) });
+      // Sent in pieces: the hosting platform refuses an answer above 4.5 MB in one piece.
+      let at = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(out) {
+          if (at >= file.length) return out.close();
+          out.enqueue(new Uint8Array(file.subarray(at, (at += 256 * 1024))));
+        },
+      });
+      return new Response(body, { headers: { 'Content-Type': 'application/gzip', 'X-Backup-Bytes': String(file.length), 'X-Backup-Records': String(records) } });
     },
   }),
 });
@@ -885,6 +905,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/reports/connections', route: connectionsRoute },
   { pattern: '/api/admin/reports/flow', route: flowRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },
+  { pattern: '/api/admin/backup', route: backupRoute },
   { pattern: '/api/admin/reports/neon-allowance', route: neonAllowanceRoute },
   { pattern: '/api/admin/reports/transfer', route: transferRoute },
   { pattern: '/api/admin/reports/network-usage', route: usageRoute },

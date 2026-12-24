@@ -82,6 +82,15 @@ results and node-postgres-style drivers already parse jsonb, so a plain stored s
 round-trip exactly (covered by `tests/database-integrity.test.ts`). Write raw SQL against
 these columns as `value->'v'`.
 
+## Full backup and restore
+* **Make one:** super admin, *Storage usage (MB)* page, "Download full backup". One gzip file (`BHQ-backup-<date>.jsonl.gz`),
+  read in a single snapshot; made only on request. Neon itself keeps a short restore history (6 hours on the free plan
+  when this was written), so download a backup before big changes and at regular intervals.
+* **Not in the file:** sign-in sessions, password hashes and the vendors' Excel file passwords.
+* **Restore:** into an EMPTY database with all migrations applied:
+  `DATABASE_URL=... ADMIN_EMAIL=... npx tsx scripts/restore-backup.ts <file>`. All or nothing; it refuses a database that
+  holds records. It prints a temporary password for that administrator, who resets the others in the app.
+
 ## Known schema gaps (intentionally deferred)
 * Column/row ordering uses integer `position`; a reorder rewrites positions. Revisit
   (fractional indexing) if reorders prove contended.

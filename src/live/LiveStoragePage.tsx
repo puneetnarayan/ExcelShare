@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { SortTh } from '@/components/ui/SortHeader';
 import { useGroupedList } from '@/components/ui/grouping';
@@ -7,7 +9,7 @@ import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
-import { useLoad } from '@/lib/use-load';
+import { errorMessage, useLoad } from '@/lib/use-load';
 import { formatDateTime } from '@shared/format-datetime';
 import { ErrorNote } from './ui';
 
@@ -113,6 +115,47 @@ function Meter({ used, limit, label }: { used: number; limit: number; label: str
   );
 }
 
+/** One click saves the whole database as a file on this computer. Nothing is read until the button is pressed. */
+function BackupCard({ readBytes }: { readBytes: number }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const { blob, records } = await adminApi.downloadBackup();
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+      const name = `BHQ-backup-${p.year}-${p.month}-${p.day}-${p.hour}${p.minute}.jsonl.gz`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setSaved(`${name} (${mb(blob.size)}, ${records.toLocaleString('en-IN')} records) was sent to your Downloads folder.`);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Full backup">
+      <div className="space-y-2 px-3 py-2 text-sm" data-testid="backup-card">
+        <p>Saves all workbooks, answers, history, pictures, vendors, users and settings as one file on this computer. Keep it somewhere safe: it holds every vendor&apos;s data.</p>
+        <Button icon={false} onClick={() => void run()} disabled={busy} data-testid="backup-download">{busy ? 'Preparing the backup…' : 'Download full backup'}</Button>
+        <div aria-live="polite">
+          {saved && <p className="text-emerald-800" data-testid="backup-saved">{saved}</p>}
+        </div>
+        <ErrorNote message={error} />
+        <p className="text-xs text-navy-500">Each backup reads roughly {mb(readBytes)} or more from Neon, which counts towards the monthly transfer allowance. Passwords (sign-in and Excel file) and open sign-in sessions are not in the file. It cannot be opened in Excel; it is restored into an empty database with scripts/restore-backup.ts.</p>
+      </div>
+    </Card>
+  );
+}
+
 /** Vendor-wise and package-wise MB consumed, plus how much of the Neon capacity (all apps in the account) is used. */
 export function LiveStoragePage() {
   const { data, error, loading } = useLoad(() => adminApi.storageReport(), []);
@@ -155,6 +198,7 @@ export function LiveStoragePage() {
             </p>
             <p className="px-3 pb-2 text-xs text-navy-500">Per-vendor and per-package figures are the stored row data (MB). Indexes, free space, users and audit logs are in the database size above but not attributed.</p>
           </Card>
+          <BackupCard readBytes={data.attributedBytes} />
           <div className="grid gap-3 lg:grid-cols-2">
             <Card title="Vendor-wise: MB consumed">
               <VendorMbTable rows={data.vendors} />

@@ -123,7 +123,27 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
   return payload as T;
 }
 
+/** A file made by the server. `X-Backup-Bytes` tells its full size, so a download that was cut off is noticed. */
+async function download(path: string): Promise<{ blob: Blob; records: number }> {
+  const failed = (message: string, status = 0, code = 'network_error') => new ApiError(status, code, message);
+  let response: Response;
+  let blob: Blob;
+  try {
+    response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'X-Page': location.pathname, 'X-Tab': TAB_ID, 'X-View': currentView() } });
+    blob = await response.blob();
+  } catch {
+    throw failed('The download was interrupted. Check your connection and try again.');
+  }
+  if (!response.ok) {
+    const payload = await blob.text().then((t) => JSON.parse(t) as { error?: { code?: string; message?: string } }).catch(() => null);
+    throw failed(payload?.error?.message ?? `Request failed (${response.status})`, response.status, payload?.error?.code ?? 'error');
+  }
+  if (blob.size !== Number(response.headers.get('X-Backup-Bytes'))) throw failed('The file arrived incomplete. Please try again.');
+  return { blob, records: Number(response.headers.get('X-Backup-Records')) };
+}
+
 export const api = {
+  download,
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body: unknown = {}, opts?: RequestOptions) => request<T>('POST', path, body, opts),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),

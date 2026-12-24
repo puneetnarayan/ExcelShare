@@ -137,6 +137,7 @@ export const adminApi = {
   usageReport: (days: number | 'all') => api.get<UsageReport>(`/api/admin/reports/network-usage?days=${days}`),
   networkEvents: (days: number | 'all') => api.get<NetworkEventsReport>(`/api/admin/reports/network-events?days=${days}`),
   transferReport: () => api.get<TransferReport>('/api/admin/reports/transfer'),
+  downloadBackup: () => api.download('/api/admin/backup'),
   neonAllowance: () => api.get<{ neon: NeonCapacity }>('/api/admin/reports/neon-allowance'),
   storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
   assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string, userIds?: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(userIds ? { userIds } : {}), ...(changeColour ? { changeColour } : {}) }),

@@ -1,9 +1,10 @@
+import { gunzipSync } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database, OpenDatabase } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { resolveRoute } from '../server/routes/index.js';
-import { ADMIN_PASSWORD, createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
+import { ADMIN_PASSWORD, VENDOR_PASSWORD, createTestDb, seedBasics, seedWorkbookGraph } from './helpers/test-db.js';
 
 const ORIGIN = 'https://bhq.example.test';
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -84,6 +85,23 @@ describe('departments', () => {
     expect(dash.body.masterWorkbooks.total).toBe(0);
     const search = await call('GET', '/api/admin/search?q=ABB', storesCookie);
     expect(search.body.hits).toHaveLength(0);
+  });
+
+  it('only the super admin can download a full backup, and it is logged', async () => {
+    const ask = async (cookie: string, origin = ORIGIN) => {
+      const hit = resolveRoute('/api/admin/backup')!;
+      return hit.route.handle(new Request(`${ORIGIN}/api/admin/backup`, { method: 'POST', headers: { host: 'bhq.example.test', origin, 'x-forwarded-proto': 'https', cookie } }), openDb, hit.params);
+    };
+    expect((await ask('')).status).toBe(401);
+    expect((await ask(storesCookie)).status).toBe(403);
+    expect((await ask((await login('user@abb.example.test', VENDOR_PASSWORD)).cookie)).status).toBe(403);
+    expect((await ask(superCookie, 'https://elsewhere.example')).status).toBe(403);
+    const res = await ask(superCookie);
+    expect(res.status).toBe(200);
+    const file = Buffer.from(await res.arrayBuffer());
+    expect(file.length).toBe(Number(res.headers.get('x-backup-bytes')));
+    expect(JSON.parse(gunzipSync(file).toString().split('\n')[0]!)).toMatchObject({ kind: 'bhq-full-backup' });
+    expect(await db.select().from(s.activityLogs).where(eq(s.activityLogs.action, 'database.backup_downloaded'))).toHaveLength(1);
   });
 
   it('the super admin switches departments with the x-department-id header', async () => {
