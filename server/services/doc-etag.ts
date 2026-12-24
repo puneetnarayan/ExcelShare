@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
+import { DOC_FORMAT } from './doc-format.js';
 
 /**
  * Cheap "has this worksheet document changed?" check. The browser keeps the last document it received together with an ETag; on the next
  * open it asks the server, which computes this fingerprint with ONE small query (a few numbers, no cell data leaves the database) and
  * answers "304 unchanged" when it matches. Only when something changed is the whole document built and sent.
  *
- * The fingerprint covers every table a document is built from. To stay safe against a table that was missed, it also contains the
- * deployed version (a new release always sends fresh documents) and the current hour (a stale copy can live for at most one hour).
+ * The fingerprint covers every table a document is built from, plus the version of the code that builds documents (DOC_FORMAT: a release
+ * that does not change that code keeps the saved copies). As a last safety net it also contains the current week.
  * Any failure (for example a table that a migration has not created yet) means "no fingerprint": the document is simply sent.
  */
-const HOUR_MS = 3_600_000;
-const BUILD = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLOYMENT_ID ?? 'dev';
+const WEEK_MS = 7 * 86_400_000;
 
 const num = (x: unknown) => (x === null || x === undefined ? '' : String(x));
 
@@ -41,7 +41,7 @@ export async function masterDocFingerprint(db: Database, sheetId: string): Promi
   return one(db, sql`select ${masterPart(sheetId)}`);
 }
 
-/** The same plus everything that makes up one vendor's copy (vendor workbook, assignment, answers, removals, submissions, history). */
+/** The same plus everything that makes up one vendor's copy (vendor workbook, assignment, answers, removals, submissions, history), and the Config settings and Admin accounts its dates and locked answers depend on. */
 export async function vendorDocFingerprint(db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<string | null> {
   return one(
     db,
@@ -53,15 +53,17 @@ export async function vendorDocFingerprint(db: Database, vendorWorkbookId: strin
       (select concat_ws(':', count(*), coalesce(sum(r.version), 0), max(r.updated_at)) from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id where vs.vendor_workbook_id = ${vendorWorkbookId} and vs.master_sheet_id = ${masterSheetId}) as resp,
       (select concat_ws(':', count(*), max(created_at)) from vendor_workbook_removals where vendor_workbook_id = ${vendorWorkbookId} and master_sheet_id = ${masterSheetId}) as removals,
       (select md5(coalesce(string_agg(s::text, '' order by s.round_number), '')) from submissions s where s.vendor_workbook_id = ${vendorWorkbookId}) as subs,
-      (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.vendor_workbook_id = ${vendorWorkbookId} and h.sheet_id = ${masterSheetId}) as vhist`,
+      (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.vendor_workbook_id = ${vendorWorkbookId} and h.sheet_id = ${masterSheetId}) as vhist,
+      (select md5(coalesce(string_agg(a::text, '' order by a.key), '')) from app_settings a where a.key = 'app') as settings,
+      (select md5(coalesce(string_agg(u.id::text, '' order by u.id), '')) from users u where u.role = 'ADMIN') as admins`,
   );
 }
 
-/** The ETag: the fingerprint, who is asking (documents differ by role), what kind of document it is, the release and the hour. */
+/** The ETag: the fingerprint, who is asking (documents differ by role), what kind of document it is, the document format and the week. */
 export function docEtag(fingerprint: string | null, parts: { kind: string; userId: string; role: string; sheetId: string; vendorWorkbookId?: string }, now: number = Date.now()): string | null {
   if (!fingerprint) return null;
   const h = createHash('sha256')
-    .update([fingerprint, parts.kind, parts.userId, parts.role, parts.sheetId, parts.vendorWorkbookId ?? '', BUILD, Math.floor(now / HOUR_MS)].join('\u0000'))
+    .update([fingerprint, parts.kind, parts.userId, parts.role, parts.sheetId, parts.vendorWorkbookId ?? '', DOC_FORMAT, Math.floor(now / WEEK_MS)].join('\u0000'))
     .digest('hex')
     .slice(0, 32);
   return `"${h}"`;

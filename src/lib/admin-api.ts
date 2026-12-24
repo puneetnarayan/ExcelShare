@@ -1,6 +1,6 @@
 import type { AppSettings } from '@shared/schemas/settings';
 import type { MoveSheetImageInput, UploadSheetImageInput } from '@shared/sheet-images';
-import type { ConnectionsReport, FlowReport, NetworkEventsReport, IdleReport, StorageReport, TransferReport, UsageReport } from '@shared/schemas/reports';
+import type { ConnectionsReport, FlowReport, NeonCapacity, NetworkEventsReport, IdleReport, StorageReport, TransferReport, UsageReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignableUser, AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
 import type {
@@ -137,6 +137,7 @@ export const adminApi = {
   usageReport: (days: number | 'all') => api.get<UsageReport>(`/api/admin/reports/network-usage?days=${days}`),
   networkEvents: (days: number | 'all') => api.get<NetworkEventsReport>(`/api/admin/reports/network-events?days=${days}`),
   transferReport: () => api.get<TransferReport>('/api/admin/reports/transfer'),
+  neonAllowance: () => api.get<{ neon: NeonCapacity }>('/api/admin/reports/neon-allowance'),
   storageReport: () => api.get<StorageReport>('/api/admin/reports/storage'),
   assignVendors: (workbookId: string, vendorIds: string[], changeColour?: string, userIds?: string[]) => api.post<AssignVendorsResult>(`/api/admin/master-workbooks/${workbookId}/assignments`, { vendorIds, ...(userIds ? { userIds } : {}), ...(changeColour ? { changeColour } : {}) }),
   getExcelPassword: (vendorWorkbookId: string) => api.get<{ password: string | null }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/excel-password`),

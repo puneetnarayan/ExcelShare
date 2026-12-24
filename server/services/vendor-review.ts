@@ -2,13 +2,13 @@ import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { ensureReviewColumn } from './review-columns.js';
 import { compareWorkbook } from './comparison.js';
 import { overlayWorkDates } from './work-dates.js';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { effectiveCellAccess, type CellSettings, type SaveVendorResponsesInput, type VendorSheetDocument, type VendorCell } from '../../shared/sheet-document.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { AdminVendorWorkbookDetail, ReviewInput, SubmissionHistoryItem } from '../../shared/schemas/review.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
-import { cellChangeHistory, masterWorkbooks, procurementCategories, vendorAssignments, submissions, users, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
+import { masterWorkbooks, procurementCategories, vendorAssignments, submissions, users, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
 import { conflict, notFound } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
@@ -87,7 +87,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
   const wb = await loadWorkbook(db, vendorWorkbookId);
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
   const master = await withoutRemovals(db, wb.id, masterSheetId, await getSheetDocument(db, masterSheetId));
-  const responses = (await db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))).filter((r) => !isHeadingEcho(r.value)); // a saved column title is not content
+  const responses = (await db.select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version }).from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))).filter((r) => !isHeadingEcho(r.value)); // a saved column title is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
@@ -127,22 +127,22 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
   }
   // Cells the vendor wrote or changed since the Admin's last decision (or since allotment): last writer of the cell is not the Admin.
   let since = wb.createdAt;
-  for (const sub of await db.select().from(submissions).where(eq(submissions.vendorWorkbookId, wb.id))) for (const d of [sub.reviewedAt, sub.reopenedAt]) if (d && d > since) since = d;
+  for (const sub of await db.select({ reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, wb.id))) for (const d of [sub.reviewedAt, sub.reopenedAt]) if (d && d > since) since = d;
   const rowIdx = new Map(rows.map((r, i) => [r.id, i]));
   const colIdx = new Map(columns.map((c, i) => [c.id, i]));
-  const last = new Map<string, { vendor: boolean; at: Date }>();
-  const hist = await db
-    .select({ row: cellChangeHistory.rowId, col: cellChangeHistory.columnId, role: cellChangeHistory.changedByRole, at: cellChangeHistory.createdAt })
-    .from(cellChangeHistory)
-    .where(and(eq(cellChangeHistory.scope, 'VENDOR'), eq(cellChangeHistory.vendorWorkbookId, wb.id)))
-    .orderBy(asc(cellChangeHistory.createdAt), asc(cellChangeHistory.id));
-  for (const h of hist) last.set(`${h.row}|${h.col}`, { vendor: h.role !== 'ADMIN', at: h.at });
+  // The database picks the last entry of each cell of THIS worksheet and sends only the cells to mark (the whole workbook's history used to be read for every worksheet).
+  const marked = (await db.execute(sql`
+    select row_id, column_id from (
+      select distinct on (row_id, column_id) row_id, column_id, changed_by_role, created_at
+        from cell_change_history
+       where vendor_workbook_id = ${wb.id} and scope = 'VENDOR' and sheet_id = ${masterSheetId}
+       order by row_id, column_id, created_at desc, id desc) h
+     where changed_by_role is distinct from 'ADMIN' and date_trunc('milliseconds', created_at) > ${since.toISOString()}::timestamptz
+     order by created_at`)) as unknown as { rows: { row_id: string; column_id: string }[] };
   const edited: { r: number; c: number }[] = [];
-  for (const [k, v] of last) {
-    if (!v.vendor || v.at <= since) continue;
-    const [rid, cid] = k.split('|') as [string, string];
-    const r = rowIdx.get(rid);
-    const c = colIdx.get(cid);
+  for (const m of marked.rows) {
+    const r = rowIdx.get(m.row_id);
+    const c = colIdx.get(m.column_id);
     if (r !== undefined && c !== undefined) edited.push({ r, c });
   }
   const [assignment] = await db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1);

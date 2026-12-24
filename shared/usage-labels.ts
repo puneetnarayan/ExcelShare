@@ -39,6 +39,7 @@ const LABELS: ReadonlyArray<readonly [string, RegExp, string]> = [
   ['GET', /^\/api\/admin\/reports\/connections$/, 'Package connections data'],
   ['GET', /^\/api\/admin\/reports\/idle$/, 'Time untouched data'],
   ['GET', /^\/api\/admin\/reports\/storage$/, 'Storage usage report'],
+  ['GET', /^\/api\/admin\/reports\/neon-allowance$/, 'Neon allowances (side panel)'],
   ['GET', /^\/api\/admin\/reports\/transfer$/, 'Network transfer report'],
   ['GET', /^\/api\/admin\/reports\/network-usage$/, 'Network usage by action (this page)'],
   ['GET', /^\/api\/admin\/reports\/network-events$/, 'Network graph / usage by browser tab (these pages)'],

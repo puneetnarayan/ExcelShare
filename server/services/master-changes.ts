@@ -1,6 +1,6 @@
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { cellChangeHistory, schemaVersions } from '../db/schema/index.js';
+import { schemaVersions } from '../db/schema/index.js';
 
 export interface CellChange {
   sheetId: string;
@@ -11,8 +11,6 @@ export interface CellChange {
   newValue: unknown;
   newFormula: string | null;
 }
-
-const same = (a: unknown, af: string | null, b: unknown, bf: string | null) => JSON.stringify([a ?? null, af ?? null]) === JSON.stringify([b ?? null, bf ?? null]);
 
 /** When version 1 of the master was published (the first data any vendor could have received); null if never recorded. */
 export async function firstPublishedAt(db: Database, masterWorkbookId: string): Promise<Date | null> {
@@ -31,21 +29,29 @@ export async function publishedAtOf(db: Database, masterWorkbookId: string, vers
  * A cell edited and then edited back is not a change. Style-only edits are not recorded in the history at all.
  */
 export async function netChangesSince(db: Database, masterWorkbookId: string, since: Date, sheetId?: string): Promise<CellChange[]> {
-  const rows = await db
-    .select()
-    .from(cellChangeHistory)
-    .where(and(eq(cellChangeHistory.masterWorkbookId, masterWorkbookId), eq(cellChangeHistory.scope, 'MASTER'), gt(cellChangeHistory.createdAt, since), ...(sheetId ? [eq(cellChangeHistory.sheetId, sheetId)] : [])))
-    .orderBy(asc(cellChangeHistory.createdAt), asc(cellChangeHistory.id));
-  const byCell = new Map<string, CellChange>();
-  for (const r of rows) {
-    const key = `${r.sheetId}|${r.rowId}|${r.columnId}`;
-    const cur = byCell.get(key);
-    if (cur) {
-      cur.newValue = r.newValue;
-      cur.newFormula = r.newFormula;
-    } else {
-      byCell.set(key, { sheetId: r.sheetId, rowId: r.rowId, columnId: r.columnId, oldValue: r.oldValue, oldFormula: r.oldFormula, newValue: r.newValue, newFormula: r.newFormula });
-    }
-  }
-  return [...byCell.values()].filter((c) => !same(c.oldValue, c.oldFormula, c.newValue, c.newFormula));
+  // The database pairs the first and the last entry of each cell and sends only the cells that really differ (the history itself is long).
+  const val = (column: string) => sql.raw(`coalesce(${column}->'v', 'null'::jsonb)`);
+  const res = (await db.execute(sql`
+    with h as (
+      select sheet_id, row_id, column_id, old_value, old_formula, new_value, new_formula, created_at, id,
+             row_number() over (partition by sheet_id, row_id, column_id order by created_at, id) as first_n,
+             row_number() over (partition by sheet_id, row_id, column_id order by created_at desc, id desc) as last_n
+        from cell_change_history
+       where master_workbook_id = ${masterWorkbookId} and scope = 'MASTER' and created_at > ${since.toISOString()}::timestamptz ${sheetId ? sql`and sheet_id = ${sheetId}` : sql``}
+    )
+    select a.sheet_id, a.row_id, a.column_id, a.old_value, a.old_formula, z.new_value, z.new_formula
+      from h a
+      join h z on z.sheet_id = a.sheet_id and z.row_id = a.row_id and z.column_id = a.column_id and z.last_n = 1
+     where a.first_n = 1 and (${val('a.old_value')} <> ${val('z.new_value')} or a.old_formula is distinct from z.new_formula)
+     order by a.created_at, a.id`)) as unknown as { rows: Record<string, unknown>[] };
+  const scalar = (raw: unknown): unknown => ((typeof raw === 'string' ? JSON.parse(raw) : raw) as { v?: unknown } | null)?.v ?? null;
+  return res.rows.map((r) => ({
+    sheetId: String(r.sheet_id),
+    rowId: String(r.row_id),
+    columnId: String(r.column_id),
+    oldValue: scalar(r.old_value),
+    oldFormula: (r.old_formula as string | null) ?? null,
+    newValue: scalar(r.new_value),
+    newFormula: (r.new_formula as string | null) ?? null,
+  }));
 }

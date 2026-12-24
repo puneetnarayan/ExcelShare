@@ -93,7 +93,7 @@ export function StatusBar({ open = true }: { open?: boolean }) {
       // Total storage this database may use (the plan limit per project; NEON_PROJECT_LIMIT_GB overrides it). Admin only.
       if (!planAsked.current) {
         planAsked.current = true;
-        void adminApi.storageReport().then((r) => { setPlanBytes(r.neon.perProjectLimitBytes); setNeon(r.neon); }).catch(() => undefined);
+        void adminApi.neonAllowance().then((r) => { setPlanBytes(r.neon.perProjectLimitBytes); setNeon(r.neon); }).catch(() => undefined);
       }
     } catch {
       setView({ kind: 'down', lastOk: lastOk.current });

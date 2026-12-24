@@ -107,7 +107,7 @@ import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/aud
 import { docEtag, etagMatches, jsonWithEtag, masterDocFingerprint, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
 import { networkEventsReport, usageReport } from '../services/usage.js';
 import { recordTransfer, transferReport } from '../services/transfers.js';
-import { connectionsReport, flowReport, idleReport, storageReport } from '../services/reports.js';
+import { connectionsReport, flowReport, idleReport, neonCapacity, storageReport } from '../services/reports.js';
 import { assignVendors, getAssignments, revokeAssignment, setAssignmentCc, setAssignmentFrozen, setAssignmentUsers } from '../services/assignments.js';
 import { addReviewColumn, removeReviewColumnAt, reviewColumnState, undoReviewColumn } from '../services/review-columns.js';
 import { getAdminVendorSheetDocument, getAdminVendorWorkbook, reviewVendorWorkbook, saveAdminVendorResponses, setSubmissionDate } from '../services/vendor-review.js';
@@ -479,6 +479,14 @@ const storageRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, auth }) => {
       requireSuperAdmin(auth.user); // database size and Neon capacity are shared by every department
       return { ...(await storageReport(db)) };
+    },
+  }),
+});
+/** Only the plan allowances for the side panel (asked on every page load): Neon's own API, without reading the size of every table. */
+const neonAllowanceRoute = defineRoute({
+  GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ auth }) => {
+      requireSuperAdmin(auth.user);
+      return { neon: await neonCapacity() };
     },
   }),
 });
@@ -874,6 +882,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/reports/connections', route: connectionsRoute },
   { pattern: '/api/admin/reports/flow', route: flowRoute },
   { pattern: '/api/admin/reports/storage', route: storageRoute },
+  { pattern: '/api/admin/reports/neon-allowance', route: neonAllowanceRoute },
   { pattern: '/api/admin/reports/transfer', route: transferRoute },
   { pattern: '/api/admin/reports/network-usage', route: usageRoute },
   { pattern: '/api/admin/reports/network-events', route: networkEventsRoute },

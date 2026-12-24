@@ -135,6 +135,7 @@ describe('departments', () => {
     expect((await call('GET', '/api/admin/departments', superCookie)).body.departments.length).toBeGreaterThanOrEqual(2);
     // the shared storage report is for the super admin only
     expect((await call('GET', '/api/admin/reports/storage', storesCookie)).status).toBe(403);
+    expect((await call('GET', '/api/admin/reports/neon-allowance', storesCookie)).status).toBe(403);
   });
 
   it('archiving a department locks its administrators out', async () => {

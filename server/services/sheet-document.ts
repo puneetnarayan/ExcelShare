@@ -71,6 +71,45 @@ export function parseSheetConfig(raw: unknown): SheetConfig {
 const latest = (a: Date, b: Date | undefined): Date => (b && b > a ? b : a);
 
 // ================================================================== load
+type RawCell = [column: number, value: { v?: CellScalar } | null, formula: string | null, style: number | null, settings: Record<string, unknown> | null];
+interface RawCells {
+  /** Column ids; a cell names its column by its place in this list (from 1). */
+  cols: string[];
+  /** Each different style once; a cell names it by its place in this list (from 1). */
+  styles: Record<string, unknown>[];
+  /** [row id, its cells] - rows without a cell that holds anything are left out. */
+  rows: [string, RawCell[]][];
+  /** [id, newest edit of any cell in it] for the columns and the rows. */
+  colAt: [string, string][];
+  rowAt: [string, string][];
+}
+/**
+ * All cells of a worksheet as ONE compact result. Reading the table row by row repeats three ids and the whole formatting for every
+ * cell (thousands of cells share a handful of styles), which made up most of the data the database had to send for one worksheet.
+ */
+async function loadCells(db: Database, sheetId: string): Promise<RawCells> {
+  const res = (await db.execute(sql`
+    with c as (select row_id, column_id, value, formula, style, settings, updated_at from master_cells where sheet_id = ${sheetId}),
+    cols as (select id, row_number() over (order by position, created_at, id) as n from master_columns where sheet_id = ${sheetId} and archived_at is null),
+    styles as (select style, row_number() over (order by style) as n from (select distinct style from c where style <> '{}'::jsonb) d),
+    kept as (
+      select c.row_id, cols.n as col, json_build_array(cols.n, c.value, c.formula, styles.n, nullif(c.settings, '{}'::jsonb)) as cell
+        from c
+        join cols on cols.id = c.column_id
+        left join styles on styles.style = c.style
+       where styles.n is not null or c.settings <> '{}'::jsonb or coalesce(c.formula, '') <> '' or coalesce(c.value->'v', 'null'::jsonb) <> 'null'::jsonb
+    )
+    select json_build_object(
+      'cols', (select coalesce(json_agg(id order by n), '[]'::json) from cols),
+      'styles', (select coalesce(json_agg(style order by n), '[]'::json) from styles),
+      'rows', (select coalesce(json_agg(json_build_array(row_id, cells)), '[]'::json) from (select row_id, json_agg(cell order by col) as cells from kept group by row_id) r),
+      'colAt', (select coalesce(json_agg(json_build_array(column_id, at)), '[]'::json) from (select column_id, max(updated_at) as at from c group by column_id) x),
+      'rowAt', (select coalesce(json_agg(json_build_array(row_id, at)), '[]'::json) from (select row_id, max(updated_at) as at from c group by row_id) y)
+    ) as doc`)) as unknown as { rows: { doc: RawCells | string }[] };
+  const doc = res.rows[0]!.doc;
+  return typeof doc === 'string' ? (JSON.parse(doc) as RawCells) : doc;
+}
+
 export async function getSheetDocument(db: Database, sheetId: string): Promise<SheetDocument> {
   const [sheet] = await db.select().from(masterSheets).where(eq(masterSheets.id, sheetId)).limit(1);
   if (!sheet) throw notFound('Sheet not found');
@@ -81,23 +120,18 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
       .where(and(eq(masterColumns.sheetId, sheetId), isNull(masterColumns.archivedAt)))
       .orderBy(asc(masterColumns.position), asc(masterColumns.createdAt)),
     db
-      .select()
+      .select({ id: masterRows.id, height: masterRows.height, vendorEditable: masterRows.vendorEditable, isRequired: masterRows.isRequired, allowVendorDelete: masterRows.allowVendorDelete, isLocked: masterRows.isLocked, updatedAt: masterRows.updatedAt })
       .from(masterRows)
       .where(and(eq(masterRows.sheetId, sheetId), isNull(masterRows.archivedAt)))
       .orderBy(asc(masterRows.position), asc(masterRows.createdAt)),
-    db.select().from(masterCells).where(eq(masterCells.sheetId, sheetId)),
+    loadCells(db, sheetId),
   ]);
 
   const colIndex = new Map(cols.map((c, i) => [c.id, i]));
   const rowIndex = new Map(rows.map((r, i) => [r.id, i]));
   // "Changed on" for the column / row headers: the newest edit of any cell in it (or of its own settings).
-  const colChanged = new Map<string, Date>();
-  const rowChanged = new Map<string, Date>();
-  for (const cell of cells) {
-    const t = cell.updatedAt;
-    if (!(colChanged.get(cell.columnId) && colChanged.get(cell.columnId)! >= t)) colChanged.set(cell.columnId, t);
-    if (!(rowChanged.get(cell.rowId) && rowChanged.get(cell.rowId)! >= t)) rowChanged.set(cell.rowId, t);
-  }
+  const colChanged = new Map(cells.colAt.map(([id, at]) => [id, new Date(at)]));
+  const rowChanged = new Map(cells.rowAt.map(([id, at]) => [id, new Date(at)]));
 
   const columns: DocColumn[] = cols.map((c) => {
     const o = readOptions(c.options);
@@ -133,30 +167,23 @@ export async function getSheetDocument(db: Database, sheetId: string): Promise<S
     changedKind: 'changed' as const,
   }));
 
-  const styles: Record<string, Record<string, unknown>> = {};
-  const styleKeys = new Map<string, string>();
+  const styles: Record<string, Record<string, unknown>> = Object.fromEntries(cells.styles.map((style, i) => [`s${i + 1}`, style]));
   const docCells: DocCell[] = [];
-  for (const cell of cells) {
-    const r = rowIndex.get(cell.rowId);
-    const c = colIndex.get(cell.columnId);
-    if (r === undefined || c === undefined) continue; // belongs to an archived row/column
-    const settings = parseSettings(cell.settings);
-    let styleKey: string | null = null;
-    if (!isEmptyObject(cell.style)) {
-      const json = JSON.stringify(cell.style);
-      styleKey = styleKeys.get(json) ?? null;
-      if (!styleKey) {
-        styleKey = `s${styleKeys.size + 1}`;
-        styleKeys.set(json, styleKey);
-        styles[styleKey] = cell.style;
-      }
+  for (const [rowId, rowCells] of cells.rows) {
+    const r = rowIndex.get(rowId);
+    if (r === undefined) continue; // belongs to an archived row
+    for (const [col, rawValue, formula, style, rawSettings] of rowCells) {
+      const c = colIndex.get(cells.cols[col - 1]!);
+      if (c === undefined) continue;
+      const settings = parseSettings(rawSettings);
+      const v = rawValue?.v ?? null;
+      if (v === null && !formula && !style && !settings) continue;
+      const out: DocCell = { r, c, v };
+      if (formula) out.f = formula;
+      if (style) out.s = `s${style}`;
+      if (settings) out.p = settings;
+      docCells.push(out);
     }
-    if (cell.value === null && !cell.formula && !styleKey && !settings) continue;
-    const out: DocCell = { r, c, v: cell.value };
-    if (cell.formula) out.f = cell.formula;
-    if (styleKey) out.s = styleKey;
-    if (settings) out.p = settings;
-    docCells.push(out);
   }
 
   // Content changed after the first publication stays marked (bright yellow) for the Admin.

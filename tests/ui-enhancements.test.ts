@@ -139,6 +139,9 @@ describe('Cc list, connections report and storage report (API)', () => {
     expect(pkg.vendorBytes).toBeGreaterThan(2000);
     expect(pkg.bytes).toBe(pkg.masterBytes + pkg.vendorBytes);
     expect(pkg.vendors).toBe(2);
+    const light = await call('/api/admin/reports/neon-allowance', { cookie: adminCookie }); // the side panel's figures, without the table sizes
+    expect(light.status).toBe(200);
+    expect(Object.keys(light.body)).toEqual(['neon']);
     const api = await call('/api/admin/reports/storage', { cookie: adminCookie });
     expect(api.status).toBe(200);
     expect(api.body.neon.configured).toBe(false);

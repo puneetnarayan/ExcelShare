@@ -190,7 +190,7 @@ export async function getVendorSheetDocument(
   );
   changesP.catch(() => undefined);
   assignmentP.catch(() => undefined);
-  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId).then((m) => withoutRemovals(db, wb.id, masterSheetId, m)), db.select().from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
+  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId).then((m) => withoutRemovals(db, wb.id, masterSheetId, m)), db.select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version, updatedBy: vendorResponses.updatedBy }).from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
   const responses = allResponses.filter((r) => !isHeadingEcho(r.value)); // a column title that an older version saved as an answer is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown
@@ -372,11 +372,11 @@ export async function writeVendorResponses(
           settings: masterCells.settings,
         })
         .from(masterCells)
-        .where(and(eq(masterCells.sheetId, masterSheetId), inArray(masterCells.rowId, rowIds))),
+        .where(and(eq(masterCells.sheetId, masterSheetId), inArray(masterCells.rowId, rowIds), inArray(masterCells.columnId, colIds), sql`${masterCells.settings} <> '{}'::jsonb`)),
       tx
-        .select()
+        .select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version })
         .from(vendorResponses)
-        .where(and(eq(vendorResponses.vendorSheetId, vs.id), inArray(vendorResponses.masterRowId, rowIds))),
+        .where(and(eq(vendorResponses.vendorSheetId, vs.id), inArray(vendorResponses.masterRowId, rowIds), inArray(vendorResponses.masterColumnId, colIds))),
     ]);
     const rowById = new Map(rows.map((r) => [r.id, r]));
     const colById = new Map(cols.map((c) => [c.id, c]));

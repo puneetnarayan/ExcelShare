@@ -494,6 +494,15 @@ describe('unchanged documents are not sent again (ETag / 304)', () => {
     expect(again.status).toBe(304);
   });
 
+  it('a change on the Config page (it sets the dates in the headings) makes vendor worksheets download again', async () => {
+    const f = await fixture();
+    const url = `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`;
+    const first = await as(vendorCookie, url);
+    await db.insert(s.appSettings).values({ key: 'app', value: { test: 1 } }).onConflictDoUpdate({ target: s.appSettings.key, set: { value: { test: 2 }, updatedAt: new Date() } });
+    expect((await as(vendorCookie, url, 'GET', undefined, { 'if-none-match': first.etag! })).status).toBe(200);
+    await db.delete(s.appSettings).where(eq(s.appSettings.key, 'app'));
+  });
+
   it('also works through the app’s own X-Doc-Etag header (the platform may swallow If-None-Match)', async () => {
     const f = await fixture();
     const url = `/api/vendor/workbooks/${f.abbWb}/sheets/${f.sheetId}/document`;

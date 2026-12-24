@@ -10,9 +10,13 @@
     { "source": "/api/admin/:path*", "destination": "/api/admin/[...path]" },
     { "source": "/api/vendor/workbooks/:path*", "destination": "/api/vendor/[...path]" },
     { "source": "/api/vendor/images/:path*", "destination": "/api/vendor/[...path]" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ],
   "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=2592000, immutable" }]
+    },
     {
       "source": "/(.*)",
       "headers": [
