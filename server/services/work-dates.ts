@@ -1,13 +1,7 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
 import { stampText } from '../../shared/stamp.js';
 import { vendorize } from '../../shared/vendor-name.js';
-import { getSettings } from './settings.js';
 import type { DocColumn, DocRow } from '../../shared/sheet-document.js';
-import type { Database } from '../db/client.js';
-import { submissions, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
-
-/** A saved column title (older versions stored the drawn heading as an answer) is not work: it must not move any date. */
-const notHeadingEcho = sql`coalesce(${vendorResponses.value}->>'v', '') !~ E'^[^\\n]{1,80}\\ndt:'`;
+import type { WorkDates } from './vendor-copy.js';
 
 type Dated = { changedAt?: string | null; changedKind?: 'changed' | 'submitted' | null };
 
@@ -18,31 +12,11 @@ type Dated = { changedAt?: string | null; changedKind?: 'changed' | 'submitted' 
  *  - if that work was handed in, the date becomes the SUBMISSION date (the first submission made at or
  *    after the last edit) and the kind is 'submitted'. Work after the last submission stays 'changed'.
  */
-export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
-  db: Database,
-  vendorWorkbookId: string,
-  vendorSheetId: string,
-  columns: C[],
-  rows: R[],
-): Promise<{ columns: C[]; rows: R[] }> {
-  const [byCol, byRow, subs, vendorRow] = await Promise.all([
-    db
-      .select({ id: vendorResponses.masterColumnId, at: sql<string>`max(${vendorResponses.updatedAt})` })
-      .from(vendorResponses)
-      .where(and(eq(vendorResponses.vendorSheetId, vendorSheetId), notHeadingEcho))
-      .groupBy(vendorResponses.masterColumnId),
-    db
-      .select({ id: vendorResponses.masterRowId, at: sql<string>`max(${vendorResponses.updatedAt})` })
-      .from(vendorResponses)
-      .where(and(eq(vendorResponses.vendorSheetId, vendorSheetId), notHeadingEcho))
-      .groupBy(vendorResponses.masterRowId),
-    db.select({ at: submissions.submittedAt, madeAt: submissions.createdAt, reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, vendorWorkbookId)).orderBy(asc(submissions.roundNumber)),
-    db.select({ name: vendors.name }).from(vendorWorkbooks).innerJoin(vendors, eq(vendors.id, vendorWorkbooks.vendorId)).where(eq(vendorWorkbooks.id, vendorWorkbookId)).limit(1),
-  ]);
-  const vendorName = vendorRow[0]?.name ?? '';
+export function applyWorkDates<C extends DocColumn, R extends DocRow>(dates: WorkDates, columns: C[], rows: R[]): { columns: C[]; rows: R[] } {
+  const { vendorName, settings, submissions: subs } = dates;
   // A submission has two times: when it was MADE (used to tell which submission carried a piece of work) and the date it SHOWS
   // (the date the Admin typed when importing a returned Excel file, which can be days before the import wrote the answers).
-  const submitMade = subs.map((s) => ({ made: s.madeAt.getTime(), shown: s.at.getTime() }));
+  const submitMade = subs.map((s) => ({ made: s.made.getTime(), shown: s.shown.getTime() }));
   const submitDate = (from: number): number | undefined => submitMade.find((s) => s.made >= from)?.shown;
   const reviewTimes = subs.flatMap((s) => { const t = (s.reopenedAt ?? s.reviewedAt)?.getTime(); return t === undefined ? [] : [t]; }).sort((a, b) => a - b);
   const masterAt = new Map(columns.map((c) => [c.id, c.changedAt ? new Date(c.changedAt).getTime() : 0]));
@@ -56,11 +30,10 @@ export async function overlayWorkDates<C extends DocColumn, R extends DocRow>(
     const submittedAt = submitDate(w);
     return submittedAt !== undefined ? { ...item, changedAt: new Date(submittedAt).toISOString(), changedKind: 'submitted' } : { ...item, changedAt: new Date(w).toISOString(), changedKind: 'changed' };
   };
-  const colWork = new Map(byCol.map((r) => [r.id, new Date(r.at).getTime()]));
-  const rowWork = new Map(byRow.map((r) => [r.id, new Date(r.at).getTime()]));
+  const colWork = new Map(dates.columnWork.map(([id, at]) => [id, at.getTime()]));
+  const rowWork = new Map(dates.rowWork.map(([id, at]) => [id, at.getTime()]));
   // A vendor comment column's "{{date}}" is the date this vendor SUBMITTED their comments in it (the first submission after the column was added when nothing is written in it; empty until then), so a
   // column added later gets its own, later date while earlier columns keep the date they were submitted on.
-  const settings = await getSettings(db);
   const withHeaderDate = <T extends DocColumn & Dated>(c: T): T => {
     if (!/\{\{\s*date\s*\}\}/i.test(c.header) || !(c.vendorComment || c.adminReview)) return c;
     let at: number | undefined;

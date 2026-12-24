@@ -1,21 +1,21 @@
-import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { ensureReviewColumn } from './review-columns.js';
 import { compareWorkbook } from './comparison.js';
-import { overlayWorkDates } from './work-dates.js';
+import { applyWorkDates } from './work-dates.js';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { effectiveCellAccess, type CellSettings, type SaveVendorResponsesInput, type VendorSheetDocument, type VendorCell } from '../../shared/sheet-document.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { AdminVendorWorkbookDetail, ReviewInput, SubmissionHistoryItem } from '../../shared/schemas/review.js';
 import { assertTestCodeForChange } from '../config/test-records.js';
 import type { Database } from '../db/client.js';
-import { masterWorkbooks, procurementCategories, vendorAssignments, submissions, users, vendorResponses, vendorWorkbooks, vendors } from '../db/schema/index.js';
+import { masterWorkbooks, procurementCategories, submissions, users, vendorWorkbooks, vendors } from '../db/schema/index.js';
 import { conflict, notFound } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
 import { getSheetDocument } from './sheet-document.js';
-import { withoutRemovals } from './vendor-removals.js';
+import { removeFromDocument } from '../../shared/vendor-removals.js';
+import { loadVendorCopy } from './vendor-copy.js';
 import { imagesForVendor } from '../../shared/sheet-images.js';
-import { listSheetsFor, requireVendorSheet, writeVendorResponses } from './vendor-sheets.js';
+import { listSheetsFor, writeVendorResponses } from './vendor-sheets.js';
 
 /*
  * Admin side of the vendor workflow: open any vendor's workbook, edit it (including cells locked for vendors), and
@@ -84,10 +84,9 @@ export async function getAdminVendorWorkbook(db: Database, id: string): Promise<
  * spreadsheet engine and save path (cell edits keyed by row and column id) are used.
  */
 export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId: string, masterSheetId: string, masterKey?: string | null): Promise<VendorSheetDocument> {
-  const wb = await loadWorkbook(db, vendorWorkbookId);
-  const vs = await requireVendorSheet(db, wb.id, masterSheetId);
-  const master = await withoutRemovals(db, wb.id, masterSheetId, await getSheetDocument(db, masterSheetId, masterKey));
-  const responses = (await db.select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version }).from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))).filter((r) => !isHeadingEcho(r.value)); // a saved column title is not content
+  const copy = await loadVendorCopy(db, vendorWorkbookId, masterSheetId);
+  const { workbook: wb, answers: responses } = copy;
+  const master = removeFromDocument(await getSheetDocument(db, masterSheetId, masterKey), copy.removedColumns, copy.removedRows);
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
@@ -97,7 +96,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
   const newIdx = new Map(keep.map((old, n) => [old, n] as const));
   const flatCols = keep.map((i) => master.columns[i]!).map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true, vendorLocked: c.owner !== 'VENDOR' || !c.visibleToVendors }));
   const flatRows = master.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: true, vendorLocked: r.isLocked }));
-  const { columns, rows } = await overlayWorkDates(db, wb.id, vs.id, flatCols, flatRows);
+  const { columns, rows } = applyWorkDates(copy.dates, flatCols, flatRows);
   const cells: VendorCell[] = [];
   for (let r = 0; r < rows.length; r++) {
     for (const [oldC, c] of newIdx) {
@@ -126,27 +125,15 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
     }
   }
   // Cells the vendor wrote or changed since the Admin's last decision (or since allotment): last writer of the cell is not the Admin.
-  let since = wb.createdAt;
-  for (const sub of await db.select({ reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(eq(submissions.vendorWorkbookId, wb.id))) for (const d of [sub.reviewedAt, sub.reopenedAt]) if (d && d > since) since = d;
   const rowIdx = new Map(rows.map((r, i) => [r.id, i]));
   const colIdx = new Map(columns.map((c, i) => [c.id, i]));
-  // The database picks the last entry of each cell of THIS worksheet and sends only the cells to mark (the whole workbook's history used to be read for every worksheet).
-  const marked = (await db.execute(sql`
-    select row_id, column_id from (
-      select distinct on (row_id, column_id) row_id, column_id, changed_by_role, created_at
-        from cell_change_history
-       where vendor_workbook_id = ${wb.id} and scope = 'VENDOR' and sheet_id = ${masterSheetId}
-       order by row_id, column_id, created_at desc, id desc) h
-     where changed_by_role is distinct from 'ADMIN' and date_trunc('milliseconds', created_at) > ${since.toISOString()}::timestamptz
-     order by created_at`)) as unknown as { rows: { row_id: string; column_id: string }[] };
   const edited: { r: number; c: number }[] = [];
-  for (const m of marked.rows) {
-    const r = rowIdx.get(m.row_id);
-    const c = colIdx.get(m.column_id);
+  for (const m of copy.vendorWrote) {
+    const r = rowIdx.get(m.rowId);
+    const c = colIdx.get(m.columnId);
     if (r !== undefined && c !== undefined) edited.push({ r, c });
   }
-  const [assignment] = await db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1);
-  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: { ...master.config, merges: master.config.merges.filter((m) => { for (let c = m.c1; c <= m.c2; c++) if (!newIdx.has(c)) return false; return true; }).map((m) => ({ ...m, c1: newIdx.get(m.c1)!, c2: newIdx.get(m.c2)! })), freezeColumns: keep.filter((i) => i < master.config.freezeColumns).length }, edited, images: imagesForVendor(master.images ?? [], newIdx, master.columns.length), ...(master.extra ? { extra: true } : {}), ...(assignment?.changeColour ? { changeColour: assignment.changeColour } : {}) };
+  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: { ...master.config, merges: master.config.merges.filter((m) => { for (let c = m.c1; c <= m.c2; c++) if (!newIdx.has(c)) return false; return true; }).map((m) => ({ ...m, c1: newIdx.get(m.c1)!, c2: newIdx.get(m.c2)! })), freezeColumns: keep.filter((i) => i < master.config.freezeColumns).length }, edited, images: imagesForVendor(master.images ?? [], newIdx, master.columns.length), ...(master.extra ? { extra: true } : {}), ...(copy.changeColour ? { changeColour: copy.changeColour } : {}) };
 }
 
 export async function saveAdminVendorResponses(db: Database, admin: SessionUser, vendorWorkbookId: string, masterSheetId: string, input: SaveVendorResponsesInput, meta: AuditMeta) {

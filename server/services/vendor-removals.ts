@@ -1,9 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { removeFromDocument, type RemovableDocument } from '../../shared/vendor-removals.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { Database } from '../db/client.js';
-import { orUntilMigrated } from '../db/tolerant.js';
 import { masterColumns, masterRows, vendorWorkbookRemovals, vendorWorkbooks } from '../db/schema/index.js';
 import { notFound, validationFailed } from '../http/errors.js';
 import { recordActivity } from './audit.js';
@@ -14,21 +12,6 @@ export const removeFromWorkbookSchema = z.object({
   rowIds: z.array(z.string().uuid()).max(5000).default([]),
 });
 export type RemoveFromWorkbookInput = z.infer<typeof removeFromWorkbookSchema>;
-
-/** The columns and rows the Admin removed from one vendor's worksheet. Until migration 0016 is applied nothing is removed. */
-export async function loadRemovals(db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<{ columnIds: Set<string>; rowIds: Set<string> }> {
-  const rows = await orUntilMigrated(
-    () => db.select({ columnId: vendorWorkbookRemovals.columnId, rowId: vendorWorkbookRemovals.rowId }).from(vendorWorkbookRemovals).where(and(eq(vendorWorkbookRemovals.vendorWorkbookId, vendorWorkbookId), eq(vendorWorkbookRemovals.masterSheetId, masterSheetId))),
-    async () => [] as { columnId: string | null; rowId: string | null }[],
-  );
-  return { columnIds: new Set(rows.flatMap((r) => (r.columnId ? [r.columnId] : []))), rowIds: new Set(rows.flatMap((r) => (r.rowId ? [r.rowId] : []))) };
-}
-
-/** The master worksheet as this vendor's workbook has it (removed columns and rows left out). */
-export async function withoutRemovals<T extends RemovableDocument>(db: Database, vendorWorkbookId: string, masterSheetId: string, master: T): Promise<T> {
-  const { columnIds, rowIds } = await loadRemovals(db, vendorWorkbookId, masterSheetId);
-  return removeFromDocument(master, columnIds, rowIds);
-}
 
 /** Admin only: leaves the chosen columns / rows out of ONE vendor's workbook. The master and the other vendors keep them. */
 export async function removeFromVendorWorkbook(db: Database, admin: SessionUser, vendorWorkbookId: string, masterSheetId: string, input: RemoveFromWorkbookInput, meta: AuditMeta) {

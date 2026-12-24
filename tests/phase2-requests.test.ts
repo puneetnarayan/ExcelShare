@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
+import { compareWorkbook } from '../server/services/comparison.js';
 import { masterDocFingerprint, masterKeyOf, vendorDocFingerprint } from '../server/services/doc-etag.js';
 import { keepMasterDocument, keptMasterDocument, masterDocumentsKept } from '../server/services/master-doc-cache.js';
 import { getWorkbook } from '../server/services/master-workbooks.js';
@@ -78,6 +79,22 @@ describe('master worksheets kept in server memory', () => {
     const third = await read();
     expect(third.cells.some((c) => c.v === 'after')).toBe(true);
     expect(third.cells.some((c) => c.v === 'before')).toBe(false);
+  });
+
+  it('opens a vendor copy with few statements, and a comparison needs no more of them for more worksheets', async () => {
+    const key = masterKeyOf(await vendorDocFingerprint(db, wbId, sheetId));
+    keepMasterDocument(sheetId, 'another version', {} as never);
+    expect((await statements(() => getAdminVendorSheetDocument(db, wbId, sheetId, key))).length).toBe(3); // the vendor's part, the master worksheet, its changes
+    expect((await statements(() => getAdminVendorSheetDocument(db, wbId, sheetId, key))).length).toBe(1);
+    const count = async () => {
+      for (const { id } of await db.select({ id: s.masterSheets.id }).from(s.masterSheets)) keepMasterDocument(id, 'another version', {} as never);
+      return (await statements(() => compareWorkbook(db, g.master.id, {}))).length;
+    };
+    const before = await count();
+    await db.insert(s.masterSheets).values([1, 2, 3].map((i) => ({ masterWorkbookId: g.master.id, name: `More ${i}`, position: 90 + i, introducedVersion: 1 })));
+    expect(await count()).toBe(before);
+    expect(before).toBeLessThanOrEqual(12);
+    await db.delete(s.masterSheets).where(sql`${s.masterSheets.name} like 'More %'`);
   });
 
   it('drops the oldest copies when the memory allowance is used', () => {

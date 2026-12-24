@@ -18,13 +18,11 @@ import type {
 import { effectiveCellAccess } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
 import {
-  cellChangeHistory,
   masterSheets,
   masterWorkbooks,
   procurementCategories,
   submissions,
   vendorAssignments,
-  vendorResponses,
   vendorSheets,
   vendorWorkbooks,
   vendors,
@@ -33,8 +31,9 @@ import { notFound } from '../http/errors.js';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import { recordActivity } from './audit.js';
 import type { AuditMeta } from './admin.js';
-import { firstPublishedAt, netChangesSince } from './master-changes.js';
-import { getSheetDocument } from './sheet-document.js';
+import { masterDocFingerprints } from './doc-etag.js';
+import { changedCellsSince, FIRST_PUBLISHED } from './master-changes.js';
+import { getSheetDocuments } from './sheet-document.js';
 
 /*
  * Phase 7: read-only comparison of vendor answers for ONE master workbook.
@@ -117,6 +116,51 @@ function classify(values: CompareValue[]): LineDiff {
   return filled.length < values.length ? 'partial' : 'same';
 }
 
+type Answers = Map<string, { value: CellScalar; version: number; at: number }>; // `${row}|${col}` -> the answer
+
+/** The answers in the given vendor worksheets. Sent as one compact result: the ids of the worksheet, the row and the column are not repeated for every answer. */
+async function loadAnswers(db: Database, vendorSheetIds: string[]): Promise<Map<string, Answers>> {
+  const res = (await db.execute(sql`
+    with r as (select vendor_sheet_id as vs, master_row_id as row, master_column_id as col, value, version, floor(extract(epoch from updated_at) * 1000)::bigint as at
+                 from vendor_responses where vendor_sheet_id in (${sql.join(vendorSheetIds.map((id) => sql`${id}::uuid`), sql`, `)})),
+    cols as (select col, row_number() over (order by col) as n from (select distinct col from r) d)
+    select json_build_object(
+      'cols', (select coalesce(json_agg(col order by n), '[]'::json) from cols),
+      'rows', (select coalesce(json_agg(json_build_array(vs, row, answers)), '[]'::json)
+                 from (select vs, row, json_agg(json_build_array(n, value, version, at)) as answers from r join cols using (col) group by vs, row) g)
+    ) as doc`)) as unknown as { rows: { doc: unknown }[] };
+  const raw = res.rows[0]!.doc;
+  const doc = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { cols: string[]; rows: [string, string, [number, { v?: CellScalar } | null, number, number][]][] };
+  const out = new Map<string, Answers>();
+  for (const [vs, row, answers] of doc.rows) {
+    let m = out.get(vs);
+    if (!m) out.set(vs, (m = new Map()));
+    for (const [n, value, version, at] of answers) if (!isHeadingEcho(value?.v)) m.set(`${row}|${doc.cols[n - 1]}`, { value: value?.v ?? null, version, at }); // not a column title saved as an answer by an older version
+  }
+  return out;
+}
+
+/**
+ * Who wrote the last value of each cell of the given vendor workbooks (`${workbook}|${row}|${col}`), and whether that was after the
+ * workbook's time in `since`. Only cells where one of the two is true are listed: a cell that is missing counts as written by the Admin, earlier.
+ */
+async function loadLastWriters(db: Database, since: ReadonlyMap<string, Date>): Promise<Map<string, { vendor: boolean; recent: boolean }>> {
+  if (!since.size) return new Map();
+  const res = (await db.execute(sql`
+    with since (wb, at) as (values ${sql.join([...since].map(([wb, at]) => sql`(${wb}::uuid, ${at.toISOString()}::timestamptz)`), sql`, `)}),
+    last as (
+      select distinct on (h.vendor_workbook_id, h.row_id, h.column_id) h.vendor_workbook_id as wb, h.row_id, h.column_id,
+             h.changed_by_role is distinct from 'ADMIN' as vendor, date_trunc('milliseconds', h.created_at) > s.at as recent
+        from cell_change_history h join since s on s.wb = h.vendor_workbook_id
+       where h.scope = 'VENDOR'
+       order by h.vendor_workbook_id, h.row_id, h.column_id, h.created_at desc, h.id desc)
+    select json_agg(json_build_array(wb, row_id, cells)) as doc
+      from (select wb, row_id, json_agg(json_build_array(column_id, vendor, recent)) as cells from last where vendor or recent group by wb, row_id) g`)) as unknown as { rows: { doc: unknown }[] };
+  const raw = res.rows[0]?.doc ?? [];
+  const rows = (typeof raw === 'string' ? JSON.parse(raw) : raw) as [string, string, [string, boolean, boolean][]][];
+  return new Map(rows.flatMap(([wb, row, cells]) => cells.map(([col, vendor, recent]) => [`${wb}|${row}|${col}`, { vendor, recent }] as const)));
+}
+
 export async function compareWorkbook(db: Database, masterId: string, opts: { vendorIds?: string[] | undefined; sheetId?: string | undefined }): Promise<Comparison> {
   const [master] = await db
     .select({
@@ -162,13 +206,14 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const picked = opts.vendorIds?.length ? assignedRows.filter((r) => opts.vendorIds!.includes(r.vendorId)) : assignedRows;
 
   const wbIds = picked.map((r) => r.vendorWorkbookId);
+  let subs: Pick<typeof submissions.$inferSelect, 'vendorWorkbookId' | 'roundNumber' | 'status' | 'createdAt' | 'submittedAt' | 'reviewedAt' | 'reopenedAt'>[] = [];
   const latest = new Map<string, ComparisonVendor['submission']>();
   const sheetIdByWbSheet = new Map<string, string>(); // `${vendorWorkbookId}|${masterSheetId}` -> vendor_sheet id
   const submitTimes = new Map<string, { made: number; shown: number }[]>(); // vendor workbook -> submissions (made = when it happened, shown = the date it shows), oldest first
   const reviewTimes = new Map<string, number[]>(); // vendor workbook -> times the Admin approved / asked for changes, oldest first
-  const responsesBySheet = new Map<string, Map<string, { value: CellScalar; version: number; at: number }>>(); // vendor_sheet id -> `${row}|${col}`
+  const responsesBySheet = new Map<string, Answers>(); // vendor_sheet id -> `${row}|${col}`
   if (wbIds.length) {
-    const subs = await db.select().from(submissions).where(inArray(submissions.vendorWorkbookId, wbIds)).orderBy(desc(submissions.roundNumber));
+    subs = await db.select({ vendorWorkbookId: submissions.vendorWorkbookId, roundNumber: submissions.roundNumber, status: submissions.status, createdAt: submissions.createdAt, submittedAt: submissions.submittedAt, reviewedAt: submissions.reviewedAt, reopenedAt: submissions.reopenedAt }).from(submissions).where(inArray(submissions.vendorWorkbookId, wbIds)).orderBy(desc(submissions.roundNumber));
     for (const s of [...subs].reverse()) submitTimes.set(s.vendorWorkbookId, [...(submitTimes.get(s.vendorWorkbookId) ?? []), { made: s.createdAt.getTime(), shown: s.submittedAt.getTime() }]);
     for (const s of [...subs].reverse()) {
       const at = (s.reopenedAt ?? s.reviewedAt)?.getTime();
@@ -181,35 +226,21 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       .where(and(inArray(vendorSheets.vendorWorkbookId, wbIds), eq(vendorSheets.masterWorkbookId, masterId), isNull(vendorSheets.archivedAt)));
     for (const v of vsRows) sheetIdByWbSheet.set(`${v.vendorWorkbookId}|${v.masterSheetId}`, v.id);
     if (vsRows.length) {
-      const resp = await db.select().from(vendorResponses).where(inArray(vendorResponses.vendorSheetId, vsRows.map((v) => v.id)));
-      for (const r of resp) {
-        if (isHeadingEcho(r.value)) continue; // a column title saved as an answer by an older version
-        let m = responsesBySheet.get(r.vendorSheetId);
-        if (!m) responsesBySheet.set(r.vendorSheetId, (m = new Map()));
-        m.set(`${r.masterRowId}|${r.masterColumnId}`, { value: r.value as CellScalar, version: r.version, at: r.updatedAt.getTime() });
-      }
+      for (const [vendorSheetId, answers] of await loadAnswers(db, vsRows.map((v) => v.id))) responsesBySheet.set(vendorSheetId, answers);
     }
   }
 
   // What changed, and who wrote the last value of each cell (to colour the last cell and to tell Admin-written "Point closed").
   const baseline = new Map<string, Date>(); // vendorWorkbookId -> start of "new" content
   for (const p of picked) baseline.set(p.vendorWorkbookId, p.createdAt);
-  for (const s of await (wbIds.length ? db.select().from(submissions).where(inArray(submissions.vendorWorkbookId, wbIds)) : Promise.resolve([]))) {
+  for (const s of subs) {
     for (const d of [s.reviewedAt, s.reopenedAt]) if (d && d > (baseline.get(s.vendorWorkbookId) ?? new Date(0))) baseline.set(s.vendorWorkbookId, d);
   }
-  const lastBy = new Map<string, { vendor: boolean; at: Date }>(); // `${wb}|${row}|${col}`
-  if (wbIds.length) {
-    const hist = await db
-      .select({ wb: cellChangeHistory.vendorWorkbookId, row: cellChangeHistory.rowId, col: cellChangeHistory.columnId, role: cellChangeHistory.changedByRole, at: cellChangeHistory.createdAt })
-      .from(cellChangeHistory)
-      .where(and(eq(cellChangeHistory.scope, 'VENDOR'), inArray(cellChangeHistory.vendorWorkbookId, wbIds)))
-      .orderBy(asc(cellChangeHistory.createdAt), asc(cellChangeHistory.id));
-    for (const h of hist) if (h.wb) lastBy.set(`${h.wb}|${h.row}|${h.col}`, { vendor: h.role !== 'ADMIN', at: h.at });
-  }
-  const masterChangedByWb = new Map<string, Set<string>>(); // master edits after each vendor's allotment
-  for (const p of picked) masterChangedByWb.set(p.vendorWorkbookId, new Set((await netChangesSince(db, masterId, p.createdAt)).map((c) => `${c.sheetId}|${c.rowId}|${c.columnId}`)));
-  const firstPub = await firstPublishedAt(db, masterId);
-  const masterChanged = firstPub ? new Set((await netChangesSince(db, masterId, firstPub)).map((c) => `${c.sheetId}|${c.rowId}|${c.columnId}`)) : new Set<string>();
+  const lastBy = await loadLastWriters(db, baseline);
+  // Master edits after each vendor's allotment, and (last in the list) after the first publication.
+  const changedSince = await changedCellsSince(db, masterId, [...picked.map((p) => p.createdAt), FIRST_PUBLISHED]);
+  const masterChangedByWb = new Map(picked.map((p, i) => [p.vendorWorkbookId, changedSince[i]!]));
+  const masterChanged = changedSince[picked.length]!;
   const rowStats = picked.map(() => ({ total: 0, closed: 0 }));
 
   const stats = picked.map(() => ({ input: 0, filled: 0, required: 0, requiredFilled: 0 }));
@@ -217,8 +248,9 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
   const grid: ComparisonGridSheet[] = [];
   let truncated = false;
   const settings = await getSettings(db);
-  for (const sheet of sheets) {
-    const doc = await getSheetDocument(db, sheet.id);
+  const docs = await getSheetDocuments(db, sheets.map((x) => x.id), await masterDocFingerprints(db, masterId));
+  for (const [si, sheet] of sheets.entries()) {
+    const doc = docs[si]!;
     const cellByPos = new Map(doc.cells.map((c) => [`${c.r}|${c.c}`, c]));
     // Excel-style view: frozen identifier columns of the master + the last 3 filled cells of each vendor's row.
     const reviewCol = doc.columns.findLast((c) => c.adminReview); // the latest Admin column (any number can be added)
@@ -282,7 +314,6 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       }
       const perVendor = picked.map((p) => {
         const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
-        const since = baseline.get(p.vendorWorkbookId)!;
         const found: ComparisonGridCell[] = [];
         for (let c = doc.columns.length - 1; c >= frozenCount && found.length < GRID_MAX_CELLS; c--) {
           const col = doc.columns[c]!;
@@ -297,7 +328,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
           const fromVendor = !!resp && !!hist?.vendor;
           const cell: ComparisonGridCell = { v: value, header: col.header || `Column ${c + 1}`, s: useStyle(m?.s), byAdmin: !fromVendor, columnId: col.id, ver: resp?.version ?? 0, editable: access.editable };
           if (masterChangedByWb.get(p.vendorWorkbookId)?.has(`${sheet.id}|${row.id}|${col.id}`)) cell.changed = true;
-          if (access.editable && hist && hist.at > since) cell.edited = true;
+          if (access.editable && hist?.recent) cell.edited = true;
           found.push(cell);
         }
         return found.reverse();

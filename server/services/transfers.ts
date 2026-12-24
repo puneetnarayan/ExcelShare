@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { TransferReport, TransferRow } from '../../shared/schemas/reports.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
-import { departments, masterSheets, masterWorkbooks, procurementCategories, vendors, vendorWorkbooks, workbookTransfers } from '../db/schema/index.js';
+import { departments, masterWorkbooks, procurementCategories, vendors, vendorWorkbooks, workbookTransfers } from '../db/schema/index.js';
 import { neonCapacity } from './reports.js';
 
 export type TransferKind = 'master' | 'vendor' | 'admin-vendor';
@@ -14,11 +14,7 @@ export type TransferKind = 'master' | 'vendor' | 'admin-vendor';
 export async function recordTransfer(db: Database, input: { kind: TransferKind; sheetId: string; vendorWorkbookId?: string }, document: unknown, bytesOverride?: number): Promise<void> {
   try {
     const bytes = bytesOverride ?? Buffer.byteLength(JSON.stringify(document ?? null));
-    let masterWorkbookId: string | null = null;
-    if (input.kind === 'master') {
-      const [s] = await db.select({ id: masterSheets.masterWorkbookId }).from(masterSheets).where(eq(masterSheets.id, input.sheetId)).limit(1);
-      masterWorkbookId = s?.id ?? null;
-    }
+    const masterWorkbookId = input.kind === 'master' ? sql`(select master_workbook_id from master_sheets where id = ${input.sheetId})` : null;
     await db.insert(workbookTransfers).values({ kind: input.kind, sheetId: input.sheetId, bytes, masterWorkbookId, vendorWorkbookId: input.vendorWorkbookId ?? null });
   } catch {
     /* the log is optional */

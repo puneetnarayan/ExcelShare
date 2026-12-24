@@ -6,7 +6,8 @@ import type { Database } from '../server/db/client.js';
 import * as s from '../server/db/schema/index.js';
 import { filterFlow, focusSelection, selectFlow, selectionOptions, stageOf, summarise, daysBetween, trainStates, searchFlow, vendorsByStage } from '../src/live/flow-model.js';
 import { addReviewColumn, reviewColumnState, undoReviewColumn } from '../server/services/review-columns.js';
-import { overlayWorkDates } from '../server/services/work-dates.js';
+import { loadVendorCopy } from '../server/services/vendor-copy.js';
+import { applyWorkDates } from '../server/services/work-dates.js';
 import { getSheetDocument } from '../server/services/sheet-document.js';
 import { flowReport } from '../server/services/reports.js';
 import { compareWorkbook } from '../server/services/comparison.js';
@@ -198,25 +199,26 @@ describe('{{date}} in the added columns', () => {
     expect(vCol.header).toBe('Vendor comment dt: {{date}}'); // the master keeps the template
     const wb = graph.workbooks[0]!;
     const [vs] = await db.select().from(s.vendorSheets).where(eq(s.vendorSheets.vendorWorkbookId, wb.id));
-    const before = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
+    const dated = async (columns: typeof doc.columns, rows: typeof doc.rows) => applyWorkDates((await loadVendorCopy(db, wb.id, graph.sheet.id)).dates, columns, rows);
+    const before = await dated(doc.columns, doc.rows);
     expect(before.columns.find((c) => c.vendorComment)!.header).toBe('ABB comment dt:'); // not submitted yet: no date
     const row = doc.rows[0]!;
     await db.insert(s.vendorResponses).values({ vendorSheetId: vs!.id, masterSheetId: graph.sheet.id, masterRowId: row.id, masterColumnId: vCol.id, value: 'ok', updatedBy: basics.abbUser.id });
     await db.insert(s.submissions).values({ vendorWorkbookId: wb.id, roundNumber: 1, status: 'SUBMITTED', syncedVersion: 1, submittedBy: basics.abbUser.id, submittedAt: new Date(Date.now() + 60_000) });
-    const withoutReview = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
+    const withoutReview = await dated(doc.columns, doc.rows);
     expect(withoutReview.columns.find((c) => c.adminReview)!.header).toBe('JSW comments dt:'); // no approval / change request yet: no date
     await db.update(s.submissions).set({ reviewedAt: new Date(Date.now() + 90_000), reopenedAt: new Date(Date.now() + 90_000) }).where(eq(s.submissions.vendorWorkbookId, wb.id));
-    const after = await overlayWorkDates(db, wb.id, vs!.id, doc.columns, doc.rows);
+    const after = await dated(doc.columns, doc.rows);
     expect(after.columns.find((c) => c.adminReview)!.header).toMatch(/^JSW comments dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/); // the date of the Admin's decision
     // Touching the columns afterwards (shifting a column, restyling) must not make the dates disappear.
     await db.update(s.masterColumns).set({ updatedAt: new Date(Date.now() + 3_600_000) }).where(eq(s.masterColumns.sheetId, graph.sheet.id));
     const touched = await getSheetDocument(db, graph.sheet.id);
-    const again = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
+    const again = await dated(touched.columns, touched.rows);
     expect(again.columns.find((c) => c.adminReview)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     expect(again.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     // A column title that an older version saved as an answer is not work: it neither shows nor moves the date.
     await db.update(s.vendorResponses).set({ value: 'Vendor comment\ndt:', updatedAt: new Date(Date.now() + 7_200_000) }).where(eq(s.vendorResponses.masterColumnId, vCol.id));
-    const echoed = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
+    const echoed = await dated(touched.columns, touched.rows);
     expect(echoed.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     const vdoc = await getVendorSheetDocument(db, { id: basics.abbUser.id, email: basics.abbUser.email, displayName: 'x', role: 'VENDOR_MEMBER', vendor: { id: basics.abb.id } } as never, wb.id, graph.sheet.id);
     const vIdx = vdoc.columns.findIndex((c) => c.id === vCol.id);
@@ -224,7 +226,7 @@ describe('{{date}} in the added columns', () => {
     await db.update(s.vendorResponses).set({ value: 'ok' }).where(eq(s.vendorResponses.masterColumnId, vCol.id));
     // Text saved AFTER the only submission (a late edit) must not blank the date: it falls back to the first submission after the column was added.
     await db.update(s.vendorResponses).set({ updatedAt: new Date(Date.now() + 10_800_000) }).where(eq(s.vendorResponses.masterColumnId, vCol.id));
-    const late = await overlayWorkDates(db, wb.id, vs!.id, touched.columns, touched.rows);
+    const late = await dated(touched.columns, touched.rows);
     expect(late.columns.find((c) => c.vendorComment)!.header).toMatch(/dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);
     await db.update(s.submissions).set({ reviewedAt: null, reopenedAt: null }).where(eq(s.submissions.vendorWorkbookId, wb.id)); // leave the data as the next test expects it
     expect(after.columns.find((c) => c.vendorComment)!.header).toMatch(/^ABB comment dt: \d{2}-\d{2}-\d{4} \d{2}:\d{2}$/);

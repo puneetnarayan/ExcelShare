@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { DOC_FORMAT } from './doc-format.js';
 
@@ -28,7 +28,7 @@ async function one(db: Database, query: ReturnType<typeof sql>): Promise<string 
 }
 
 /** Seven values (MASTER_VALUES below; none of them can hold a '|'): what the master worksheet (and everything the Admin's master editor shows) is built from. */
-const masterPart = (sheetId: string) => sql`
+const masterPart = (sheetId: string | SQL) => sql`
   (select md5(coalesce(string_agg(s::text, ''), '')) from master_sheets s where s.id = ${sheetId}) as sheet,
   (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_columns where sheet_id = ${sheetId}) as cols,
   (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_rows where sheet_id = ${sheetId}) as rows,
@@ -39,6 +39,16 @@ const masterPart = (sheetId: string) => sql`
 
 export async function masterDocFingerprint(db: Database, sheetId: string): Promise<string | null> {
   return one(db, sql`select ${masterPart(sheetId)}`);
+}
+
+/** The same for every worksheet of a workbook at once: worksheet id -> the text `masterDocFingerprint` gives. Empty when it cannot be worked out. */
+export async function masterDocFingerprints(db: Database, masterWorkbookId: string): Promise<Map<string, string>> {
+  try {
+    const res = (await db.execute(sql`select t.id as of_sheet, ${masterPart(sql`t.id`)} from master_sheets t where t.master_workbook_id = ${masterWorkbookId}`)) as unknown as { rows: Raw[] };
+    return new Map(res.rows.map(({ of_sheet, ...rest }) => [String(of_sheet), Object.values(rest).map(num).join('|')]));
+  } catch {
+    return new Map();
+  }
 }
 
 /** The same plus everything that makes up one vendor's copy (vendor workbook, assignment, answers, removals, submissions, history), and the Config settings and Admin accounts its dates and locked answers depend on. */

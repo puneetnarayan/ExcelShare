@@ -30,18 +30,17 @@ import {
   masterWorkbooks,
   procurementCategories,
   submissions,
-  users,
-  vendorAssignments,
   vendorResponses,
   vendorSheets,
   vendorWorkbooks,
 } from '../db/schema/index.js';
 import { conflict, forbidden, notFound, validationFailed } from '../http/errors.js';
 import { recordActivity } from './audit.js';
-import { overlayWorkDates } from './work-dates.js';
+import { applyWorkDates } from './work-dates.js';
 import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
-import { withoutRemovals } from './vendor-removals.js';
+import { removeFromDocument } from '../../shared/vendor-removals.js';
+import { loadVendorCopy } from './vendor-copy.js';
 import { imagesForVendor } from '../../shared/sheet-images.js';
 import { netChangesSince } from './master-changes.js';
 import { resolveChangeColour } from '../../shared/schemas/assignment.js';
@@ -193,22 +192,11 @@ export async function getVendorSheetDocument(
   masterKey?: string | null,
 ): Promise<VendorSheetDocument> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
-  const vs = await requireVendorSheet(db, wb.id, masterSheetId);
-  // Independent reads go out together (each one is a round trip to the database).
-  const changesP = netChangesSince(db, wb.masterWorkbookId, wb.createdAt, masterSheetId);
-  const assignmentP = orUntilMigrated(
-    () => db.select({ changeColour: vendorAssignments.changeColour }).from(vendorAssignments).where(eq(vendorAssignments.id, wb.assignmentId)).limit(1),
-    async () => [] as { changeColour: string | null }[],
-  );
-  changesP.catch(() => undefined);
-  assignmentP.catch(() => undefined);
-  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId, masterKey).then((m) => withoutRemovals(db, wb.id, masterSheetId, m)), db.select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version, updatedBy: vendorResponses.updatedBy }).from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
-  const responses = allResponses.filter((r) => !isHeadingEcho(r.value)); // a column title that an older version saved as an answer is not content
-  const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
+  const copy = await loadVendorCopy(db, wb.id, masterSheetId);
+  const master = removeFromDocument(await getSheetDocument(db, masterSheetId, masterKey), copy.removedColumns, copy.removedRows);
   // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown
   // (read-only) here. A vendor's own earlier answer in a cell that was locked afterwards is NOT shown: the master value is.
-  const writerIds = [...new Set(responses.map((r) => r.updatedBy).filter((x): x is string => !!x))];
-  const adminWriters = new Set(writerIds.length ? (await db.select({ id: users.id }).from(users).where(and(inArray(users.id, writerIds), eq(users.role, 'ADMIN')))).map((u) => u.id) : []);
+  const respByKey = new Map(copy.answers.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
 
   // Hidden columns are dropped; remember how master column indexes map to the filtered ones.
   const colMap = new Map<number, number>();
@@ -219,7 +207,7 @@ export async function getVendorSheetDocument(
     colMap.set(i, columns.length);
     columns.push(c);
   });
-  const dated = await overlayWorkDates(db, wb.id, vs.id, columns, master.rows);
+  const dated = applyWorkDates(copy.dates, columns, master.rows);
   // Earlier rounds are locked for the vendor: only the newest vendor column can be written in. Earlier vendor columns and
   // every Admin column stay visible, read-only, with what was written in them.
   const mine = master.columns.filter((c) => c.vendorComment && (!c.forVendors || c.forVendors.includes(wb.vendorId)));
@@ -240,7 +228,7 @@ export async function getVendorSheetDocument(
       if (!access.visible) continue; // hidden cell: nothing about it is sent
       const resp = respByKey.get(`${row.id}|${col.id}`);
       if (!access.editable) {
-        const override = resp && (lockedComment.has(col.id) || (resp.updatedBy && adminWriters.has(resp.updatedBy))) ? resp : undefined;
+        const override = resp && (lockedComment.has(col.id) || resp.byAdmin) ? resp : undefined;
         if (m || override) {
           const out: VendorCell = { r, c: newC, v: override ? override.value : m!.v };
           if (m?.s) out.s = m.s; // master formulas are NOT sent, only the value
@@ -291,7 +279,7 @@ export async function getVendorSheetDocument(
   const rowIdx = new Map(master.rows.map((r, i) => [r.id, i]));
   const colIdx = new Map(master.columns.map((c, i) => [c.id, i]));
   const changed: { r: number; c: number }[] = [];
-  for (const ch of await changesP) {
+  for (const ch of await netChangesSince(db, wb.masterWorkbookId, wb.createdAt, masterSheetId)) {
     const r = rowIdx.get(ch.rowId);
     const oldC = colIdx.get(ch.columnId);
     const newC = oldC === undefined ? undefined : colMap.get(oldC);
@@ -299,8 +287,6 @@ export async function getVendorSheetDocument(
     if (!effectiveCellAccess(master.columns[oldC]!, master.rows[r]!, cellByPos.get(`${r}|${oldC}`)?.p ?? null).visible) continue;
     changed.push({ r, c: newC });
   }
-  // The change colour needs migration 0008; until then the default colour is used.
-  const [assignment] = await assignmentP;
 
   return {
     vendorWorkbookId: wb.id,
@@ -313,7 +299,7 @@ export async function getVendorSheetDocument(
     styles,
     config: { merges, freezeRows: master.config.freezeRows, freezeColumns },
     changed,
-    changeColour: resolveChangeColour(assignment?.changeColour),
+    changeColour: resolveChangeColour(copy.changeColour),
     ...(master.extra ? { extra: true } : {}),
     // Pictures are part of the master worksheet; a picture that starts in a column hidden from this vendor is not sent.
     images: imagesForVendor(master.images ?? [], colMap, master.columns.length),

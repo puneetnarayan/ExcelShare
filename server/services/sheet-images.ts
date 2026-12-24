@@ -4,15 +4,11 @@ import type { SessionUser } from '../../shared/schemas/auth.js';
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES_PER_SHEET,
-  resolveImages,
   sniffImageMime,
-  type DocImage,
-  type StoredPlacement,
   type MoveSheetImageInput,
   type UploadSheetImageInput,
 } from '../../shared/sheet-images.js';
 import type { Database } from '../db/client.js';
-import { orUntilMigrated } from '../db/tolerant.js';
 import { masterColumns, masterRows, masterSheetImages, masterSheets, sheetImages, vendorSheets, vendorWorkbookUsers, vendorWorkbooks } from '../db/schema/index.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import { recordActivity } from './audit.js';
@@ -22,31 +18,6 @@ import type { AuditMeta } from './admin.js';
  * Pictures in worksheets. Stored once per distinct picture; placed per master worksheet. Read paths use orUntilMigrated: until the
  * guarded migration (0015) has been applied, worksheets simply open without their pictures.
  */
-
-/** The placements of a master sheet, resolved against the sheet's current columns and rows (a picture follows the cell it starts in). */
-export async function listSheetImages(db: Database, masterSheetId: string, columnIds: readonly string[], rowIds: readonly string[]): Promise<DocImage[]> {
-  const rows = await orUntilMigrated(
-    () =>
-      db
-        .select({
-          id: masterSheetImages.id,
-          imageId: masterSheetImages.imageId,
-          columnId: masterSheetImages.columnId,
-          rowId: masterSheetImages.rowId,
-          columnIndex: masterSheetImages.columnIndex,
-          rowIndex: masterSheetImages.rowIndex,
-          colOffset: masterSheetImages.colOffset,
-          rowOffset: masterSheetImages.rowOffset,
-          width: masterSheetImages.width,
-          height: masterSheetImages.height,
-        })
-        .from(masterSheetImages)
-        .where(eq(masterSheetImages.masterSheetId, masterSheetId))
-        .orderBy(asc(masterSheetImages.createdAt), asc(masterSheetImages.id)),
-    async () => [] as StoredPlacement[],
-  );
-  return resolveImages(rows, columnIds, rowIds);
-}
 
 /** Stores one (already shrunk) picture and places it in a master worksheet. */
 export async function addSheetImage(db: Database, masterSheetId: string, input: UploadSheetImageInput, actor: SessionUser, meta: AuditMeta) {

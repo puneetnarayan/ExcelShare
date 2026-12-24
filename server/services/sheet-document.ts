@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { SessionUser } from '../../shared/schemas/auth.js';
 import type { CellScalar } from '../../shared/cell-values.js';
 import {
@@ -14,9 +14,10 @@ import {
   type SheetDocument,
 } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import { keepMasterDocument, keptMasterDocument } from './master-doc-cache.js';
-import { firstPublishedAt, netChangesSince } from './master-changes.js';
-import { listSheetImages } from './sheet-images.js';
+import { FIRST_PUBLISHED, netChangesSince, type CellChange } from './master-changes.js';
+import { resolveImages } from '../../shared/sheet-images.js';
 import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
@@ -84,31 +85,57 @@ interface RawCells {
   colAt: [string, string][];
   rowAt: [string, string][];
 }
+interface RawSheet {
+  id: string;
+  workbookId: string;
+  name: string;
+  revision: number;
+  config: unknown;
+  extra: boolean;
+  columns: { id: string; header: string; dataType: DocColumn['dataType']; owner: DocColumn['owner']; isRequired: boolean; visibleToVendors: boolean; width: number; options: unknown; createdAt: string; updatedAt: string }[];
+  rows: [id: string, height: number | null, vendorEditable: boolean | null, isRequired: boolean, allowVendorDelete: boolean, isLocked: boolean, updatedAt: string][];
+  cells: RawCells;
+  images: [id: string, imageId: string, columnId: string | null, rowId: string | null, columnIndex: number, rowIndex: number, colOffset: number, rowOffset: number, width: number, height: number][];
+}
 /**
- * All cells of a worksheet as ONE compact result. Reading the table row by row repeats three ids and the whole formatting for every
- * cell (thousands of cells share a handful of styles), which made up most of the data the database had to send for one worksheet.
+ * Whole worksheets as ONE compact result each, any number of them with one statement (every statement is a trip to the database and back).
+ * Reading the cell table row by row repeats three ids and the whole formatting for every cell (thousands of cells share a handful of
+ * styles), which made up most of the data the database had to send for one worksheet.
  */
-async function loadCells(db: Database, sheetId: string): Promise<RawCells> {
+const loadSheets = (db: Database, sheetIds: string[]): Promise<RawSheet[]> =>
+  orUntilMigrated(() => readSheets(db, sheetIds, true), () => readSheets(db, sheetIds, false)); // until migration 0015 has been applied, worksheets open without their pictures
+
+async function readSheets(db: Database, sheetIds: string[], withImages: boolean): Promise<RawSheet[]> {
   const res = (await db.execute(sql`
-    with c as (select row_id, column_id, value, formula, style, settings, updated_at from master_cells where sheet_id = ${sheetId}),
-    cols as (select id, row_number() over (order by position, created_at, id) as n from master_columns where sheet_id = ${sheetId} and archived_at is null),
-    styles as (select style, row_number() over (order by style) as n from (select distinct style from c where style <> '{}'::jsonb) d),
-    kept as (
-      select c.row_id, cols.n as col, json_build_array(cols.n, c.value, c.formula, styles.n, nullif(c.settings, '{}'::jsonb)) as cell
-        from c
-        join cols on cols.id = c.column_id
-        left join styles on styles.style = c.style
-       where styles.n is not null or c.settings <> '{}'::jsonb or coalesce(c.formula, '') <> '' or coalesce(c.value->'v', 'null'::jsonb) <> 'null'::jsonb
-    )
     select json_build_object(
-      'cols', (select coalesce(json_agg(id order by n), '[]'::json) from cols),
-      'styles', (select coalesce(json_agg(style order by n), '[]'::json) from styles),
-      'rows', (select coalesce(json_agg(json_build_array(row_id, cells)), '[]'::json) from (select row_id, json_agg(cell order by col) as cells from kept group by row_id) r),
-      'colAt', (select coalesce(json_agg(json_build_array(column_id, at)), '[]'::json) from (select column_id, max(updated_at) as at from c group by column_id) x),
-      'rowAt', (select coalesce(json_agg(json_build_array(row_id, at)), '[]'::json) from (select row_id, max(updated_at) as at from c group by row_id) y)
-    ) as doc`)) as unknown as { rows: { doc: RawCells | string }[] };
-  const doc = res.rows[0]!.doc;
-  return typeof doc === 'string' ? (JSON.parse(doc) as RawCells) : doc;
+      'id', s.id, 'workbookId', s.master_workbook_id, 'name', s.name, 'revision', s.revision, 'config', s.config, 'extra', s.extra_for_vendor_workbook_id is not null,
+      'columns', (select coalesce(json_agg(json_build_object('id', id, 'header', header, 'dataType', data_type, 'owner', owner, 'isRequired', is_required, 'visibleToVendors', visible_to_vendors, 'width', width, 'options', options, 'createdAt', created_at, 'updatedAt', updated_at) order by position, created_at), '[]'::json)
+                    from master_columns where sheet_id = s.id and archived_at is null),
+      'rows', (select coalesce(json_agg(json_build_array(id, height, vendor_editable, is_required, allow_vendor_delete, is_locked, updated_at) order by position, created_at), '[]'::json)
+                 from master_rows where sheet_id = s.id and archived_at is null),
+      'images', ${!withImages ? sql`'[]'::json` : sql`(select coalesce(json_agg(json_build_array(id, image_id, column_id, row_id, column_index, row_index, col_offset, row_offset, width, height) order by created_at, id), '[]'::json)
+                   from master_sheet_images where master_sheet_id = s.id)`},
+      'cells', (
+        with c as (select row_id, column_id, value, formula, style, settings, updated_at from master_cells where sheet_id = s.id),
+        cols as (select id, row_number() over (order by position, created_at, id) as n from master_columns where sheet_id = s.id and archived_at is null),
+        styles as (select style, row_number() over (order by style) as n from (select distinct style from c where style <> '{}'::jsonb) d),
+        kept as (
+          select c.row_id, cols.n as col, json_build_array(cols.n, c.value, c.formula, styles.n, nullif(c.settings, '{}'::jsonb)) as cell
+            from c
+            join cols on cols.id = c.column_id
+            left join styles on styles.style = c.style
+           where styles.n is not null or c.settings <> '{}'::jsonb or coalesce(c.formula, '') <> '' or coalesce(c.value->'v', 'null'::jsonb) <> 'null'::jsonb
+        )
+        select json_build_object(
+          'cols', (select coalesce(json_agg(id order by n), '[]'::json) from cols),
+          'styles', (select coalesce(json_agg(style order by n), '[]'::json) from styles),
+          'rows', (select coalesce(json_agg(json_build_array(row_id, cells)), '[]'::json) from (select row_id, json_agg(cell order by col) as cells from kept group by row_id) r),
+          'colAt', (select coalesce(json_agg(json_build_array(column_id, at)), '[]'::json) from (select column_id, max(updated_at) as at from c group by column_id) x),
+          'rowAt', (select coalesce(json_agg(json_build_array(row_id, at)), '[]'::json) from (select row_id, max(updated_at) as at from c group by row_id) y)
+        ))
+    ) as doc
+      from master_sheets s where s.id in (${sql.join(sheetIds.map((id) => sql`${id}::uuid`), sql`, `)})`)) as unknown as { rows: { doc: RawSheet | string }[] };
+  return res.rows.map(({ doc }) => (typeof doc === 'string' ? (JSON.parse(doc) as RawSheet) : doc));
 }
 
 /**
@@ -116,30 +143,39 @@ async function loadCells(db: Database, sheetId: string): Promise<RawCells> {
  * version is used and the cells are not read again; without it the worksheet is always read from the database.
  */
 export async function getSheetDocument(db: Database, sheetId: string, masterKey?: string | null): Promise<SheetDocument> {
-  if (!masterKey) return readSheetDocument(db, sheetId);
-  const held = keptMasterDocument(sheetId, masterKey);
-  if (held) return held;
-  const doc = await readSheetDocument(db, sheetId);
-  keepMasterDocument(sheetId, masterKey, doc);
-  return doc;
+  return (await getSheetDocuments(db, [sheetId], masterKey ? new Map([[sheetId, masterKey]]) : undefined))[0]!;
 }
 
-async function readSheetDocument(db: Database, sheetId: string): Promise<SheetDocument> {
-  const [sheet] = await db.select().from(masterSheets).where(eq(masterSheets.id, sheetId)).limit(1);
-  if (!sheet) throw notFound('Sheet not found');
-  const [cols, rows, cells] = await Promise.all([
-    db
-      .select()
-      .from(masterColumns)
-      .where(and(eq(masterColumns.sheetId, sheetId), isNull(masterColumns.archivedAt)))
-      .orderBy(asc(masterColumns.position), asc(masterColumns.createdAt)),
-    db
-      .select({ id: masterRows.id, height: masterRows.height, vendorEditable: masterRows.vendorEditable, isRequired: masterRows.isRequired, allowVendorDelete: masterRows.allowVendorDelete, isLocked: masterRows.isLocked, updatedAt: masterRows.updatedAt })
-      .from(masterRows)
-      .where(and(eq(masterRows.sheetId, sheetId), isNull(masterRows.archivedAt)))
-      .orderBy(asc(masterRows.position), asc(masterRows.createdAt)),
-    loadCells(db, sheetId),
-  ]);
+/** Several worksheets of ONE master workbook, in the given order; those that have to be read are read together. `keys` holds each one's masterKey. */
+export async function getSheetDocuments(db: Database, sheetIds: string[], keys: ReadonlyMap<string, string> = new Map()): Promise<SheetDocument[]> {
+  const docs = new Map<string, SheetDocument>();
+  for (const id of sheetIds) {
+    const key = keys.get(id);
+    const held = key ? keptMasterDocument(id, key) : null;
+    if (held) docs.set(id, held);
+  }
+  const missing = sheetIds.filter((id) => !docs.has(id));
+  if (missing.length) {
+    const sheets = await loadSheets(db, missing);
+    // Content changed after the first publication stays marked (bright yellow) for the Admin.
+    const changes = sheets.length ? await netChangesSince(db, sheets[0]!.workbookId, FIRST_PUBLISHED, sheets.map((x) => x.id)) : [];
+    for (const sheet of sheets) {
+      const doc = buildDocument(sheet, changes.filter((c) => c.sheetId === sheet.id));
+      const key = keys.get(sheet.id);
+      if (key) keepMasterDocument(sheet.id, key, doc);
+      docs.set(sheet.id, doc);
+    }
+  }
+  return sheetIds.map((id) => {
+    const doc = docs.get(id);
+    if (!doc) throw notFound('Sheet not found');
+    return doc;
+  });
+}
+
+function buildDocument(sheet: RawSheet, changes: CellChange[]): SheetDocument {
+  const { columns: cols, cells } = sheet;
+  const rows = sheet.rows.map(([id, height, vendorEditable, isRequired, allowVendorDelete, isLocked, updatedAt]) => ({ id, height, vendorEditable, isRequired, allowVendorDelete, isLocked, updatedAt: new Date(updatedAt) }));
 
   const colIndex = new Map(cols.map((c, i) => [c.id, i]));
   const rowIndex = new Map(rows.map((r, i) => [r.id, i]));
@@ -165,9 +201,9 @@ async function readSheetDocument(db: Database, sheetId: string): Promise<SheetDo
       ...(o.adminReview === true ? { adminReview: true } : {}),
       ...(o.vendorComment === true ? { vendorComment: true } : {}),
       ...(Array.isArray(o.forVendors) ? { forVendors: o.forVendors.filter((x): x is string => typeof x === 'string') } : typeof o.forVendor === 'string' ? { forVendors: [o.forVendor] } : {}),
-      changedAt: latest(c.updatedAt, colChanged.get(c.id))?.toISOString() ?? null,
+      changedAt: latest(new Date(c.updatedAt), colChanged.get(c.id))?.toISOString() ?? null,
       changedKind: 'changed' as const,
-      ...(o.adminReview === true || o.vendorComment === true ? { addedAt: c.createdAt.toISOString() } : {}),
+      ...(o.adminReview === true || o.vendorComment === true ? { addedAt: new Date(c.createdAt).toISOString() } : {}),
     };
   });
   const docRows: DocRow[] = rows.map((r) => ({
@@ -200,20 +236,16 @@ async function readSheetDocument(db: Database, sheetId: string): Promise<SheetDo
     }
   }
 
-  // Content changed after the first publication stays marked (bright yellow) for the Admin.
-  const since = await firstPublishedAt(db, sheet.masterWorkbookId);
   const changed: { r: number; c: number }[] = [];
-  if (since) {
-    for (const ch of await netChangesSince(db, sheet.masterWorkbookId, since, sheet.id)) {
-      const r = rowIndex.get(ch.rowId);
-      const c = colIndex.get(ch.columnId);
-      if (r !== undefined && c !== undefined) changed.push({ r, c });
-    }
+  for (const ch of changes) {
+    const r = rowIndex.get(ch.rowId);
+    const c = colIndex.get(ch.columnId);
+    if (r !== undefined && c !== undefined) changed.push({ r, c });
   }
 
   return {
     sheetId: sheet.id,
-    workbookId: sheet.masterWorkbookId,
+    workbookId: sheet.workbookId,
     name: sheet.name,
     revision: sheet.revision,
     columns,
@@ -221,11 +253,10 @@ async function readSheetDocument(db: Database, sheetId: string): Promise<SheetDo
     cells: docCells,
     styles,
     config: parseSheetConfig(sheet.config),
-    ...(sheet.extraForVendorWorkbookId ? { extra: true } : {}),
+    ...(sheet.extra ? { extra: true } : {}),
     changed,
-    images: await listSheetImages(
-      db,
-      sheetId,
+    images: resolveImages(
+      sheet.images.map(([id, imageId, columnId, rowId, columnIndex, rowIndex, colOffset, rowOffset, width, height]) => ({ id, imageId, columnId, rowId, columnIndex, rowIndex, colOffset, rowOffset, width, height })),
       columns.map((c) => c.id),
       docRows.map((r) => r.id),
     ),
