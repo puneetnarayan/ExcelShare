@@ -14,7 +14,9 @@ import { LiveComparisonPage } from '@/live/LiveComparisonPage';
 import { LiveConnectionsPage } from '@/live/LiveConnectionsPage';
 import { LiveFlowPage } from '@/live/LiveFlowPage';
 import { LiveStoragePage } from '@/live/LiveStoragePage';
+import { LiveNetworkGraphPage } from '@/live/LiveNetworkGraphPage';
 import { LiveNetworkPage } from '@/live/LiveNetworkPage';
+import { LiveNetworkTabsPage } from '@/live/LiveNetworkTabsPage';
 import { LiveNetworkUsagePage } from '@/live/LiveNetworkUsagePage';
 import { LiveConfigPage } from '@/live/LiveConfigPage';
 import { LiveOpeningTimesPage } from '@/live/LiveOpeningTimesPage';
@@ -79,6 +81,8 @@ export function App() {
           <Route path="/admin/storage" element={<LiveStoragePage />} />
           <Route path="/admin/network" element={<LiveNetworkPage />} />
           <Route path="/admin/network-usage" element={<LiveNetworkUsagePage />} />
+          <Route path="/admin/network-graph" element={<LiveNetworkGraphPage />} />
+          <Route path="/admin/network-tabs" element={<LiveNetworkTabsPage />} />
           <Route path="/admin/opening-times" element={<LiveOpeningTimesPage />} />
           <Route path="/admin/config" element={<LiveConfigPage />} />
           <Route path="/admin/idle" element={<LiveIdlePage />} />

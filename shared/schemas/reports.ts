@@ -215,3 +215,41 @@ export interface UsageReport {
   totalBytes: number;
   totalCalls: number;
 }
+
+/** One page view of one browser tab (a page the user opened in the app) with everything its requests made the database send. */
+export interface NetworkView {
+  tabId: string;
+  viewId: string;
+  page: string;
+  actor: string;
+  at: string;
+  requests: number;
+  queries: number;
+  bytes: number;
+}
+/** One browser tab (one page load): when it began and what all its requests added up to. */
+export interface NetworkTab {
+  tabId: string;
+  firstAt: string;
+  lastAt: string;
+  views: number;
+  requests: number;
+  queries: number;
+  bytes: number;
+}
+/** One kind of request made from one browser tab (the same shape as a "Network usage by action" line, plus the tab). */
+export interface NetworkTabRow extends UsageRow {
+  tabId: string;
+}
+export interface NetworkEventsReport {
+  /** False until migration 0021 (the per-request log table) has been applied. */
+  measuring: boolean;
+  since: string | null;
+  totalBytes: number;
+  totalRequests: number;
+  /** Oldest first, at most the newest 300. */
+  views: NetworkView[];
+  /** Newest first. */
+  tabs: NetworkTab[];
+  rows: NetworkTabRow[];
+}

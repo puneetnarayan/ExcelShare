@@ -273,7 +273,7 @@ export function defineRoute(endpoints: Partial<Record<HttpMethod, Endpoint>>, op
         const counter = usageStore.getStore();
         if (counter) {
           const url = requestUrl(request);
-          await recordUsage(opened.db, { method: request.method.toUpperCase(), path: url.pathname, page: request.headers.get('x-page'), actor, counter: { ...counter }, ms: performance.now() - startedAt });
+          await recordUsage(opened.db, { method: request.method.toUpperCase(), path: url.pathname, page: request.headers.get('x-page'), tab: request.headers.get('x-tab'), view: request.headers.get('x-view'), actor, counter: { ...counter }, ms: performance.now() - startedAt });
         }
         await opened.close().catch(() => undefined);
       }

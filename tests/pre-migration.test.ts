@@ -67,7 +67,7 @@ describe('read-only pages before migrations 0006 and 0008', () => {
     expect(r.body.hits.length).toBeGreaterThan(0);
   });
   it('the other report pages open', async () => {
-    for (const p of ['/api/admin/reports/storage', '/api/admin/reports/transfer', '/api/admin/reports/network-usage', '/api/admin/reports/idle', '/api/admin/activity', '/api/admin/comparison', '/api/admin/vendors', '/api/admin/categories', '/api/admin/master-workbooks', '/api/admin/dashboard']) {
+    for (const p of ['/api/admin/reports/storage', '/api/admin/reports/transfer', '/api/admin/reports/network-usage', '/api/admin/reports/network-events', '/api/admin/reports/idle', '/api/admin/activity', '/api/admin/comparison', '/api/admin/vendors', '/api/admin/categories', '/api/admin/master-workbooks', '/api/admin/dashboard']) {
       const r = await call(p, adminCookie);
       expect(r.status, p).toBe(200);
     }

@@ -1,0 +1,15 @@
+import type { NetworkTab } from '../../shared/schemas/reports';
+
+export const PERIODS: ReadonlyArray<readonly [number | 'all', string]> = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days (kept)']];
+export const kbText = (b: number) => `${(b / 1024).toFixed(1)} KB`;
+export const mbText = (b: number) => `${(b / (1024 * 1024)).toFixed(3)} MB`;
+/** Whichever of KB and MB reads better for the size. */
+export const sizeText = (b: number) => (b >= 1024 * 1024 ? mbText(b) : kbText(b));
+
+/** "Tab 1" for the oldest browser tab in the list, "Tab 2" for the next, and so on. The id "" is traffic that carried no tab id. */
+export function tabNumbers(tabs: NetworkTab[]): Map<string, number> {
+  const map = new Map<string, number>();
+  [...tabs].sort((a, b) => a.firstAt.localeCompare(b.firstAt)).forEach((t, i) => map.set(t.tabId, i + 1));
+  return map;
+}
+export const tabName = (numbers: Map<string, number>, id: string) => (id === '' ? 'Not identified' : `Tab ${numbers.get(id) ?? '?'}`);

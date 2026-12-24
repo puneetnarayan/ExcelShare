@@ -64,6 +64,18 @@ function rememberEtag(path: string, etag: string | null): void {
   }
 }
 
+/** One id per page load (a new browser tab or a reload gets a new one) and a number that moves on each time the page address changes: the "Network graph" and "Network usage by browser tab" pages group the database traffic by them. */
+const TAB_ID = (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`).slice(0, 36);
+let viewPath = '';
+let viewNo = 0;
+function currentView(): string {
+  if (location.pathname !== viewPath) {
+    viewPath = location.pathname;
+    viewNo += 1;
+  }
+  return String(viewNo);
+}
+
 async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}, skipEtag = false): Promise<T> {
   let response: Response;
   const startedAt = performance.now();
@@ -73,7 +85,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}), ...(known ? { 'X-Doc-Etag': known } : {}), 'X-Page': location.pathname },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}), ...(known ? { 'X-Doc-Etag': known } : {}), 'X-Page': location.pathname, 'X-Tab': TAB_ID, 'X-View': currentView() },
       body: body === undefined ? undefined : JSON.stringify(body),
       // Browsers refuse keepalive bodies over ~64 KB; larger saves rely on the local copy instead.
       ...(opts.keepalive && typeof body !== 'undefined' && JSON.stringify(body).length < 60_000 ? { keepalive: true } : {}),

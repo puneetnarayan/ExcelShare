@@ -41,6 +41,7 @@ const LABELS: ReadonlyArray<readonly [string, RegExp, string]> = [
   ['GET', /^\/api\/admin\/reports\/storage$/, 'Storage usage report'],
   ['GET', /^\/api\/admin\/reports\/transfer$/, 'Network transfer report'],
   ['GET', /^\/api\/admin\/reports\/network-usage$/, 'Network usage by action (this page)'],
+  ['GET', /^\/api\/admin\/reports\/network-events$/, 'Network graph / usage by browser tab (these pages)'],
   ['GET', /^\/api\/admin\/dashboard$/, 'Dashboard'],
   ['GET', /^\/api\/admin\/search/, 'Search'],
   ['GET', /^\/api\/admin\/activity/, 'Vendor activity page'],
@@ -68,7 +69,7 @@ const PAGES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/admin$/, 'Dashboard'], [/^\/admin\/search/, 'Search'], [/^\/admin\/vendors/, 'Vendor/User'], [/^\/admin\/categories/, 'Packages'],
   [/^\/admin\/workbooks$/, 'Master workbooks'], [/^\/admin\/workbooks\//, 'A master workbook (editor)'], [/^\/admin\/compare/, 'Compare vendors'],
   [/^\/admin\/activity/, 'Vendor activity'], [/^\/admin\/idle/, 'Time untouched'], [/^\/admin\/connections/, 'Package connections'], [/^\/admin\/flow/, 'Flow'],
-  [/^\/admin\/storage/, 'Storage usage'], [/^\/admin\/network-usage/, 'Network usage by action'], [/^\/admin\/network/, 'Network transfer'],
+  [/^\/admin\/storage/, 'Storage usage'], [/^\/admin\/network-usage/, 'Network usage by action'], [/^\/admin\/network-graph/, 'Network graph'], [/^\/admin\/network-tabs/, 'Network usage by browser tab'], [/^\/admin\/network/, 'Network transfer'],
   [/^\/admin\/opening-times/, 'Workbook opening times'], [/^\/admin\/config/, 'Config'], [/^\/admin\/vendor-workbooks\//, 'A vendor workbook (Admin view)'],
   [/^\/vendor\/workbooks\//, 'A workbook (Vendor)'], [/^\/vendor/, 'Vendor home'],
 ];

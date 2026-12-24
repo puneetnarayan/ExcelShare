@@ -37,6 +37,8 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/admin/storage', label: 'Storage usage (MB)', icon: '💾' },
   { to: '/admin/network', label: 'Network transfer (MB)', icon: '📡' },
   { to: '/admin/network-usage', label: 'Network usage by action', icon: '🧾' },
+  { to: '/admin/network-graph', label: 'Network graph', icon: '📈' },
+  { to: '/admin/network-tabs', label: 'Network usage by browser tab', icon: '🗔' },
   { to: '/admin/opening-times', label: 'Workbook opening times', icon: '⏳' },
   { to: '/admin/config', label: 'Config', icon: '⚙️' },
 ];
@@ -126,7 +128,7 @@ export function AppShell() {
   const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname) || pathname === '/admin/compare/view';
   if (state.status !== 'authenticated') return null;
   const { user } = state;
-  const nav = (user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV).filter((i) => dept.isSuper || user.role !== 'ADMIN' || (i.to !== '/admin/storage' && i.to !== '/admin/network' && i.to !== '/admin/network-usage' && i.to !== '/admin/config')) // the shared storage report is for the super admin
+  const nav = (user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV).filter((i) => dept.isSuper || user.role !== 'ADMIN' || (i.to !== '/admin/storage' && i.to !== '/admin/network' && i.to !== '/admin/network-usage' && i.to !== '/admin/network-graph' && i.to !== '/admin/network-tabs' && i.to !== '/admin/config')) // the shared storage report is for the super admin
     .map((i) => (i.to === '/admin/departments' && !dept.isSuper ? { ...i, label: 'Administrators' } : i));
   const deptName = user.role === 'ADMIN' ? (dept.current?.name ?? 'BHQ') : (user.department?.name ?? 'BHQ');
   if (editorPage) {

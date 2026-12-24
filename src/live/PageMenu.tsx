@@ -17,7 +17,7 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const links: [string, string][] = user.role === 'ADMIN'
-    ? [['/admin', 'Dashboard'], ['/admin/search', 'Search'], ['/admin/vendors', 'Vendor/User'], ['/admin/categories', 'Packages'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/idle', 'Time untouched'], ['/admin/connections', 'Package connections'], ['/admin/flow', 'Flow'], ['/admin/storage', 'Storage usage (MB)'], ['/admin/network', 'Network transfer (MB)'], ['/admin/network-usage', 'Network usage by action'], ['/admin/opening-times', 'Workbook opening times'], ['/admin/config', 'Config']]
+    ? [['/admin', 'Dashboard'], ['/admin/search', 'Search'], ['/admin/vendors', 'Vendor/User'], ['/admin/categories', 'Packages'], ['/admin/workbooks', 'Master workbooks'], ['/admin/compare', 'Compare vendors'], ['/admin/activity', 'Vendor activity'], ['/admin/idle', 'Time untouched'], ['/admin/connections', 'Package connections'], ['/admin/flow', 'Flow'], ['/admin/storage', 'Storage usage (MB)'], ['/admin/network', 'Network transfer (MB)'], ['/admin/network-usage', 'Network usage by action'], ['/admin/network-graph', 'Network graph'], ['/admin/network-tabs', 'Network usage by browser tab'], ['/admin/opening-times', 'Workbook opening times'], ['/admin/config', 'Config']]
     : [['/vendor', 'My workbooks'], ['/vendor/search', 'Search']];
   return (
     <div className="flex items-center gap-2">

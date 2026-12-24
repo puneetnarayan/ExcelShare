@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { NO_SHEET, cleanPage, routeKey, sheetIdOf, usageLabel } from '../../shared/usage-labels.js';
-import type { UsageReport, UsageRow } from '../../shared/schemas/reports.js';
+import type { NetworkEventsReport, NetworkTab, NetworkTabRow, NetworkView, UsageReport, UsageRow } from '../../shared/schemas/reports.js';
 
 /**
  * Counts what each request makes the database send to the app. The database handle is wrapped (see `meterPool`) so every query result is
@@ -67,8 +67,26 @@ export function meterPool<T extends { query: unknown; connect: unknown }>(pool: 
 }
 
 /** Adds this request to its hour's line. Best effort: a failure (for example before migration 0018) is ignored. */
-export async function recordUsage(db: Database, input: { method: string; path: string; page: string | null; actor: string; counter: UsageCounter; ms: number; now?: Date }): Promise<void> {
+/** An id sent by the browser (one per page load, one per page view), kept only if it looks like one. */
+export const cleanId = (value: string | null | undefined): string => (/^[A-Za-z0-9-]{1,40}$/.test(value ?? '') ? (value as string) : '');
+const KEEP_EVENTS_DAYS = 30;
+
+/** Adds this request to the per-request log (browser tab and page view), and now and then removes lines older than 30 days. Best effort. */
+async function recordEvent(db: Database, input: { method: string; path: string; page: string | null; actor: string; counter: UsageCounter; ms: number; tab?: string | null; view?: string | null; now?: Date }): Promise<void> {
+  try {
+    const at = input.now ?? new Date();
+    await db.execute(sql`
+      insert into network_usage_events (at, tab_id, view_id, page, method, route, actor, sheet_id, queries, db_bytes, ms)
+      values (${at.toISOString()}::timestamptz, ${cleanId(input.tab)}, ${cleanId(input.view)}, ${cleanPage(input.page)}, ${input.method}, ${routeKey(input.path)}, ${input.actor}, ${sheetIdOf(input.path)}::uuid, ${input.counter.queries}, ${Math.round(input.counter.bytes)}, ${Math.round(input.ms)})`);
+    if (Math.random() < 0.02) await db.execute(sql`delete from network_usage_events where at < ${new Date(at.getTime() - KEEP_EVENTS_DAYS * 86_400_000).toISOString()}::timestamptz`);
+  } catch {
+    /* before migration 0021 there is no table: the log is optional */
+  }
+}
+
+export async function recordUsage(db: Database, input: { method: string; path: string; page: string | null; actor: string; counter: UsageCounter; ms: number; tab?: string | null; view?: string | null; now?: Date }): Promise<void> {
   if (input.counter.queries === 0) return; // nothing was read from the database
+  await recordEvent(db, input);
   try {
     const at = input.now ?? new Date();
     const bucket = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000);
@@ -136,5 +154,60 @@ export async function usageReport(db: Database, days: number | null, now: Date =
     return { rows: out, measuring: true, since: first ? new Date(first as string).toISOString() : null, totalBytes: out.reduce((n, r) => n + r.bytes, 0), totalCalls: out.reduce((n, r) => n + r.calls, 0) };
   } catch {
     return { rows: [], measuring: false, since: null, totalBytes: 0, totalCalls: 0 };
+  }
+}
+
+/** Per browser tab and per page view, for the chosen period (needs migration 0021; before it `measuring` is false). */
+export async function networkEventsReport(db: Database, days: number | null, now: Date = new Date()): Promise<NetworkEventsReport> {
+  const empty: NetworkEventsReport = { measuring: false, since: null, totalBytes: 0, totalRequests: 0, views: [], tabs: [], rows: [] };
+  try {
+    const keep = new Date(now.getTime() - KEEP_EVENTS_DAYS * 86_400_000);
+    const since = days === null ? keep : new Date(Math.max(keep.getTime(), now.getTime() - days * 86_400_000));
+    const where = sql`where e.at >= ${since.toISOString()}::timestamptz`;
+    const iso = (v: unknown) => new Date(v as string).toISOString();
+    const viewRows = rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        select * from (
+          select e.tab_id, e.view_id, min(e.page) as page, min(e.actor) as actor, min(e.at) as at, count(*)::int as requests, sum(e.queries)::int as queries, sum(e.db_bytes)::bigint as bytes
+            from network_usage_events e ${where}
+           group by e.tab_id, e.view_id
+           order by min(e.at) desc
+           limit 300) v
+        order by v.at asc`),
+    );
+    const tabRows = rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        select e.tab_id, min(e.at) as first_at, max(e.at) as last_at, count(distinct e.view_id)::int as views, count(*)::int as requests, sum(e.queries)::int as queries, sum(e.db_bytes)::bigint as bytes
+          from network_usage_events e ${where}
+         group by e.tab_id
+         order by min(e.at) desc
+         limit 200`),
+    );
+    const actionRows = rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        select e.tab_id, e.method, e.route, e.page, e.actor, e.sheet_id, ms.name as sheet_name, mw.name as workbook_name,
+               count(*)::int as calls, sum(e.queries)::int as queries, sum(e.db_bytes)::bigint as bytes, sum(e.ms)::bigint as ms, max(e.at) as last_at
+          from network_usage_events e
+          left join master_sheets ms on ms.id = e.sheet_id
+          left join master_workbooks mw on mw.id = ms.master_workbook_id
+         ${where}
+         group by 1, 2, 3, 4, 5, 6, 7, 8
+         order by sum(e.db_bytes) desc
+         limit 3000`),
+    );
+    const first = rowsOf<Record<string, unknown>>(await db.execute(sql`select min(at) as at from network_usage_events`))[0]?.at;
+    const views: NetworkView[] = viewRows.map((r) => ({ tabId: String(r.tab_id), viewId: String(r.view_id), page: String(r.page ?? ''), actor: String(r.actor), at: iso(r.at), requests: Number(r.requests), queries: Number(r.queries), bytes: Number(r.bytes) }));
+    const tabs: NetworkTab[] = tabRows.map((r) => ({ tabId: String(r.tab_id), firstAt: iso(r.first_at), lastAt: iso(r.last_at), views: Number(r.views), requests: Number(r.requests), queries: Number(r.queries), bytes: Number(r.bytes) }));
+    const rows: NetworkTabRow[] = actionRows.map((r) => {
+      const method = String(r.method);
+      const route = String(r.route);
+      const calls = Number(r.calls);
+      const bytes = Number(r.bytes);
+      const has = r.sheet_id && r.sheet_id !== NO_SHEET;
+      return { tabId: String(r.tab_id), method, route, label: usageLabel(method, route), page: String(r.page ?? ''), actor: String(r.actor), sheetName: has ? String(r.sheet_name ?? '(removed worksheet)') : '', workbookName: has ? String(r.workbook_name ?? '') : '', calls, queries: Number(r.queries), bytes, bytesPerCall: calls ? Math.round(bytes / calls) : 0, ms: Number(r.ms), lastAt: r.last_at ? iso(r.last_at) : null };
+    });
+    return { measuring: true, since: first ? iso(first) : null, totalBytes: tabs.reduce((n, t) => n + t.bytes, 0), totalRequests: tabs.reduce((n, t) => n + t.requests, 0), views, tabs, rows };
+  } catch {
+    return empty;
   }
 }
