@@ -16,6 +16,7 @@ import {
 } from '../../../shared/sheet-document.js';
 import { indexedDbStore, loadMarks, registerPending, saveMarks, type DraftStore } from '../../lib/draft-store.js';
 import { isTyping } from '../../lib/typing.js';
+import { createTintLayer, type Tint, type TintLayer } from './tint-layer';
 import { changeReadsOtherSheets, docReadsOtherSheets, type LaterSheet } from './opening.js';
 import { buildIndexSheet, CHANGING_COMMAND, INDEX_SHEET_ID, indexCells, indexTarget, INDEX_COLUMNS, type IndexEntry } from './index-sheet';
 import {
@@ -218,8 +219,8 @@ const keyOf = (rowId: string, colId: string) => `${rowId}|${colId}`;
 /** The text colour of every cell that gets a fill from the app. */
 const TEXT_ON_FILL = '#000000';
 /**
- * Change tints are drawn OVER the cell (the grid cannot draw them underneath the text), so a strong overlay would wash the
- * text out. Instead a thin overlay of a more saturated colour is used: over a white cell it looks exactly like the pastel
+ * Change tints are drawn OVER the cell (over the text too), so a strong colour would wash the
+ * text out. Instead a thin layer of a more saturated colour is used: over a white cell it looks exactly like the pastel
  * `hex` (as shown before), but only TINT_ALPHA of the text is covered, so black text stays dark and readable.
  */
 const TINT_ALPHA = 0.25;
@@ -347,6 +348,7 @@ export class SheetController {
     ]);
     if (this.destroyed) return;
     markStage('engine code');
+    this.SheetExtension = core.SheetExtension;
     const { univer, univerAPI } = createUniver({
       locale: LocaleType.EN_US,
       locales: { [LocaleType.EN_US]: mergeLocales((coreEn as any).default, (dvEn as any).default, (findEn as any).default, ...(drawingEn ? [(drawingEn as any).default] : [])) },
@@ -394,9 +396,7 @@ export class SheetController {
     // Fitting is done ONCE per sheet, when it first opens (two passes: the first can run before the text is measured). After that
     // only the rows that are edited are fitted (see scheduleAutofit); switching back to a sheet does not fit it again.
     this.fitSheetOnce(this.activeSheetId());
-    // Earlier changes stay tinted after a reload. The tints are drawn once the first whole-sheet row fit is done (see fitSheetOnce): every
-    // overlay makes each row-height change much slower. A safety timer draws them anyway if the fit never finishes.
-    setTimeout(() => !this.destroyed && this.releaseTints(), 25_000);
+    this.paintTouched(); // earlier changes stay tinted after a reload
     this.refreshHeaders(this.activeSheetId());
     this.ensureValidation(this.activeSheetId());
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
@@ -442,7 +442,6 @@ export class SheetController {
     for (const d of this.disposers) d.dispose();
     this.disposers = [];
     for (const d of [...this.guideDisposers, ...this.touchedDisposers]) d.dispose();
-    this.clearTouchedCells();
     clearTimeout(this.guideTimer);
     clearTimeout(this.touchedTimer);
     try {
@@ -1502,7 +1501,7 @@ export class SheetController {
     }
   }
 
-  // ================================================================ visual aids (overlays only: never part of the data)
+  // ================================================================ visual aids (drawn over the grid: never part of the data)
   private guideDisposers: { dispose(): void }[] = [];
   private guideTimer: ReturnType<typeof setTimeout> | undefined;
   /** Changed cells per sheet as `${rowId}|${columnId}` (stable across reordering); persisted per user and sheet. */
@@ -1566,68 +1565,25 @@ export class SheetController {
   private vendorTintsHidden(): boolean {
     return this.o.mode === 'vendor' && !this.o.adminView ? this.hideVendorTints : this.hideAdminTints;
   }
-  /** One overlay per tinted cell. Only the ones that changed are drawn or removed; every overlay costs the renderer a full pass. */
-  private touchedCells = new Map<string, { sig: string; d: { dispose(): void } }>();
-  /** Tinted cells -> the fewest rectangles (a column of 70 identical tints is ONE overlay). One overlay per cell made a sheet with 70 tints take many seconds to open. */
-  private static tintRects(cells: { layer: number; r: number; c: number; fill: string }[]): Map<string, { r1: number; c1: number; r2: number; c2: number; fill: string }> {
-    const out = new Map<string, { r1: number; c1: number; r2: number; c2: number; fill: string }>();
-    const groups = new Map<string, Map<number, number[]>>(); // layer|fill -> column -> rows
-    for (const t of cells) {
-      const g = `${t.layer}|${t.fill}`;
-      let cols = groups.get(g);
-      if (!cols) groups.set(g, (cols = new Map()));
-      const rows = cols.get(t.c);
-      if (rows) rows.push(t.r);
-      else cols.set(t.c, [t.r]);
+  /** Draws the tints (see tint-layer.ts); null until the grid is there. */
+  private tintLayer: TintLayer | null = null;
+  private tintSig = '';
+  private SheetExtension: any;
+  private tintsReady(): TintLayer | null {
+    if (this.tintLayer) return this.tintLayer;
+    try {
+      const layer = createTintLayer(this.SheetExtension);
+      this.disposers.push(this.api.registerSheetMainExtension('bhq-workbook', layer));
+      this.tintLayer = layer;
+    } catch (err) {
+      // The grid has not been drawn for the first time yet: paint as soon as it has.
+      if (this.renderedAt === null) void this.whenStage(2, 30_000).then((drawn) => drawn && this.paintTouched());
+      else if (import.meta.env.DEV) console.error('tint layer failed', err);
     }
-    for (const [g, cols] of groups) {
-      const [layer, ...rest] = g.split('|');
-      const fill = rest.join('|');
-      // vertical runs per column, then neighbouring columns with the same run become one wider rectangle
-      const runs = new Map<string, number[]>(); // 'r1-r2' -> columns
-      for (const [c, rows] of cols) {
-        rows.sort((a, b) => a - b);
-        let start = rows[0]!;
-        let prev = start;
-        const close = () => {
-          const k = `${start}-${prev}`;
-          const l = runs.get(k);
-          if (l) l.push(c);
-          else runs.set(k, [c]);
-        };
-        for (const r of rows.slice(1)) {
-          if (r === prev + 1) prev = r;
-          else {
-            close();
-            start = prev = r;
-          }
-        }
-        close();
-      }
-      for (const [k, list] of runs) {
-        const [r1, r2] = k.split('-').map(Number) as [number, number];
-        list.sort((a, b) => a - b);
-        let c1 = list[0]!;
-        let c2 = c1;
-        const flush = () => out.set(`${layer}:${r1},${c1},${r2},${c2}`, { r1, c1, r2, c2, fill });
-        for (const c of list.slice(1)) {
-          if (c === c2 + 1) c2 = c;
-          else {
-            flush();
-            c1 = c2 = c;
-          }
-        }
-        flush();
-      }
-    }
-    return out;
-  }
-  private clearTouchedCells() {
-    for (const v of this.touchedCells.values()) v.d.dispose();
-    this.touchedCells.clear();
+    return this.tintLayer;
   }
   private touchedTimer: ReturnType<typeof setTimeout> | undefined;
-  private static readonly MAX_TINTED = 400;
+  private static readonly MAX_TINTED = 5_000;
 
   /**
    * Freezes the rows above and including the active cell's row and/or the columns up to and including its column
@@ -1787,22 +1743,17 @@ export class SheetController {
   private fitSheetOnce(univerId: string) {
     if (!univerId || univerId === INDEX_SHEET_ID || this.fitted.has(univerId) || this.fitScheduled.has(univerId)) return;
     this.fitScheduled.add(univerId);
-    this.holdTints = true; // no tint overlays while the sheet is being fitted
     const run = (last: boolean) => {
       if (this.destroyed) return;
       if (!this.activeIs(univerId)) {
         // switched away before it was drawn (a hidden sheet cannot be fitted): try again when it is shown
-        if (last) {
-          this.fitScheduled.delete(univerId);
-          this.releaseTints();
-        }
+        if (last) this.fitScheduled.delete(univerId);
         return;
       }
       this.autofitRows(univerId);
       if (last) {
         this.fitted.add(univerId);
         this.fitScheduled.delete(univerId);
-        this.releaseTints();
       }
     };
     // First the rows on screen (quick), then the whole sheet a moment later.
@@ -2351,13 +2302,6 @@ export class SheetController {
    * the master after allotment, and a soft tint on cells changed in this session (vendor colour chosen by the Admin,
    * light red for anyone else).
    */
-  /** True while a sheet is being fitted for the first time: the tint overlays wait until the fit is done. */
-  private holdTints = false;
-  private releaseTints() {
-    if (!this.holdTints) return;
-    this.holdTints = false;
-    this.paintTouched();
-  }
   private paintTouched() {
     if (this.destroyed) return;
     try {
@@ -2370,7 +2314,6 @@ export class SheetController {
         for (const d of this.touchedDisposers) d.dispose();
         this.touchedDisposers = [];
         this.touchedStaticSig = '';
-        this.clearTouchedCells();
         this.touchedSheet = id;
       }
       const frozenRows = Math.max(0, data.freeze?.ySplit ?? 0);
@@ -2390,9 +2333,7 @@ export class SheetController {
           if (data.rowCount > frozenRows) this.touchedDisposers.push(fSheet.getRange(frozenRows, 0, data.rowCount - frozenRows, frozenCols).highlight({ ...none, fill: shade }));
         }
       }
-      if (this.holdTints) return; // the tints are drawn when the first row fit of the sheet is done
-      // The tints wanted now, then only the difference to what is drawn.
-      const wantCells: { layer: number; r: number; c: number; fill: string }[] = [];
+      const wantCells: Tint[] = [];
       if (this.showChanges || this.o.mode !== 'admin') {
         const rowIdx = new Map<string, number>();
         const colIdx = new Map<string, number>();
@@ -2408,7 +2349,7 @@ export class SheetController {
           if (r === undefined || c === undefined) continue;
           if (okWord(r, c)) continue; // light-green words keep their own colour
           if (n++ >= SheetController.MAX_TINTED) break;
-          wantCells.push({ layer: 0, r, c, fill: readableTint('#ffee00', 0.7) });
+          wantCells.push({ r, c, fill: readableTint('#ffee00', 0.7) });
         }
         const vendorView = this.vendorTintsHidden();
         // The Admin sees what the vendor wrote since the last decision, in the vendor's colour (server-side, so it shows on any device).
@@ -2420,7 +2361,7 @@ export class SheetController {
           if (r === undefined || c === undefined) continue;
           if (okWord(r, c)) continue;
           if (n++ >= SheetController.MAX_TINTED * 2) break;
-          wantCells.push({ layer: 1, r, c, fill: vendorTint });
+          wantCells.push({ r, c, fill: vendorTint });
         }
         const set = this.marksOf(id);
         const own = readableTint(this.o.mode === 'vendor' ? (extra?.colour ?? DEFAULT_VENDOR_CHANGE_COLOUR) : OTHER_CHANGE_COLOUR, 0.85);
@@ -2431,34 +2372,18 @@ export class SheetController {
           if (r === undefined || c === undefined) continue; // row or column no longer here
           if (okWord(r, c)) continue;
           if (n++ >= SheetController.MAX_TINTED * 2) break;
-          wantCells.push({ layer: 2, r, c, fill: own });
+          wantCells.push({ r, c, fill: own });
         }
       }
-      // One highlightRanges call per colour and layer (many separate overlays make the renderer crawl); redrawn only when its cells change.
-      const wantGroups = new Map<string, { fill: string; sig: string; rects: { r1: number; c1: number; r2: number; c2: number }[] }>();
-      for (const [k, rect] of [...SheetController.tintRects(wantCells)].sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
-        const g = `${k.split(':')[0]}|${rect.fill}`;
-        const grp = wantGroups.get(g) ?? { fill: rect.fill, sig: '', rects: [] };
-        grp.sig += `${k};`;
-        grp.rects.push(rect);
-        wantGroups.set(g, grp);
-      }
-      for (const [g, v] of this.touchedCells) {
-        if (wantGroups.get(g)?.sig !== v.sig) {
-          v.d.dispose();
-          this.touchedCells.delete(g);
-        }
-      }
+      const layer = this.tintsReady();
+      if (!layer) return;
       const t0 = performance.now();
-      let drawn = 0;
-      for (const [g, grp] of wantGroups) {
-        if (this.touchedCells.has(g)) continue;
-        const ranges = grp.rects.map((x) => fSheet.getRange(x.r1, x.c1, x.r2 - x.r1 + 1, x.c2 - x.c1 + 1));
-        this.touchedCells.set(g, { sig: grp.sig, d: fSheet.highlightRanges(ranges, { ...none, fill: grp.fill }) });
-        drawn += ranges.length;
-      }
-      // For the Admin's "Loaded in" details: how many cells are tinted on this sheet, as how many rectangles, and what drawing them cost.
-      this.tintInfo = { sheet: id, cells: wantCells.length, rects: [...wantGroups.values()].reduce((a, g) => a + g.rects.length, 0), drawn, ms: Math.round(performance.now() - t0) };
+      const shown = `${id};${wantCells.map((x) => `${x.r},${x.c},${x.fill}`).join(';')}`;
+      const redraw = shown !== this.tintSig;
+      this.tintSig = shown;
+      if (redraw) layer.show(id, wantCells);
+      // For the Admin's "Loaded in" details: how many cells are tinted on this sheet, as how many rectangles, and what preparing them cost.
+      this.tintInfo = { sheet: id, cells: wantCells.length, rects: wantCells.length, drawn: redraw ? wantCells.length : 0, ms: Math.round(performance.now() - t0) };
     } catch (err) {
       if (import.meta.env.DEV) console.error('change tint failed', err);
     }
