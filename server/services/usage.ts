@@ -66,51 +66,60 @@ export function meterPool<T extends { query: unknown; connect: unknown }>(pool: 
   return pool;
 }
 
-/** Adds this request to its hour's line. Best effort: a failure (for example before migration 0018) is ignored. */
 /** An id sent by the browser (one per page load, one per page view), kept only if it looks like one. */
 export const cleanId = (value: string | null | undefined): string => (/^[A-Za-z0-9-]{1,40}$/.test(value ?? '') ? (value as string) : '');
 const KEEP_EVENTS_DAYS = 30;
 
-/** Adds this request to the per-request log (browser tab and page view), and now and then removes lines older than 30 days. Best effort. */
-async function recordEvent(db: Database, input: { method: string; path: string; page: string | null; actor: string; counter: UsageCounter; ms: number; tab?: string | null; view?: string | null; now?: Date }): Promise<void> {
-  try {
-    const at = input.now ?? new Date();
-    await db.execute(sql`
-      insert into network_usage_events (at, tab_id, view_id, page, method, route, actor, sheet_id, queries, db_bytes, ms)
-      values (${at.toISOString()}::timestamptz, ${cleanId(input.tab)}, ${cleanId(input.view)}, ${cleanPage(input.page)}, ${input.method}, ${routeKey(input.path)}, ${input.actor}, ${sheetIdOf(input.path)}::uuid, ${input.counter.queries}, ${Math.round(input.counter.bytes)}, ${Math.round(input.ms)})`);
-    if (Math.random() < 0.02) await db.execute(sql`delete from network_usage_events where at < ${new Date(at.getTime() - KEEP_EVENTS_DAYS * 86_400_000).toISOString()}::timestamptz`);
-  } catch {
-    /* before migration 0021 there is no table: the log is optional */
-  }
+interface UsageInput {
+  method: string;
+  path: string;
+  page: string | null;
+  actor: string;
+  counter: UsageCounter;
+  ms: number;
+  tab?: string | null;
+  view?: string | null;
+  now?: Date;
 }
 
-export async function recordUsage(db: Database, input: { method: string; path: string; page: string | null; actor: string; counter: UsageCounter; ms: number; tab?: string | null; view?: string | null; now?: Date }): Promise<void> {
+/**
+ * Writes one request to the per-request log (browser tab and page view) and to its hour's line, in ONE statement. Best effort: the log is
+ * optional. Now and then the lines of the per-request log older than 30 days are removed.
+ */
+export async function recordUsage(db: Database, input: UsageInput): Promise<void> {
   if (input.counter.queries === 0) return; // nothing was read from the database
-  await recordEvent(db, input);
-  try {
-    const at = input.now ?? new Date();
-    const bucket = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000);
-    const route = routeKey(input.path);
-    const args = { bucket: bucket.toISOString(), method: input.method, route, page: cleanPage(input.page), actor: input.actor, queries: input.counter.queries, bytes: Math.round(input.counter.bytes), ms: Math.round(input.ms), at: at.toISOString() };
+  const at = input.now ?? new Date();
+  const bucket = new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000);
+  const a = { bucket: bucket.toISOString(), at: at.toISOString(), method: input.method, route: routeKey(input.path), page: cleanPage(input.page), actor: input.actor, sheet: sheetIdOf(input.path), queries: input.counter.queries, bytes: Math.round(input.counter.bytes), ms: Math.round(input.ms) };
+  const event = sql`
+    insert into network_usage_events (at, tab_id, view_id, page, method, route, actor, sheet_id, queries, db_bytes, ms)
+    values (${a.at}::timestamptz, ${cleanId(input.tab)}, ${cleanId(input.view)}, ${a.page}, ${a.method}, ${a.route}, ${a.actor}, ${a.sheet}::uuid, ${a.queries}, ${a.bytes}, ${a.ms})`;
+  const adding = sql`do update
+      set calls = network_usage.calls + 1, queries = network_usage.queries + excluded.queries, db_bytes = network_usage.db_bytes + excluded.db_bytes,
+          ms = network_usage.ms + excluded.ms, last_at = excluded.last_at`;
+  const hour = sql`
+    insert into network_usage (bucket, method, route, page, actor, sheet_id, calls, queries, db_bytes, ms, last_at)
+    values (${a.bucket}::timestamptz, ${a.method}, ${a.route}, ${a.page}, ${a.actor}, ${a.sheet}::uuid, 1, ${a.queries}, ${a.bytes}, ${a.ms}, ${a.at}::timestamptz)
+    on conflict (bucket, method, route, page, actor, sheet_id) ${adding}`;
+  const attempt = async (query: ReturnType<typeof sql>) => {
     try {
-      await db.execute(sql`
-        insert into network_usage (bucket, method, route, page, actor, sheet_id, calls, queries, db_bytes, ms, last_at)
-        values (${args.bucket}::timestamptz, ${args.method}, ${args.route}, ${args.page}, ${args.actor}, ${sheetIdOf(input.path)}::uuid, 1, ${args.queries}, ${args.bytes}, ${args.ms}, ${args.at}::timestamptz)
-        on conflict (bucket, method, route, page, actor, sheet_id) do update
-          set calls = network_usage.calls + 1, queries = network_usage.queries + excluded.queries, db_bytes = network_usage.db_bytes + excluded.db_bytes,
-              ms = network_usage.ms + excluded.ms, last_at = excluded.last_at`);
+      await db.execute(query);
+      return true;
     } catch {
-      // Before migration 0019 (the worksheet column) the first shape of the table is still in place: keep counting without the worksheet.
-      await db.execute(sql`
-        insert into network_usage (bucket, method, route, page, actor, calls, queries, db_bytes, ms, last_at)
-        values (${args.bucket}::timestamptz, ${args.method}, ${args.route}, ${args.page}, ${args.actor}, 1, ${args.queries}, ${args.bytes}, ${args.ms}, ${args.at}::timestamptz)
-        on conflict (bucket, method, route, page, actor) do update
-          set calls = network_usage.calls + 1, queries = network_usage.queries + excluded.queries, db_bytes = network_usage.db_bytes + excluded.db_bytes,
-              ms = network_usage.ms + excluded.ms, last_at = excluded.last_at`);
+      return false;
     }
-  } catch {
-    /* the log is optional */
+  };
+  if (await attempt(sql`with ev as (${event}) ${hour}`)) {
+    if (Math.random() < 0.02) await attempt(sql`delete from network_usage_events where at < ${new Date(at.getTime() - KEEP_EVENTS_DAYS * 86_400_000).toISOString()}::timestamptz`);
+    return;
   }
+  // The per-request log (migration 0021) or the worksheet column (0019) is not there yet: write what the database can take.
+  await attempt(event);
+  if (await attempt(hour)) return;
+  await attempt(sql`
+    insert into network_usage (bucket, method, route, page, actor, calls, queries, db_bytes, ms, last_at)
+    values (${a.bucket}::timestamptz, ${a.method}, ${a.route}, ${a.page}, ${a.actor}, 1, ${a.queries}, ${a.bytes}, ${a.ms}, ${a.at}::timestamptz)
+    on conflict (bucket, method, route, page, actor) ${adding}`);
 }
 
 /** One line per request type / page / who, for the chosen period. */

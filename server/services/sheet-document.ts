@@ -14,6 +14,7 @@ import {
   type SheetDocument,
 } from '../../shared/sheet-document.js';
 import type { Database } from '../db/client.js';
+import { keepMasterDocument, keptMasterDocument } from './master-doc-cache.js';
 import { firstPublishedAt, netChangesSince } from './master-changes.js';
 import { listSheetImages } from './sheet-images.js';
 import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
@@ -110,7 +111,20 @@ async function loadCells(db: Database, sheetId: string): Promise<RawCells> {
   return typeof doc === 'string' ? (JSON.parse(doc) as RawCells) : doc;
 }
 
-export async function getSheetDocument(db: Database, sheetId: string): Promise<SheetDocument> {
+/**
+ * `masterKey` is the master part of the document's fingerprint (see doc-etag.ts). With it, a copy this server still holds of exactly that
+ * version is used and the cells are not read again; without it the worksheet is always read from the database.
+ */
+export async function getSheetDocument(db: Database, sheetId: string, masterKey?: string | null): Promise<SheetDocument> {
+  if (!masterKey) return readSheetDocument(db, sheetId);
+  const held = keptMasterDocument(sheetId, masterKey);
+  if (held) return held;
+  const doc = await readSheetDocument(db, sheetId);
+  keepMasterDocument(sheetId, masterKey, doc);
+  return doc;
+}
+
+async function readSheetDocument(db: Database, sheetId: string): Promise<SheetDocument> {
   const [sheet] = await db.select().from(masterSheets).where(eq(masterSheets.id, sheetId)).limit(1);
   if (!sheet) throw notFound('Sheet not found');
   const [cols, rows, cells] = await Promise.all([

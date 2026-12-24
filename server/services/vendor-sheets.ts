@@ -25,6 +25,7 @@ import {
   masterCells,
   masterColumns,
   masterRows,
+  masterSheetImages,
   masterSheets,
   masterWorkbooks,
   procurementCategories,
@@ -72,17 +73,27 @@ export interface VendorWorkbookListItem {
   sheets: { id: string; name: string }[];
 }
 
-export async function listSheetsFor(db: Database, vendorWorkbookId: string) {
-  return db
-    .select({
-      id: masterSheets.id,
-      name: masterSheets.name,
-      position: masterSheets.position,
-    })
-    .from(vendorSheets)
-    .innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId))
-    .where(and(eq(vendorSheets.vendorWorkbookId, vendorWorkbookId), isNull(vendorSheets.archivedAt), isNull(masterSheets.archivedAt)))
-    .orderBy(asc(masterSheets.position));
+export interface ListedSheet {
+  id: string;
+  name: string;
+  position: number;
+  /** An extra worksheet, added for this vendor only. */
+  extra?: boolean;
+  /** Whether the worksheet has pictures. The page loads such a worksheet when the workbook opens; the others when their tab is clicked. */
+  pictures?: boolean;
+}
+export async function listSheetsFor(db: Database, vendorWorkbookId: string): Promise<ListedSheet[]> {
+  const base = { id: masterSheets.id, name: masterSheets.name, position: masterSheets.position };
+  const flags = {
+    extra: sql<boolean>`${masterSheets.extraForVendorWorkbookId} is not null`,
+    pictures: sql<boolean>`exists (select 1 from ${masterSheetImages} where ${masterSheetImages.masterSheetId} = ${masterSheets.id})`,
+  };
+  const where = and(eq(vendorSheets.vendorWorkbookId, vendorWorkbookId), isNull(vendorSheets.archivedAt), isNull(masterSheets.archivedAt));
+  return orUntilMigrated<ListedSheet[]>(
+    () => db.select({ ...base, ...flags }).from(vendorSheets).innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId)).where(where).orderBy(asc(masterSheets.position)),
+    // Before the pictures / extra worksheets migrations: without the two flags the page loads every worksheet at once.
+    () => db.select(base).from(vendorSheets).innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId)).where(where).orderBy(asc(masterSheets.position)),
+  );
 }
 
 export async function listVendorWorkbooks(db: Database, user: SessionUser): Promise<VendorWorkbookListItem[]> {
@@ -179,6 +190,7 @@ export async function getVendorSheetDocument(
   user: SessionUser,
   vendorWorkbookId: string,
   masterSheetId: string,
+  masterKey?: string | null,
 ): Promise<VendorSheetDocument> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
@@ -190,7 +202,7 @@ export async function getVendorSheetDocument(
   );
   changesP.catch(() => undefined);
   assignmentP.catch(() => undefined);
-  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId).then((m) => withoutRemovals(db, wb.id, masterSheetId, m)), db.select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version, updatedBy: vendorResponses.updatedBy }).from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
+  const [master, allResponses] = await Promise.all([getSheetDocument(db, masterSheetId, masterKey).then((m) => withoutRemovals(db, wb.id, masterSheetId, m)), db.select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version, updatedBy: vendorResponses.updatedBy }).from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))]);
   const responses = allResponses.filter((r) => !isHeadingEcho(r.value)); // a column title that an older version saved as an answer is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown

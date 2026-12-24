@@ -83,10 +83,10 @@ export async function getAdminVendorWorkbook(db: Database, id: string): Promise<
  * visible, and this vendor's saved values are laid over the master's. Served in the vendor document format so the same
  * spreadsheet engine and save path (cell edits keyed by row and column id) are used.
  */
-export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<VendorSheetDocument> {
+export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId: string, masterSheetId: string, masterKey?: string | null): Promise<VendorSheetDocument> {
   const wb = await loadWorkbook(db, vendorWorkbookId);
   const vs = await requireVendorSheet(db, wb.id, masterSheetId);
-  const master = await withoutRemovals(db, wb.id, masterSheetId, await getSheetDocument(db, masterSheetId));
+  const master = await withoutRemovals(db, wb.id, masterSheetId, await getSheetDocument(db, masterSheetId, masterKey));
   const responses = (await db.select({ masterRowId: vendorResponses.masterRowId, masterColumnId: vendorResponses.masterColumnId, value: vendorResponses.value, formula: vendorResponses.formula, version: vendorResponses.version }).from(vendorResponses).where(eq(vendorResponses.vendorSheetId, vs.id))).filter((r) => !isHeadingEcho(r.value)); // a saved column title is not content
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));

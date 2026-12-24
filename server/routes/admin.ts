@@ -104,7 +104,7 @@ import {
 } from '../services/master-workbooks.js';
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
-import { docEtag, etagMatches, jsonWithEtag, masterDocFingerprint, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
+import { docEtag, etagMatches, jsonWithEtag, masterDocFingerprint, masterKeyOf, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
 import { networkEventsReport, usageReport } from '../services/usage.js';
 import { recordTransfer, transferReport } from '../services/transfers.js';
 import { connectionsReport, flowReport, idleReport, neonCapacity, storageReport } from '../services/reports.js';
@@ -581,12 +581,13 @@ const adminVendorSheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
     handler: async ({ db, params, request, auth }) => {
-      const etag = docEtag(await vendorDocFingerprint(db, idParam(params), idParam(params, 'sheetId')), { kind: 'admin-vendor', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) });
+      const fingerprint = await vendorDocFingerprint(db, idParam(params), idParam(params, 'sheetId'));
+      const etag = docEtag(fingerprint, { kind: 'admin-vendor', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) });
       if (etag && etagMatches(request, etag)) {
         await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, null, 0);
         return notModified(etag);
       }
-      const document = await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId'));
+      const document = await getAdminVendorSheetDocument(db, idParam(params), idParam(params, 'sheetId'), masterKeyOf(fingerprint));
       await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, document);
       return jsonWithEtag({ document }, etag);
     },
@@ -596,12 +597,13 @@ const adminVendorView = defineRoute({
   GET: endpoint({
     policy: { permission: 'vendorWorkbooks:adminEdit' },
     handler: async ({ db, params, auth, request }) => {
-      const etag = docEtag(await vendorDocFingerprint(db, idParam(params), idParam(params, 'sheetId')), { kind: 'admin-view', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) });
+      const fingerprint = await vendorDocFingerprint(db, idParam(params), idParam(params, 'sheetId'));
+      const etag = docEtag(fingerprint, { kind: 'admin-view', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) });
       if (etag && etagMatches(request, etag)) {
         await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, null, 0);
         return notModified(etag);
       }
-      const document = await getVendorSheetDocument(db, auth.user, idParam(params), idParam(params, 'sheetId'));
+      const document = await getVendorSheetDocument(db, auth.user, idParam(params), idParam(params, 'sheetId'), masterKeyOf(fingerprint));
       await recordTransfer(db, { kind: 'admin-vendor', sheetId: idParam(params, 'sheetId'), vendorWorkbookId: idParam(params) }, document);
       return jsonWithEtag({ document }, etag);
     },
@@ -682,12 +684,13 @@ const sheetDocument = defineRoute({
   GET: endpoint({
     policy: { permission: 'masterWorkbooks:read' },
     handler: async ({ db, params, request, auth }) => {
-      const etag = docEtag(await masterDocFingerprint(db, idParam(params)), { kind: 'master', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params) });
+      const fingerprint = await masterDocFingerprint(db, idParam(params));
+      const etag = docEtag(fingerprint, { kind: 'master', userId: auth.user.id, role: auth.user.role, sheetId: idParam(params) });
       if (etag && etagMatches(request, etag)) {
         await recordTransfer(db, { kind: 'master', sheetId: idParam(params) }, null, 0);
         return notModified(etag);
       }
-      const document = await getSheetDocument(db, idParam(params));
+      const document = await getSheetDocument(db, idParam(params), fingerprint);
       await recordTransfer(db, { kind: 'master', sheetId: idParam(params) }, document);
       return jsonWithEtag({ document }, etag);
     },

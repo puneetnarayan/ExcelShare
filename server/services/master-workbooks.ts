@@ -26,10 +26,12 @@ import {
   masterCells,
   masterColumns,
   masterRows,
+  masterSheetImages,
   masterSheets,
   masterWorkbooks,
   procurementCategories,
 } from '../db/schema/index.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import { recordActivity } from './audit.js';
 import { announceVersion, recordVersion, type DescribedChange } from './master-publish.js';
@@ -281,7 +283,7 @@ async function listSheetSummaries(db: Database, workbookId: string): Promise<Mas
     .orderBy(asc(masterSheets.position), asc(masterSheets.createdAt));
   if (!sheets.length) return [];
   const sheetIds = sheets.map((s) => s.id);
-  const [cols, rows] = await Promise.all([
+  const [cols, rows, withPictures] = await Promise.all([
     db
       .select({ sheetId: masterColumns.sheetId, n: sql<number>`count(*)::int` })
       .from(masterColumns)
@@ -292,10 +294,15 @@ async function listSheetSummaries(db: Database, workbookId: string): Promise<Mas
       .from(masterRows)
       .where(and(isNull(masterRows.archivedAt), sql`${masterRows.sheetId} in ${sheetIds}`))
       .groupBy(masterRows.sheetId),
+    orUntilMigrated<{ sheetId: string }[] | null>(
+      () => db.selectDistinct({ sheetId: masterSheetImages.masterSheetId }).from(masterSheetImages).where(sql`${masterSheetImages.masterSheetId} in ${sheetIds}`),
+      async () => null,
+    ),
   ]);
+  const pictured = withPictures && new Set(withPictures.map((p) => p.sheetId));
   const colCount = new Map(cols.map((c) => [c.sheetId, c.n]));
   const rowCount = new Map(rows.map((r) => [r.sheetId, r.n]));
-  return sheets.map((s) => toSheetSummary(s, colCount.get(s.id) ?? 0, rowCount.get(s.id) ?? 0));
+  return sheets.map((s) => ({ ...toSheetSummary(s, colCount.get(s.id) ?? 0, rowCount.get(s.id) ?? 0), ...(pictured ? { pictures: pictured.has(s.id) } : {}) }));
 }
 const toSheetSummary = (s: SheetRow, columnCount: number, rowCount: number): MasterSheetSummary => ({
   id: s.id,

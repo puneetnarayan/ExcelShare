@@ -16,6 +16,7 @@ import {
 } from '../../../shared/sheet-document.js';
 import { indexedDbStore, loadMarks, registerPending, saveMarks, type DraftStore } from '../../lib/draft-store.js';
 import { isTyping } from '../../lib/typing.js';
+import { changeReadsOtherSheets, docReadsOtherSheets, type LaterSheet } from './opening.js';
 import { buildIndexSheet, CHANGING_COMMAND, INDEX_SHEET_ID, indexCells, indexTarget, INDEX_COLUMNS, type IndexEntry } from './index-sheet';
 import {
   accessAt,
@@ -115,6 +116,19 @@ export interface EngineApi {
   removeStructure?(sheetId: string, ids: { columnIds: string[]; rowIds: string[] }): Promise<void>;
   saveResponses?(sheetId: string, edits: VendorEdit[], opts?: SyncOptions): Promise<{ versions: { rowId: string; columnId: string; version: number }[] }>;
 }
+/** A worksheet that is being fetched because its tab was opened, or that could not be fetched. */
+export interface SheetLoading {
+  name: string;
+  error?: string;
+}
+interface FetchedSheet {
+  /** What the server holds. */
+  server: LoadedDocument;
+  /** The same with this device's unsynced changes laid over it (when there are any). */
+  shown: LoadedDocument;
+  restored: number;
+  versions: Map<string, number>;
+}
 export interface ControllerOptions {
   container: HTMLElement;
   mode: Mode;
@@ -124,6 +138,8 @@ export interface ControllerOptions {
   onState(state: SaveState): void;
   onSelection(info: SelectionInfo | null): void;
   onNotice(message: string): void;
+  /** A worksheet is being loaded because its tab was opened (null = done). */
+  onSheetLoading?(state: SheetLoading | null): void;
   /** The Admin removed columns / rows from a vendor's workbook: the page must load it again. */
   onStructureChanged?(): void;
   /** Signed-in user and the cache namespace (mode + user [+ vendor workbook]); drafts are only ever read back under the same one. */
@@ -264,6 +280,23 @@ export class SheetController {
   private lastNames = new Map<string, string>();
   /** Database ids of the extra worksheets (added for one vendor only), for the Index list. */
   private extraIds = new Set<string>();
+  /** Worksheets whose content has not been loaded yet (see opening.ts), by id. They have an id and a name here, but no entry in `states`. */
+  private waiting = new Map<string, LaterSheet>();
+  private fetches = new Map<string, Promise<FetchedSheet>>();
+  /** The worksheet whose tab was opened and which is still being loaded. */
+  private wanted: string | null = null;
+  /** The last worksheet that could not be loaded, for "Try again". */
+  private failedSheet: string | null = null;
+  /** A right-click on the tab of a waiting worksheet: its menu opens once the worksheet is there. */
+  private menuFor: { id: string; x: number; y: number } | null = null;
+  /** True while a stand-in is being replaced by its worksheet: nothing of that is an edit. */
+  private filling = false;
+  /** A formula that reads another worksheet was entered while some were not loaded: nothing is saved until they are. */
+  private needAll = false;
+  /** Styles of each worksheet get their own prefix inside the editor. */
+  private stylePrefixes = 0;
+  /** Per worksheet loaded later: until when changes made by the editor itself are not taken for edits. */
+  private settling = new Map<string, number>();
   /** What the Index worksheet lists now (one entry per worksheet, in tab order). */
   private indexEntries: IndexEntry[] = [];
   private indexTimer: ReturnType<typeof setTimeout> | undefined;
@@ -288,8 +321,12 @@ export class SheetController {
   }
 
   // ================================================================ lifecycle
-  async init(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>) {
+  /** `docs` are the worksheets loaded so far, the first one first. `later` are the others, and `order` is the order of all tabs. */
+  async init(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>, later: LaterSheet[] = [], order: string[] = docs.map((d) => d.sheetId)) {
     markStage('start');
+    for (const l of later) this.waiting.set(l.id, l);
+    const completing = this.completeOpening(docs, vendorVersions ?? {});
+    completing.catch(() => undefined); // reported where it is awaited below
     // The picture code is only fetched when a worksheet of this workbook has pictures: sheets without any open exactly as fast as before.
     const withPictures = docs.some((d) => (d.images?.length ?? 0) > 0);
     this.picturesEditable = this.o.mode === 'admin' && !(docs[0] as any)?.readOnly && !!this.o.api.movePicture;
@@ -341,10 +378,11 @@ export class SheetController {
     this.hideVendorTints = appSettings.hideVendorTints;
     this.hideAdminColumnTint = appSettings.hideAdminColumnTint;
     this.hideAdminTints = appSettings.hideAdminTints;
-    docs = docs.map((d) => normaliseDocument(d, this.centerWords));
-    for (const d of docs) for (const c of d.cells) if (isOkWord(c.v) || isCenterText(c.v, this.centerWords)) this.ruleCentred.add(`${d.sheetId}|${c.r}|${c.c}`);
+    ({ docs, versions: vendorVersions } = await completing);
+    if (this.destroyed) return;
+    docs = docs.map((d) => this.prepared(d));
     markStage('settings');
-    const restored = await this.openDocuments(docs, vendorVersions);
+    const restored = await this.openDocuments(docs, vendorVersions, order);
     if (this.destroyed) return;
     markStage('sheets built');
     for (const d of docs) this.rememberDates(d);
@@ -363,18 +401,27 @@ export class SheetController {
     this.ensureValidation(this.activeSheetId());
     this.setPhase(this.o.mode === 'vendor' && docs.length && (docs[0] as any).readOnly ? 'readonly' : 'saved');
     this.unregister = registerPending({ flush: () => this.flush(), hasUnsynced: () => this.hasUnsavedChanges() });
-    if (this.staleKeys.length) this.o.onStale?.(this.staleKeys.length);
-    if (this.skippedAnswers) this.o.onNotice(`${this.skippedAnswers} of your earlier answers were not restored because they changed on the server in the meantime.`);
+    this.reportDrafts();
     if (restored > 0 && this.phase !== 'readonly') {
       this.o.onNotice(`Restored ${restored} unsynced change${restored === 1 ? '' : 's'} from this device. Syncing now.`);
       this.markDirty(undefined, false, true);
     }
   }
 
+  /** Tells the user about local changes that could not be restored (once for each). */
+  private staleReported = 0;
+  private reportDrafts() {
+    if (this.staleKeys.length > this.staleReported) this.o.onStale?.(this.staleKeys.length);
+    this.staleReported = this.staleKeys.length;
+    if (this.skippedAnswers) this.o.onNotice(`${this.skippedAnswers} of your earlier answers were not restored because they changed on the server in the meantime.`);
+    this.skippedAnswers = 0;
+  }
+
   /** Throws away local changes that were made against an older version of a sheet (they were never applied). */
   async discardStaleDrafts() {
     const keys = this.staleKeys;
     this.staleKeys = [];
+    this.staleReported = 0;
     await Promise.all(keys.map((k) => this.store.delete(k).catch(() => undefined)));
   }
 
@@ -405,73 +452,114 @@ export class SheetController {
     }
   }
 
+  /** The texts the Config rules centre are laid out as on every other screen, and remembered. */
+  private prepared(d: LoadedDocument): LoadedDocument {
+    const doc = normaliseDocument(d, this.centerWords);
+    for (const c of doc.cells) if (isOkWord(c.v) || isCenterText(c.v, this.centerWords)) this.ruleCentred.add(`${doc.sheetId}|${c.r}|${c.c}`);
+    return doc;
+  }
+
+  /**
+   * Loads the waiting worksheets that cannot wait: those with unsynced changes on this device (so they are restored and sent now), and
+   * all of them when a worksheet has a formula that reads another one.
+   */
+  private async completeOpening(docs: LoadedDocument[], versions: Record<string, Map<string, number>>) {
+    const all = { ...versions };
+    const out = [...docs];
+    const add = async (ids: string[]) => {
+      const got = await Promise.all(ids.map((id) => this.o.api.loadSheet!(id)));
+      ids.forEach((id, i) => {
+        const extra = this.waiting.get(id)?.extra;
+        out.push(extra ? { ...got[i]!.doc, extra: true } : got[i]!.doc);
+        if (got[i]!.versions) all[id] = got[i]!.versions!;
+        this.waiting.delete(id);
+      });
+    };
+    if (this.waiting.size && this.o.userId && !(docs[0] as any)?.readOnly) {
+      const ids = [...this.waiting.keys()];
+      const drafts = await Promise.all(ids.map((id) => this.store.get(this.draftKey(id)).catch(() => undefined)));
+      await add(ids.filter((_, i) => drafts[i]));
+    }
+    if (this.waiting.size && out.some(docReadsOtherSheets)) await add([...this.waiting.keys()]);
+    return { docs: out, versions: all };
+  }
+
+  /** Lays this device's unsynced changes (if any, and if they still fit) over the server's copy of one worksheet. */
+  private async withDraft(server: LoadedDocument, versions: Map<string, number>): Promise<{ shown: LoadedDocument; restored: number }> {
+    if (!this.o.userId) return { shown: server, restored: 0 };
+    try {
+      const rec = await this.store.get(this.draftKey(server.sheetId));
+      if (!rec || rec.userId !== this.o.userId || rec.mode !== this.o.mode) return { shown: server, restored: 0 };
+      if (this.o.mode === 'admin') {
+        const draft = rec.payload as SaveSheetDocumentInput;
+        if (rec.baseRevision === server.revision) return { shown: applyAdminDraft(server, draft), restored: Math.max(1, draft.cells.length) };
+        // The server already holds everything in the draft (a sync that finished as the page was closing).
+        if (snapshotsEqual(baselineFromDocument(applyAdminDraft(server, draft)), baselineFromDocument(server))) await this.store.delete(rec.key);
+        else this.staleKeys.push(rec.key); // the sheet moved on: never overwrite newer server data
+        return { shown: server, restored: 0 };
+      }
+      const r = applyVendorDraft(server, rec.payload as VendorDraftEdit[], versions);
+      if (r.applied.length) {
+        this.skippedAnswers += r.skipped.length;
+        return { shown: r.doc, restored: r.applied.length };
+      }
+      if (r.skipped.length) {
+        // Nothing applies any more. If the server already has those very answers, the draft is just a leftover.
+        const same = r.skipped.every((e) => {
+          const ri = server.rows.findIndex((x) => x.id === e.rowId);
+          const ci = server.columns.findIndex((x) => x.id === e.columnId);
+          return ri >= 0 && ci >= 0 && (server.cells.find((c) => c.r === ri && c.c === ci)?.v ?? null) === (e.value ?? null);
+        });
+        if (same) await this.store.delete(rec.key);
+        else this.staleKeys.push(rec.key);
+      }
+    } catch {
+      /* an unreadable cache is ignored; the server copy is shown */
+    }
+    return { shown: server, restored: 0 };
+  }
+
+  /** Everything the controller remembers about a loaded worksheet. The baseline is always what the SERVER holds, so restored changes show up as pending changes again. */
+  private register(server: LoadedDocument, versions: Map<string, number>, dirty: boolean) {
+    const id = server.sheetId;
+    if (server.extra) this.extraIds.add(id);
+    this.states.set(id, { dbId: id, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions, dirty });
+    const marks = (list: { r: number; c: number }[] | undefined) => new Set((list ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : [])));
+    this.extras.set(id, { plain: !!server.plainFreeze, plainHeaders: !!server.plainHeaders, changed: marks(server.changed), colour: server.changeColour, edited: marks(server.edited) });
+  }
+
   /** Opens the sheets, laying any unsynced local changes over the server copy. Returns how many local changes were restored. */
-  private async openDocuments(docs: LoadedDocument[], vendorVersions?: Record<string, Map<string, number>>): Promise<number> {
+  private async openDocuments(docs: LoadedDocument[], vendorVersions: Record<string, Map<string, number>> | undefined, order: string[]): Promise<number> {
     const styles: Record<string, any> = {};
     const sheets: Record<string, any> = {};
     const pictures: { sheetId: string; images: DocImage[]; sheet: USheet }[] = [];
     let restored = 0;
     const readOnly = this.o.mode === 'vendor' && docs.length > 0 && (docs[0] as any).readOnly;
-    for (let i = 0; i < docs.length; i++) {
-      const server = docs[i]!;
-      let shown = server;
-      let draftApplied = false;
-      if (!readOnly && this.o.userId) {
-        try {
-          const rec = await this.store.get(this.draftKey(server.sheetId));
-          if (rec && rec.userId === this.o.userId && rec.mode === this.o.mode) {
-            if (this.o.mode === 'admin') {
-              if (rec.baseRevision === server.revision) {
-                shown = applyAdminDraft(server, rec.payload as SaveSheetDocumentInput);
-                restored += Math.max(1, (rec.payload as SaveSheetDocumentInput).cells.length);
-                draftApplied = true;
-              } else if (snapshotsEqual(baselineFromDocument(applyAdminDraft(server, rec.payload as SaveSheetDocumentInput)), baselineFromDocument(server))) {
-                // The server already holds everything in the draft (a sync that finished as the page was closing).
-                await this.store.delete(rec.key);
-              } else this.staleKeys.push(rec.key); // the sheet moved on: never overwrite newer server data
-            } else {
-              const r = applyVendorDraft(server, rec.payload as VendorDraftEdit[], vendorVersions?.[server.sheetId] ?? new Map());
-              if (r.applied.length) {
-                shown = r.doc;
-                restored += r.applied.length;
-                draftApplied = true;
-              }
-              if (!r.applied.length && r.skipped.length) {
-                // Nothing applies any more. If the server already has those very answers, the draft is just a leftover.
-                const same = r.skipped.every((e) => {
-                  const ri = server.rows.findIndex((x) => x.id === e.rowId);
-                  const ci = server.columns.findIndex((x) => x.id === e.columnId);
-                  return ri >= 0 && ci >= 0 && (server.cells.find((c) => c.r === ri && c.c === ci)?.v ?? null) === (e.value ?? null);
-                });
-                if (same) await this.store.delete(rec.key);
-                else this.staleKeys.push(rec.key);
-              } else if (r.skipped.length) this.skippedAnswers += r.skipped.length;
-            }
-          }
-        } catch {
-          /* an unreadable cache is ignored; the server copy is shown */
-        }
-      }
-      const converted = docToUniver(shown, { padded: true, stylePrefix: `${i}_`, tableLook: this.o.mode === 'vendor' });
+    const names = new Map<string, IndexEntry>();
+    for (const server of docs) {
+      const versions = vendorVersions?.[server.sheetId] ?? new Map<string, number>();
+      const laid = readOnly ? { shown: server, restored: 0 } : await this.withDraft(server, versions);
+      restored += laid.restored;
+      const converted = docToUniver(laid.shown, { padded: true, stylePrefix: `${this.stylePrefixes++}_`, tableLook: this.o.mode === 'vendor' });
       Object.assign(styles, converted.styles);
       sheets[server.sheetId] = converted.sheet;
       if (server.images?.length) this.pictureKnown.set(server.sheetId, new Map(server.images.map((im) => [im.id, im])));
       if (server.images?.length) pictures.push({ sheetId: server.sheetId, images: server.images, sheet: converted.sheet });
-      this.idMap.set(server.sheetId, server.sheetId);
-      if (server.extra) this.extraIds.add(server.sheetId);
-      // The baseline is always what the SERVER holds, so the restored changes show up as pending changes again.
-      this.states.set(server.sheetId, { dbId: server.sheetId, revision: server.revision, baseline: baselineFromDocument(server), name: server.name, versions: vendorVersions?.[server.sheetId] ?? new Map(), dirty: draftApplied });
-      this.lastNames.set(server.sheetId, server.name);
-      this.extras.set(server.sheetId, {
-        plain: !!server.plainFreeze,
-        plainHeaders: !!server.plainHeaders,
-        changed: new Set((server.changed ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
-        colour: server.changeColour,
-        edited: new Set((server.edited ?? []).flatMap((p) => (server.rows[p.r] && server.columns[p.c] ? [`${server.rows[p.r]!.id}|${server.columns[p.c]!.id}`] : []))),
-      });
+      this.register(server, versions, laid.restored > 0);
+      names.set(server.sheetId, { id: server.sheetId, name: server.name, extra: !!server.extra });
     }
-    this.lastSheetOrder = docs.map((d) => d.sheetId);
-    this.indexEntries = docs.map((d) => ({ id: d.sheetId, name: d.name, extra: !!d.extra }));
+    for (const [id, l] of this.waiting) {
+      sheets[id] = { id, name: l.name, cellData: {} };
+      if (l.extra) this.extraIds.add(id);
+      names.set(id, { id, name: l.name, extra: !!l.extra });
+    }
+    this.lastSheetOrder = [...order.filter((id) => names.has(id)), ...[...names.keys()].filter((id) => !order.includes(id))];
+    this.indexEntries = this.lastSheetOrder.map((id) => names.get(id)!);
+    // Waiting worksheets are known by id and name too: without that, saving the tabs would create or archive them in the database.
+    for (const e of this.indexEntries) {
+      this.idMap.set(e.id, e.id);
+      this.lastNames.set(e.id, e.name);
+    }
     sheets[INDEX_SHEET_ID] = buildIndexSheet(this.indexEntries);
     const drawings = drawingsResource('bhq-workbook', pictures);
     this.wb = this.api.createWorkbook({ id: 'bhq-workbook', name: 'Workbook', appVersion: '1', locale: 'enUS', styles, sheetOrder: [INDEX_SHEET_ID, ...this.lastSheetOrder], sheets, ...(drawings ? { resources: [drawings] } : {}) });
@@ -480,6 +568,195 @@ export class SheetController {
     if (first) this.wb.setActiveSheet(first);
     // Dropdown rules are drawn for a sheet the first time it is shown (ActiveSheetChanged), not for all of them while opening.
     return restored;
+  }
+
+  // ================================================================ worksheets loaded when their tab is opened
+  private fetchSheet(id: string): Promise<FetchedSheet> {
+    const running = this.fetches.get(id);
+    if (running) return running;
+    const p = (async (): Promise<FetchedSheet> => {
+      const got = await this.o.api.loadSheet!(id);
+      const server = this.prepared(this.waiting.get(id)?.extra ? { ...got.doc, extra: true } : got.doc);
+      const versions = got.versions ?? new Map<string, number>();
+      const laid = this.phase === 'readonly' ? { shown: server, restored: 0 } : await this.withDraft(server, versions);
+      return { server, versions, ...laid };
+    })();
+    this.fetches.set(id, p);
+    // Whoever asked holds the result; a later request asks the server again, so an old copy is never put into the editor.
+    const done = () => void this.fetches.delete(id);
+    p.then(done, done);
+    return p;
+  }
+
+  /** Loads the given waiting worksheets, and every other one too when one of them has a formula that reads another worksheet. */
+  private async loadWaiting(ids: string[]): Promise<void> {
+    const got = new Map<string, FetchedSheet>();
+    const fetch = async (list: string[]) => {
+      const docs = await Promise.all(list.map((id) => this.fetchSheet(id)));
+      list.forEach((id, i) => got.set(id, docs[i]!));
+    };
+    await fetch(ids.filter((id) => this.waiting.has(id)));
+    if ([...got.values()].some((g) => docReadsOtherSheets(g.shown))) await fetch([...this.waiting.keys()].filter((id) => !got.has(id)));
+    if (this.destroyed) return;
+    // Worksheets with such formulas go last, when what they read is there.
+    const list = [...got].sort(([, a], [, b]) => Number(docReadsOtherSheets(a.shown)) - Number(docReadsOtherSheets(b.shown)));
+    for (const [id, g] of list) this.fillSheet(id, g);
+  }
+  private async loadAllWaiting(): Promise<void> {
+    await this.loadWaiting([...this.waiting.keys()]);
+    this.needAll = false;
+  }
+
+  /** Puts the loaded worksheet in the place of its empty stand-in. Not an edit: nothing is marked as changed and Undo does not know about it. */
+  private fillSheet(id: string, g: FetchedSheet) {
+    if (!this.waiting.has(id)) return;
+    const holder = this.sheetData(id) as any;
+    if (!holder) {
+      this.waiting.delete(id); // its tab was removed meanwhile
+      return;
+    }
+    const { sheet, styles } = docToUniver(g.shown, { padded: true, stylePrefix: `${this.stylePrefixes++}_`, tableLook: this.o.mode === 'vendor' });
+    this.compactBeforeShown(id, sheet);
+    const index = this.snapshotApi().sheetOrder.indexOf(id);
+    const at = { unitId: 'bhq-workbook' };
+    const local = { onlyLocal: true, fromCollab: true }; // fromCollab: the editor must not jump to the inserted sheet
+    this.filling = true;
+    this.applyingStyle = true;
+    try {
+      // The name and place are the ones the tab has now.
+      this.api.syncExecuteCommand('sheet.mutation.remove-sheet', { ...at, subUnitId: id, subUnitName: holder.name }, local);
+      this.api.syncExecuteCommand('sheet.mutation.insert-sheet', { ...at, index, styles, sheet: { ...holder, ...sheet, id, name: holder.name } }, local);
+    } finally {
+      this.filling = false;
+      this.applyingStyle = false;
+    }
+    if (!this.fSheet(id)) {
+      // Must never happen; if it does, nothing may be saved any more (a missing tab would be taken for a deleted worksheet).
+      this.halted = true;
+      this.setPhase('conflict', 'A worksheet could not be opened. Reload to continue; your changes are kept on this device.');
+      throw new Error('The worksheet could not be opened.');
+    }
+    this.waiting.delete(id);
+    this.settling.set(id, Date.now() + 1200);
+    this.register(g.server, g.versions, g.restored > 0);
+    this.rememberDates(g.server);
+    if (g.server.images?.length) this.o.onNotice('Pictures were added to this worksheet after the workbook was opened. Reload the page to see them.');
+    if (g.restored > 0 && this.phase !== 'readonly') {
+      this.o.onNotice(`Restored ${g.restored} unsynced change${g.restored === 1 ? '' : 's'} from this device. Syncing now.`);
+      this.markDirty(id, false, true);
+    }
+    this.reportDrafts();
+  }
+
+  /** The tab of a waiting worksheet was opened: the worksheet on screen stays until the new one is there, then it opens. */
+  private async openWaiting(id: string) {
+    const name = this.waiting.get(id)?.name ?? '';
+    this.wanted = id;
+    this.failedSheet = null;
+    this.o.onSheetLoading?.({ name });
+    try {
+      await this.loadWaiting([id]);
+    } catch (err) {
+      if (this.destroyed || this.wanted !== id) return;
+      this.wanted = null;
+      this.menuFor = null;
+      this.failedSheet = id;
+      this.o.onSheetLoading?.({ name, error: err instanceof Error && err.message ? err.message : 'Please check the connection.' });
+      return;
+    }
+    if (this.destroyed || this.wanted !== id) return; // another tab was opened meanwhile
+    this.wanted = null;
+    this.o.onSheetLoading?.(null);
+    const fs = this.fSheet(id);
+    if (!fs) return;
+    this.wb.setActiveSheet(fs);
+    if (this.filterText.trim()) this.setRowFilter(this.filterText);
+    const menu = this.menuFor;
+    this.menuFor = null;
+    if (menu?.id === id) {
+      setTimeout(() => {
+        const tab = this.destroyed ? null : this.o.container.querySelector(`[data-u-comp="slide-tab-item"][data-id="${CSS.escape(id)}"]`);
+        tab?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: menu.x, clientY: menu.y, button: 2 }));
+      }, 80);
+    }
+  }
+  /** "Try again" after a worksheet could not be loaded. */
+  retrySheet() {
+    if (this.failedSheet && this.waiting.has(this.failedSheet)) void this.openWaiting(this.failedSheet);
+    else this.o.onSheetLoading?.(null);
+  }
+
+  /** Keeps the stand-ins out of reach: opening one loads it first, and nothing may be changed in one. */
+  private guardWaiting(e: any) {
+    if (this.filling) return;
+    const id = String(e?.id ?? '');
+    const p = e?.params ?? {};
+    if (id === 'sheet.operation.set-worksheet-active') {
+      if (!this.waiting.has(p.subUnitId)) {
+        if (this.wanted || this.failedSheet) this.o.onSheetLoading?.(null); // another worksheet is opened instead
+        this.wanted = this.failedSheet = this.menuFor = null;
+        return;
+      }
+      e.cancel = true;
+      this.leaveRemovedSheet();
+      if (this.wanted !== p.subUnitId) void this.openWaiting(p.subUnitId);
+      return;
+    }
+    if (!this.waiting.size) return;
+    if (id === 'ui.operation.open-find-dialog' || id === 'ui.operation.open-replace-dialog') {
+      // Searching covers the whole workbook, so all of it must be there.
+      e.cancel = true;
+      this.o.onNotice('Loading the other worksheets for the search…');
+      void this.loadAllWaiting().then(
+        () => !this.destroyed && void this.api.executeCommand(id, p),
+        () => !this.destroyed && this.o.onNotice('The other worksheets could not be loaded. Check the connection and open the search again.'),
+      );
+      return;
+    }
+    if (id === 'sheet.mutation.set-range-values' && !this.applyingStyle && changeReadsOtherSheets(p.cellValue)) {
+      this.needAll = true;
+      void this.loadAllWaiting().catch(() => !this.destroyed && this.o.onNotice('A formula reads a worksheet that could not be loaded yet. It is worked out, and saved, when the connection is back.'));
+      return;
+    }
+    if (/^sheet\.(command|mutation)\./.test(id) && CHANGING_COMMAND.test(id) && this.waiting.has(p.subUnitId)) e.cancel = true;
+  }
+
+  /** The open worksheet was deleted or hidden and its neighbour still has to be loaded: show one that is there meanwhile. */
+  private leaveRemovedSheet() {
+    const sheets = this.wb.getWorkbook().getSheets() as any[];
+    const usable = (x: any) => !x.isSheetHidden() && !this.waiting.has(x.getSheetId());
+    if (sheets.some((x) => x.getSheetId() === this.activeSheetId() && usable(x))) return;
+    const next = sheets.find((x) => usable(x) && x.getSheetId() !== INDEX_SHEET_ID) ?? sheets.find(usable);
+    if (next) this.wb.setActiveSheet(this.fSheet(next.getSheetId()));
+  }
+
+  /** Right-click or double-click on the tab of a waiting worksheet: the tab bar would act on the worksheet that is open now. */
+  private onTabGesture = (e: Event) => {
+    const id = e.target instanceof Element ? e.target.closest('[data-u-comp="slide-tab-item"]')?.getAttribute('data-id') : null;
+    if (!id || !this.waiting.has(id)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === 'contextmenu' && e instanceof MouseEvent) {
+      this.menuFor = { id, x: e.clientX, y: e.clientY };
+      if (this.wanted !== id) void this.openWaiting(id);
+    }
+  };
+
+  /** The widths of the Compact view (or the user's own width) are put into the worksheet before it is shown. */
+  private compactBeforeShown(id: string, sheet: USheet) {
+    if (!this.compactOn && this.laterWidth === null) return;
+    const ap = { cols: new Map<string, { orig: number; applied: number }>(), rows: new Map<string, { orig: number | null; applied: number }>() };
+    const frozen = Math.max(0, sheet.freeze?.xSplit ?? 0);
+    for (const [i, c] of Object.entries(sheet.columnData ?? {})) {
+      if (!c?.custom?.id) continue;
+      const orig = Math.round(c.w ?? DEFAULT_COLUMN_WIDTH);
+      const applied = this.laterWidth !== null && Number(i) >= frozen ? this.laterWidth : this.compactOn ? compactWidth(orig) : orig;
+      if (applied === orig) continue;
+      ap.cols.set(String(c.custom.id), { orig, applied });
+      c.w = applied;
+    }
+    this.compactApplied.set(id, ap);
+    this.compactDone.add(id);
   }
 
   /** Vendor documents carry the version of each answered cell; the controller needs them for conflict detection. */
@@ -638,6 +915,12 @@ export class SheetController {
    * (Ctrl+S excepted: it saves from anywhere).
    */
   private onKeyDownCapture = (e: KeyboardEvent) => {
+    if (this.wanted) {
+      // A worksheet is being opened: what is typed now is meant for that one, not for the one still on screen.
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.metaKey) return;
     const k = e.key;
     const handled = (fn: () => void) => {
@@ -880,6 +1163,9 @@ export class SheetController {
     this.o.container.addEventListener('keydown', this.onKeyDownCapture, true);
     this.disposers.push({ dispose: () => this.o.container.removeEventListener('keydown', this.onKeyDownCapture, true) });
     on(E.CommandExecuted, (e: any) => this.onCommandExecuted(e));
+    on(E.BeforeCommandExecute, (e: any) => this.guardWaiting(e));
+    for (const type of ['contextmenu', 'dblclick']) this.o.container.addEventListener(type, this.onTabGesture, true);
+    this.disposers.push({ dispose: () => ['contextmenu', 'dblclick'].forEach((type) => this.o.container.removeEventListener(type, this.onTabGesture, true)) });
     on(E.BeforeCommandExecute, (e: any) => {
       if (e?.id === 'univer.command.undo' || e?.id === 'univer.command.redo') {
         this.undoRunning = true;
@@ -942,6 +1228,7 @@ export class SheetController {
   }
 
   private onCommandExecuted(e: any) {
+    if (this.filling) return; // a loaded worksheet takes its place: not an edit
     // The Admin moved, resized or deleted a picture (or undid / redid that): store it. Changes Univer makes itself because rows or columns
     // moved carry a `reference` and are skipped: the picture follows its cell on the server through the cell's id.
     if (this.picturesEditable && e?.id === 'sheet.mutation.set-drawing-apply' && (e.params?.type === 1 || e.params?.type === 2) && !e.params?.reference) {
@@ -983,6 +1270,12 @@ export class SheetController {
     if (this.o.mode === 'admin' && /insert-col|remove-col|delete-range-move-left|insert-range-move-right|move-cols|set-worksheet-col/.test(String(e.id))) this.scheduleHeaders(e.params?.subUnitId ?? this.activeSheetId());
     if (Date.now() < this.settleUntil) return; // load-time mutations are not user edits
     if (this.applyingValidation || this.applyingStyle) return;
+    // The same for a worksheet that was loaded a moment ago, except for values the user enters in it.
+    const settles = this.settling.get(e.params?.subUnitId);
+    if (settles !== undefined) {
+      if (Date.now() >= settles) this.settling.delete(e.params.subUnitId);
+      else if (e.id !== 'sheet.mutation.set-range-values' || e.options?.onlyLocal || e.options?.fromFormula) return;
+    }
     // Undo / redo put back what was there, styling included: tidying it again would push new entries on the stack and undo would never get further.
     if (e.id === 'sheet.mutation.set-range-values' && !this.undoRunning) {
       this.normaliseFont(e.params);
@@ -1897,14 +2190,17 @@ export class SheetController {
    * saved and no cell changes. The sheet on screen is done first, the others one after another (each in its own turn, so typing stays
    * smooth), and only rows whose state changes are touched. Returns how many rows match on the active sheet.
    */
+  /** What the filter box holds: worksheets loaded later are filtered as soon as they open. */
+  private filterText = '';
   setRowFilter(text: string): number {
+    this.filterText = text;
     const parsed = parseSearch(text);
     const on = parsed.groups.some((g) => g.length > 0);
     const run = ++this.filterRun;
     const snap = this.snapshotApi();
     const active = this.activeSheetId();
     const start = active;
-    const ids = (this.wb.getSheets() as any[]).map((fs) => fs.getSheetId() as string).filter((id) => id !== INDEX_SHEET_ID);
+    const ids = (this.wb.getSheets() as any[]).map((fs) => fs.getSheetId() as string).filter((id) => id !== INDEX_SHEET_ID && !this.waiting.has(id));
     ids.sort((x, y) => (x === active ? -1 : y === active ? 1 : 0));
     const apply = (id: string): number => {
       const data = snap.sheets[id];
@@ -2259,6 +2555,7 @@ export class SheetController {
       do {
         this.rerun = false;
         this.setPhase('saving');
+        if (this.needAll) await this.loadAllWaiting();
         if (this.o.mode === 'admin') {
           await this.syncSheetList();
           for (const [univerId, s] of this.states) if (s.dirty) await this.saveAdminSheet(univerId, s, opts);

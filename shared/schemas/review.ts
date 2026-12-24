@@ -35,7 +35,7 @@ export interface AdminVendorWorkbookDetail {
   /** The department the package belongs to (used in the downloaded file's name). */
   departmentName?: string;
   canEdit: true;
-  sheets: { id: string; name: string; position: number }[];
+  sheets: { id: string; name: string; position: number; extra?: boolean; pictures?: boolean }[];
   submissions: SubmissionHistoryItem[];
   review: null;
 }

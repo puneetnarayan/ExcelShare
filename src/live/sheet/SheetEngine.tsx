@@ -7,14 +7,19 @@ import { useAuth } from '@/auth/AuthContext';
 import { useUnsavedGuard } from '../editor/use-unsaved-guard';
 import { ConfigPanel } from './ConfigPanel';
 import { ShortcutsButton } from './shortcuts';
-import { SheetController, type ControllerOptions, type EngineApi, type Mode, type SaveState, type SelectionInfo } from './controller';
+import { SheetController, type ControllerOptions, type EngineApi, type Mode, type SaveState, type SelectionInfo, type SheetLoading } from './controller';
+import type { LaterSheet } from './opening';
 import type { LoadedDocument } from './adapter';
 
 markEvent('page code'); // the workbook page's own code has arrived (for the load-time log)
 
 export interface SheetEngineProps {
   mode: Mode;
+  /** The worksheets loaded so far, the first tab first. */
   docs: LoadedDocument[];
+  /** Worksheets that are loaded when their tab is opened (through `api.loadSheet`), and the order of all tabs. */
+  later?: LaterSheet[];
+  order?: string[];
   api: EngineApi;
   /** Vendor mode: answered-cell versions per sheet, for conflict detection. */
   vendorVersions?: Record<string, Map<string, number>>;
@@ -83,7 +88,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly, sheetBar, adminView, reviewCells, cacheKey, onReload, onController, onLoaded, loadLabel, toolbarLeading, toolbarActions, saveLabel = 'Save now' }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, later, order, api, vendorVersions, readOnly, sheetBar, adminView, reviewCells, cacheKey, onReload, onController, onLoaded, loadLabel, toolbarLeading, toolbarActions, saveLabel = 'Save now' }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -98,6 +103,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [sheetLoading, setSheetLoading] = useState<SheetLoading | null>(null);
   // Admin only: how long it took from pressing the link to seeing the workbook.
   const [loadedIn, setLoadedIn] = useState<number | null>(null);
   // Univer's ribbon (Start / Insert / Formulas / Data / View and its tools) lives in one dropdown, opened from the toolbar row.
@@ -149,6 +155,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
       onState: setState,
       onSelection: setSelection,
       onNotice: (m) => setNotice(m),
+      onSheetLoading: setSheetLoading,
       ...(userId ? { userId, cachePrefix: `${mode}:${userId}${cacheKey ? `:${cacheKey}` : ''}` } : {}),
       onStale: setStale,
       onStructureChanged: () => onReloadRef.current(),
@@ -161,7 +168,7 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
     controller.current = c;
     let cancelled = false;
     resetStages();
-    c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs, vendorVersions)
+    c.init(readOnly ? docs.map((d) => ({ ...d, readOnly: true })) : docs, vendorVersions, later, order)
       .then(() => {
         if (cancelled) return;
         const stored = Number(laterWidth);
@@ -465,6 +472,28 @@ export default function SheetEngine({ mode, docs, api, vendorVersions, readOnly,
         <div className="relative min-w-0 flex-1">
           {!ready && !loadError && <p className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-sm text-navy-600">Opening spreadsheet…</p>}
           <div ref={host} data-testid="univer-host" data-tools={toolsOpen ? 'open' : 'closed'} className="absolute inset-0" />
+          {sheetLoading && (
+            // Covers the grid but not the worksheet tabs below it, so another tab can be chosen meanwhile.
+            <div data-testid="sheet-loading" className="absolute inset-x-0 top-0 bottom-10 z-40 flex items-center justify-center bg-white/70 text-sm text-navy-700">
+              {sheetLoading.error ? (
+                <div role="alert" className="flex max-w-[90%] flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+                  <span>
+                    The worksheet &quot;{sheetLoading.name}&quot; could not be loaded. {sheetLoading.error}
+                  </span>
+                  <Button size="sm" variant="secondary" onClick={() => controller.current?.retrySheet()}>
+                    Try again
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => setSheetLoading(null)}>
+                    Close
+                  </Button>
+                </div>
+              ) : (
+                <p role="status" className="rounded-md border border-navy-200 bg-white px-4 py-3">
+                  Loading worksheet &quot;{sheetLoading.name}&quot;…
+                </p>
+              )}
+            </div>
+          )}
           {notice && (
             // An overlay, not a banner: a banner would push the grid down and move the column headers under the pointer.
             <div role="status" data-testid="engine-notice" className="pointer-events-none absolute top-2 left-1/2 z-50 max-w-[90%] -translate-x-1/2 rounded-md bg-navy-900/90 px-3 py-2 text-sm text-white shadow-lg">

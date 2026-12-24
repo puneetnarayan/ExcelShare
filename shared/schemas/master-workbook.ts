@@ -128,6 +128,8 @@ export interface MasterSheetSummary {
   archived: boolean;
   columnCount: number;
   rowCount: number;
+  /** Whether the worksheet has pictures (left out when that is not known). */
+  pictures?: boolean;
 }
 export interface MasterColumn {
   id: string;

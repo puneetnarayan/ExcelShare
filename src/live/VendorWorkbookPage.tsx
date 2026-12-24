@@ -21,17 +21,32 @@ import { PageMenu } from './PageMenu';
 import { CommentColumnButtons } from './CommentColumnButtons';
 import { paintReviewColumns, type Palette } from './compare-docs';
 import { ensureSettings } from '@/lib/app-settings';
+import type { VendorSheetDocument } from '@shared/sheet-document';
 /** A vendor with "Hide tints from vendors" ticked sees what they type in their own column on white, and the Admin column on white when "Hide the Admin column colour" is ticked (the Admin always sees the Config colours); the headings keep their colour. */
 const paletteOf = async (admin: boolean): Promise<Palette> => {
   const s = await ensureSettings();
   return { vendor: admin ? (s.hideAdminTints ? '#ffffff' : s.vendorColour) : s.hideVendorTints ? '#ffffff' : s.vendorColour, admin: admin ? (s.hideAdminTints ? '#ffffff' : s.adminColour) : s.hideAdminColumnTint ? '#ffffff' : s.adminColour, headVendor: s.vendorColour, headAdmin: s.adminColour };
 };
 import { useWorkbookActivity } from './use-workbook-activity';
-import { LazySheetEngine, type EngineApi, type LoadedDocument } from './sheet';
+import { LazySheetEngine, splitForOpening, type EngineApi, type LaterSheet, type LoadedDocument } from './sheet';
 
 interface Loaded {
   docs: LoadedDocument[];
   versions: Record<string, Map<string, number>>;
+  /** Worksheets that are loaded when their tab is opened, and the order of all tabs. */
+  later: LaterSheet[];
+  order: string[];
+}
+
+/** One worksheet as the spreadsheet engine takes it, with the version of each answered cell. */
+function toLoaded(d: VendorSheetDocument, palette: Palette): { doc: LoadedDocument; versions: Map<string, number> } {
+  const versions = new Map<string, number>();
+  for (const c of d.cells) {
+    const row = d.rows[c.r];
+    const col = d.columns[c.c];
+    if (c.ver && row && col) versions.set(`${row.id}|${col.id}`, c.ver);
+  }
+  return { doc: paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config, edited: d.edited, changeColour: d.changeColour, ...(d.images?.length ? { images: d.images } : {}), ...(d.extra ? { extra: true } : {}) }, palette), versions };
 }
 
 /** /vendor/workbooks/:id - the vendor's own copy, in the same spreadsheet engine, limited to what the Admin opened up. */
@@ -40,28 +55,22 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   // The Admin opens a vendor's workbook through its own endpoints (no restrictions); the page and engine are the same.
   const vapi = admin ? adminVendorApi : vendorApi;
   const [reloadKey, setReloadKey] = useState(0);
-  const wb = useLoad(() => vapi.get(id), [id, reloadKey, vapi]);
+  // One request for the workbook, used by the page and by the worksheets below (they used to ask for it twice).
+  const detail = useMemo(() => {
+    let asked: ReturnType<typeof vapi.get> | null = null;
+    return { round: reloadKey, get: () => (asked ??= vapi.get(id)) };
+  }, [id, reloadKey, vapi]);
+  const wb = useLoad(() => detail.get(), [detail]);
   useTabName(wb.data?.workbook.name);
   // Vendors only: the Admin's view is never tracked.
   useWorkbookActivity(id, !admin);
   const loaded = useLoad<Loaded>(async () => {
-    // The workbook, the palette and every sheet are requested at the same time (one after another made 18 sheets take 18 round trips).
-    const [detail, palette] = await Promise.all([vapi.get(id), paletteOf(admin)]);
-    const fetched = await Promise.all(detail.workbook.sheets.map((sheet) => vapi.document(id, sheet.id)));
-    const docs: LoadedDocument[] = [];
-    const versions: Record<string, Map<string, number>> = {};
-    for (const { document: d } of fetched) {
-      const map = new Map<string, number>();
-      for (const c of d.cells) {
-        const row = d.rows[c.r];
-        const col = d.columns[c.c];
-        if (c.ver && row && col) map.set(`${row.id}|${col.id}`, c.ver);
-      }
-      versions[d.masterSheetId] = map;
-      docs.push(paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as LoadedDocument['styles'], config: d.config, edited: d.edited, changeColour: d.changeColour, ...(d.images?.length ? { images: d.images } : {}), ...(d.extra ? { extra: true } : {}) }, palette));
-    }
-    return { docs, versions };
-  }, [id, reloadKey, vapi]);
+    // Only the first worksheet (and those with pictures) is loaded now; the others when their tab is opened. The requests go out together.
+    const [{ workbook: w }, palette] = await Promise.all([detail.get(), paletteOf(admin)]);
+    const { now, later } = splitForOpening(w.sheets);
+    const loadedNow = (await Promise.all(now.map((sheet) => vapi.document(id, sheet.id)))).map((r) => toLoaded(r.document, palette));
+    return { docs: loadedNow.map((x) => x.doc), versions: Object.fromEntries(loadedNow.map((x) => [x.doc.sheetId, x.versions])), later, order: w.sheets.map((x) => x.id) };
+  }, [detail]);
 
   const [engineReady, setEngineReady] = useState<number | null>(null);
   const released = engineReady === reloadKey;
@@ -83,14 +92,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
       saveResponses: async (sheetId, edits, opts) => ({ versions: (await vapi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
       loadSheet: async (sheetId) => {
         const palette = await paletteOf(admin);
-        const d = (await vapi.document(id, sheetId)).document;
-        const versions = new Map<string, number>();
-        for (const c of d.cells) {
-          const row = d.rows[c.r];
-          const col = d.columns[c.c];
-          if (c.ver && row && col) versions.set(`${row.id}|${col.id}`, c.ver);
-        }
-        return { doc: paintReviewColumns({ sheetId: d.masterSheetId, name: d.name, revision: 0, columns: d.columns, rows: d.rows, cells: d.cells, styles: d.styles as never, config: d.config, edited: d.edited, changeColour: d.changeColour, ...(d.images?.length ? { images: d.images } : {}) }, palette), versions };
+        return toLoaded((await vapi.document(id, sheetId)).document, palette);
       },
     }),
     [id, vapi, admin],
@@ -225,6 +227,8 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               onLoaded={(s, t) => void (admin ? adminApi.recordLoad('vendor', id, s, t) : vendorApi.recordLoad(id, s, t)).catch(() => undefined)}
               docs={loaded.data?.docs ?? []}
               vendorVersions={loaded.data?.versions}
+              later={loaded.data?.later}
+              order={loaded.data?.order}
               api={engineApi}
               readOnly={!workbook.canEdit}
               saveLabel={admin ? 'Save' : 'Save draft'}

@@ -28,7 +28,7 @@ export interface VendorWorkbookDetail {
   frozen?: boolean;
   /** Vendor view: salted hash that protects the Excel download (never the password). */
   excelProtection?: ExcelProtection | null;
-  sheets: { id: string; name: string; position: number }[];
+  sheets: { id: string; name: string; position: number; extra?: boolean; pictures?: boolean }[];
   /** Set after an Admin decision: why changes were requested, or that it was approved. */
   review?: { status: string; comment: string | null; at: string | null; round: number } | null;
   /** Admin view only. */

@@ -27,7 +27,7 @@ async function one(db: Database, query: ReturnType<typeof sql>): Promise<string 
   }
 }
 
-/** What the master worksheet (and everything the Admin's master editor shows) is built from. */
+/** Seven values (MASTER_VALUES below; none of them can hold a '|'): what the master worksheet (and everything the Admin's master editor shows) is built from. */
 const masterPart = (sheetId: string) => sql`
   (select md5(coalesce(string_agg(s::text, ''), '')) from master_sheets s where s.id = ${sheetId}) as sheet,
   (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_columns where sheet_id = ${sheetId}) as cols,
@@ -58,6 +58,10 @@ export async function vendorDocFingerprint(db: Database, vendorWorkbookId: strin
       (select md5(coalesce(string_agg(u.id::text, '' order by u.id), '')) from users u where u.role = 'ADMIN') as admins`,
   );
 }
+
+const MASTER_VALUES = 7;
+/** The part of a vendor document's fingerprint that is about the master worksheet alone (the same text `masterDocFingerprint` gives). */
+export const masterKeyOf = (fingerprint: string | null): string | null => (fingerprint ? fingerprint.split('|').slice(0, MASTER_VALUES).join('|') : null);
 
 /** The ETag: the fingerprint, who is asking (documents differ by role), what kind of document it is, the document format and the week. */
 export function docEtag(fingerprint: string | null, parts: { kind: string; userId: string; role: string; sheetId: string; vendorWorkbookId?: string }, now: number = Date.now()): string | null {

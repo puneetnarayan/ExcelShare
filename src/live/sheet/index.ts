@@ -4,3 +4,4 @@ import { lazy } from 'react';
 export const LazySheetEngine = lazy(() => import('./SheetEngine'));
 export type { EngineApi, SaveState, VendorEdit, SheetController } from './controller';
 export type { LoadedDocument } from './adapter';
+export { splitForOpening, type LaterSheet } from './opening';

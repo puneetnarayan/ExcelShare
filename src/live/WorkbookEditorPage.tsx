@@ -15,7 +15,7 @@ import { PageMenu } from './PageMenu';
 import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
 import { ExportDialog } from './editor/ExportDialog';
 import { exportMasterWorkbook } from '@/lib/export/run';
-import { LazySheetEngine, type EngineApi, type LoadedDocument, type SheetController } from './sheet';
+import { LazySheetEngine, splitForOpening, type EngineApi, type LaterSheet, type LoadedDocument, type SheetController } from './sheet';
 
 /** /admin/workbooks/:id - workbook details, worksheet tabs and the spreadsheet editor. */
 export function WorkbookEditorPage() {
@@ -45,10 +45,13 @@ export function WorkbookEditorPage() {
   // The worksheet list comes from the workbook request above (no second request for it). The documents are only
   // refetched when the set of active worksheets changes or the editor is reloaded.
   const activeKey = wb.data ? wb.data.sheets.filter((s) => !s.archived).map((s) => s.id).join(',') : null;
-  const docs = useLoad<LoadedDocument[] | null>(async () => {
-    if (activeKey === null) return null;
-    const loaded = await Promise.all(activeKey.split(',').filter(Boolean).map((sheetId) => adminApi.getSheetDocument(sheetId)));
-    return loaded.map((r) => r.document);
+  const docs = useLoad<{ docs: LoadedDocument[]; later: LaterSheet[]; order: string[] } | null>(async () => {
+    if (activeKey === null || !wb.data) return null;
+    const active = wb.data.sheets.filter((s) => !s.archived);
+    // Only the first worksheet (and those with pictures) is loaded now; the others when their tab is opened.
+    const { now, later } = splitForOpening(active);
+    const loaded = await Promise.all(now.map((s) => adminApi.getSheetDocument(s.id)));
+    return { docs: loaded.map((r) => r.document), later, order: active.map((s) => s.id) };
   }, [id, reloadKey, activeKey]);
   // Once the editor has taken over the data, the page's own copy is released (the editor keeps its own).
   const [engineReady, setEngineReady] = useState<number | null>(null);
@@ -180,7 +183,9 @@ export function WorkbookEditorPage() {
               mode="admin"
               loadLabel={[workbook.departmentName, `${workbook.categoryName} (${workbook.categoryCode})`, `${workbook.code} ${workbook.name}`].filter(Boolean).join(' · ')}
               onLoaded={(s, t) => void adminApi.recordLoad('master', id, s, t).catch(() => undefined)}
-              docs={docs.data ?? []}
+              docs={docs.data?.docs ?? []}
+              later={docs.data?.later}
+              order={docs.data?.order}
               api={engineApi}
               readOnly={archivedWorkbook}
               toolbarLeading={
