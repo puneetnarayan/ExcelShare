@@ -26,6 +26,18 @@ function initialDepartment(): string | null {
   }
 }
 
+/** The departments, asked for while the sign-in is still being checked (see main.tsx); used once, by the first load below. */
+let early: ReturnType<typeof adminApi.listDepartments> | null = null;
+export function startDepartments(): void {
+  early = adminApi.listDepartments();
+  early.catch(() => undefined); // not signed in, or not an Admin: the normal request below reports real problems
+}
+function firstDepartments(): ReturnType<typeof adminApi.listDepartments> {
+  const started = early;
+  early = null;
+  return started ? started.catch(() => adminApi.listDepartments()) : adminApi.listDepartments();
+}
+
 interface DepartmentContextValue {
   /** Departments the signed-in administrator can reach (all for the super admin, one for a department administrator). */
   departments: DepartmentRow[];
@@ -54,7 +66,7 @@ export function DepartmentProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     try {
-      const { departments: list } = await adminApi.listDepartments();
+      const { departments: list } = await firstDepartments();
       setDepartments(list);
       setFailed(null);
     } catch (e) {

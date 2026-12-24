@@ -1,5 +1,5 @@
 import { HoverSelect } from '@/components/ui/HoverSelect';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GlobalSearch } from './GlobalSearch';
 import { useTabName } from '@/lib/tab-identity';
 import { useSearchParams } from 'react-router-dom';
@@ -164,65 +164,63 @@ export function LiveComparisonViewPage() {
         <p className="p-4 text-sm">Nothing to compare yet.</p>
       ) : (
         comparison && (
-          <Suspense fallback={<Spinner label="Loading spreadsheet" />}>
-            <LazySheetEngine
-              key={`${count}-${showClosed}-${hasReview}`}
-              mode="vendor"
-              readOnly
-              sheetBar
-              loadLabel={['Compare', `${comparison.master.categoryName} (${comparison.master.categoryCode})`, `${comparison.master.code} ${comparison.master.name}`, comparison.vendors.map((v) => v.vendorName).join(', ')].filter(Boolean).join(' · ')}
-              onLoaded={(s, t) => void adminApi.recordLoad('compare', workbookId, s, t).catch(() => undefined)}
-              reviewCells={reviewCells}
-              onController={(c) => {
-                ctrl.current = c;
-              }}
-              cacheKey={`compare:${workbookId}`}
-              docs={docs}
-              api={{}}
-              saveLabel="Save"
-              onReload={() => location.reload()}
-              toolbarLeading={
-                <div className="flex items-center gap-2 whitespace-nowrap text-xs text-navy-700">
-                  <HoverSidebar />
-                  <GlobalSearch compact />
-                  <span className="text-sm font-semibold text-navy-900" data-testid="compare-title">
-                    Compare · {comparison.master.name}
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    Colm per vendor
-                    <HoverSelect label="Colm per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={setCount} />
-                  </span>
-                  {colState && (
-                    <>
-                      <Button size="sm" variant="secondary" data-testid="add-review-column" icon={false} disabled={adding} onClick={() => setDialog('admin')}>
-                        {adding ? 'Adding…' : 'Add Admin col.'}
-                      </Button>
-                      <Button size="sm" variant="secondary" data-testid="add-vendor-column" icon={false} disabled={adding} onClick={() => setDialog('vendor')}>
-                        {adding ? 'Adding…' : 'Add Vendor col.'}
-                      </Button>
-                    </>
-                  )}
-                  {colState?.undo && (
-                    <Button size="sm" variant="secondary" data-testid="undo-column" icon={false} disabled={adding} title={`Remove the ${colState.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void changeColumns('undo')}>
-                      Remove last added {colState.undo === 'admin' ? 'Admin' : 'Vendor'} Col.
+          <LazySheetEngine
+            key={`${count}-${showClosed}-${hasReview}`}
+            mode="vendor"
+            readOnly
+            sheetBar
+            loadLabel={['Compare', `${comparison.master.categoryName} (${comparison.master.categoryCode})`, `${comparison.master.code} ${comparison.master.name}`, comparison.vendors.map((v) => v.vendorName).join(', ')].filter(Boolean).join(' · ')}
+            onLoaded={(s, t) => void adminApi.recordLoad('compare', workbookId, s, t).catch(() => undefined)}
+            reviewCells={reviewCells}
+            onController={(c) => {
+              ctrl.current = c;
+            }}
+            cacheKey={`compare:${workbookId}`}
+            docs={docs}
+            api={{}}
+            saveLabel="Save"
+            onReload={() => location.reload()}
+            toolbarLeading={
+              <div className="flex items-center gap-2 whitespace-nowrap text-xs text-navy-700">
+                <HoverSidebar />
+                <GlobalSearch compact />
+                <span className="text-sm font-semibold text-navy-900" data-testid="compare-title">
+                  Compare · {comparison.master.name}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  Colm per vendor
+                  <HoverSelect label="Colm per vendor" testId="cell-count" value={count} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={setCount} />
+                </span>
+                {colState && (
+                  <>
+                    <Button size="sm" variant="secondary" data-testid="add-review-column" icon={false} disabled={adding} onClick={() => setDialog('admin')}>
+                      {adding ? 'Adding…' : 'Add Admin col.'}
                     </Button>
-                  )}
-                  {(hasReview || save.phase === 'error') && (
-                    <span data-testid="review-save-state" className={save.phase === 'error' ? 'text-red-700' : 'text-navy-500'}>
-                      {save.phase === 'saving' ? 'Saving…' : save.phase === 'saved' ? 'All changes saved' : save.phase === 'error' ? (save.message ?? 'Save failed') : ''}
-                    </span>
-                  )}
-                  <Button size="sm" variant="secondary" data-testid="download-excel" disabled={downloading} onClick={() => void downloadExcel()}>
-                    {downloading ? 'Preparing…' : 'Download to Excel'}
+                    <Button size="sm" variant="secondary" data-testid="add-vendor-column" icon={false} disabled={adding} onClick={() => setDialog('vendor')}>
+                      {adding ? 'Adding…' : 'Add Vendor col.'}
+                    </Button>
+                  </>
+                )}
+                {colState?.undo && (
+                  <Button size="sm" variant="secondary" data-testid="undo-column" icon={false} disabled={adding} title={`Remove the ${colState.undo === 'admin' ? 'Admin' : 'vendor'} column that was added last`} onClick={() => void changeColumns('undo')}>
+                    Remove last added {colState.undo === 'admin' ? 'Admin' : 'Vendor'} Col.
                   </Button>
-                  <label className="flex items-center gap-1.5">
-                    <input type="checkbox" data-testid="show-closed" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
-                    Show rows that end in green
-                  </label>
-                </div>
-              }
-            />
-          </Suspense>
+                )}
+                {(hasReview || save.phase === 'error') && (
+                  <span data-testid="review-save-state" className={save.phase === 'error' ? 'text-red-700' : 'text-navy-500'}>
+                    {save.phase === 'saving' ? 'Saving…' : save.phase === 'saved' ? 'All changes saved' : save.phase === 'error' ? (save.message ?? 'Save failed') : ''}
+                  </span>
+                )}
+                <Button size="sm" variant="secondary" data-testid="download-excel" disabled={downloading} onClick={() => void downloadExcel()}>
+                  {downloading ? 'Preparing…' : 'Download to Excel'}
+                </Button>
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" data-testid="show-closed" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
+                  Show rows that end in green
+                </label>
+              </div>
+            }
+          />
         )
       )}
     </div>

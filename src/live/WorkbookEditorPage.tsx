@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
@@ -177,79 +177,77 @@ export function WorkbookEditorPage() {
         ) : !docs.data && !released ? (
           <Spinner label="Loading worksheets" />
         ) : (
-          <Suspense fallback={<Spinner label="Loading spreadsheet" />}>
-            <LazySheetEngine
-              key={`${id}-${reloadKey}`}
-              mode="admin"
-              loadLabel={[workbook.departmentName, `${workbook.categoryName} (${workbook.categoryCode})`, `${workbook.code} ${workbook.name}`].filter(Boolean).join(' · ')}
-              onLoaded={(s, t) => void adminApi.recordLoad('master', id, s, t).catch(() => undefined)}
-              docs={docs.data?.docs ?? []}
-              later={docs.data?.later}
-              order={docs.data?.order}
-              api={engineApi}
-              readOnly={archivedWorkbook}
-              toolbarLeading={
-                <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
-                  {workbook.description && <p className="text-sm text-navy-600">{workbook.description}</p>}
-                  <p className="text-xs text-navy-500">
-                    <span className="font-mono">{workbook.code}</span> · {workbook.categoryName} ({workbook.categoryCode}) · {workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`} · created {formatDate(workbook.createdAt)} · last modified {formatDate(workbook.updatedAt)}
-                  </p>
-                </PageMenu>
-              }
-              toolbarActions={
-                <>
+          <LazySheetEngine
+            key={`${id}-${reloadKey}`}
+            mode="admin"
+            loadLabel={[workbook.departmentName, `${workbook.categoryName} (${workbook.categoryCode})`, `${workbook.code} ${workbook.name}`].filter(Boolean).join(' · ')}
+            onLoaded={(s, t) => void adminApi.recordLoad('master', id, s, t).catch(() => undefined)}
+            docs={docs.data?.docs ?? []}
+            later={docs.data?.later}
+            order={docs.data?.order}
+            api={engineApi}
+            readOnly={archivedWorkbook}
+            toolbarLeading={
+              <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
+                {workbook.description && <p className="text-sm text-navy-600">{workbook.description}</p>}
+                <p className="text-xs text-navy-500">
+                  <span className="font-mono">{workbook.code}</span> · {workbook.categoryName} ({workbook.categoryCode}) · {workbook.currentVersion === 0 ? 'unpublished' : `v${workbook.currentVersion}`} · created {formatDate(workbook.createdAt)} · last modified {formatDate(workbook.updatedAt)}
+                </p>
+              </PageMenu>
+            }
+            toolbarActions={
+              <>
+            {!archivedWorkbook && (
+              <Button size="sm"
+                data-testid="publish-open"
+                onClick={() => setConfirmPublish(true)}
+                disabled={busy}
+                busy={busy && publishing}
+              >
+                {busy && publishing ? 'Publishing…' : workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
+              </Button>
+            )}
+            {!archivedWorkbook && (
+              <>
+                <input ref={pictureInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" data-testid="picture-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void insertPicture(f); }} />
+                <Button size="sm" variant="secondary" data-testid="insert-picture" onClick={() => pictureInput.current?.click()} disabled={busy || addingPicture} busy={addingPicture} title="Adds a picture at the selected cell. Drag it to move it, drag its corners to resize it, press Delete to remove it.">
+                  {addingPicture ? 'Adding picture…' : 'Insert picture'}
+                </Button>
+              </>
+            )}
+            <Button size="sm" data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
+              Assign vendors
+            </Button>
+            <Button size="sm" data-testid="export-open" icon={false} variant="secondary" onClick={() => setExporting(true)}>
+              Download excel
+            </Button>
+            <>
               {!archivedWorkbook && (
-                <Button size="sm"
-                  data-testid="publish-open"
-                  onClick={() => setConfirmPublish(true)}
-                  disabled={busy}
-                  busy={busy && publishing}
-                >
-                  {busy && publishing ? 'Publishing…' : workbook.status === 'PUBLISHED' ? 'Publish changes' : 'Publish workbook'}
+                <Button size="sm" variant="secondary" onClick={() => setEditingDetails(true)} disabled={busy}>
+                  Rename / details
                 </Button>
               )}
-              {!archivedWorkbook && (
-                <>
-                  <input ref={pictureInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" data-testid="picture-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void insertPicture(f); }} />
-                  <Button size="sm" variant="secondary" data-testid="insert-picture" onClick={() => pictureInput.current?.click()} disabled={busy || addingPicture} busy={addingPicture} title="Adds a picture at the selected cell. Drag it to move it, drag its corners to resize it, press Delete to remove it.">
-                    {addingPicture ? 'Adding picture…' : 'Insert picture'}
-                  </Button>
-                </>
+              {archivedWorkbook ? (
+                <Button size="sm" onClick={() => void act(() => adminApi.updateWorkbook(id, { archived: false }), 'Workbook restored')} disabled={busy}>
+                  Restore workbook
+                </Button>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={() => setConfirmArchive(true)} disabled={busy}>
+                  Archive
+                </Button>
               )}
-              <Button size="sm" data-testid="assign-open" variant="secondary" onClick={() => setAssigning(true)}>
-                Assign vendors
-              </Button>
-              <Button size="sm" data-testid="export-open" icon={false} variant="secondary" onClick={() => setExporting(true)}>
-                Download excel
-              </Button>
-              <>
-                {!archivedWorkbook && (
-                  <Button size="sm" variant="secondary" onClick={() => setEditingDetails(true)} disabled={busy}>
-                    Rename / details
-                  </Button>
-                )}
-                {archivedWorkbook ? (
-                  <Button size="sm" onClick={() => void act(() => adminApi.updateWorkbook(id, { archived: false }), 'Workbook restored')} disabled={busy}>
-                    Restore workbook
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="secondary" onClick={() => setConfirmArchive(true)} disabled={busy}>
-                    Archive
-                  </Button>
-                )}
+            </>
               </>
-                </>
+            }
+            onReload={reloadEngine}
+            onController={(c) => {
+              controllerRef.current = c;
+              if (c) {
+                setEngineReady(reloadKey);
+                docs.clear();
               }
-              onReload={reloadEngine}
-              onController={(c) => {
-                controllerRef.current = c;
-                if (c) {
-                  setEngineReady(reloadKey);
-                  docs.clear();
-                }
-              }}
-            />
-          </Suspense>
+            }}
+          />
         )}
       </div>
 

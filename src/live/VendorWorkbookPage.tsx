@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
@@ -217,116 +217,114 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
         ) : !loaded.data && !released ? (
           <Spinner label="Loading worksheets" />
         ) : (
-          <Suspense fallback={<Spinner label="Loading spreadsheet" />}>
-            <LazySheetEngine
-              key={`${id}-${reloadKey}`}
-              mode="vendor"
-              adminView={admin}
-              loadLabel={[workbook.departmentName, `${workbook.packageName} (${workbook.packageCode})`, workbook.vendorName, `${workbook.code} ${workbook.fileName}`].filter(Boolean).join(' · ')}
-              cacheKey={id}
-              onLoaded={(s, t) => void (admin ? adminApi.recordLoad('vendor', id, s, t) : vendorApi.recordLoad(id, s, t)).catch(() => undefined)}
-              docs={loaded.data?.docs ?? []}
-              vendorVersions={loaded.data?.versions}
-              later={loaded.data?.later}
-              order={loaded.data?.order}
-              api={engineApi}
-              readOnly={!workbook.canEdit}
-              saveLabel={admin ? 'Save' : 'Save draft'}
-              toolbarLeading={
+          <LazySheetEngine
+            key={`${id}-${reloadKey}`}
+            mode="vendor"
+            adminView={admin}
+            loadLabel={[workbook.departmentName, `${workbook.packageName} (${workbook.packageCode})`, workbook.vendorName, `${workbook.code} ${workbook.fileName}`].filter(Boolean).join(' · ')}
+            cacheKey={id}
+            onLoaded={(s, t) => void (admin ? adminApi.recordLoad('vendor', id, s, t) : vendorApi.recordLoad(id, s, t)).catch(() => undefined)}
+            docs={loaded.data?.docs ?? []}
+            vendorVersions={loaded.data?.versions}
+            later={loaded.data?.later}
+            order={loaded.data?.order}
+            api={engineApi}
+            readOnly={!workbook.canEdit}
+            saveLabel={admin ? 'Save' : 'Save draft'}
+            toolbarLeading={
+              <>
+              <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
+                <p className="text-xs text-navy-500">
+                  <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
+                </p>
+                {admin && (
+                  <>
+                    <p className="text-sm text-navy-700">
+                      Vendor: <strong>{workbook.vendorName}</strong> <span className="font-mono text-xs">{workbook.vendorCode}</span>
+                    </p>
+                    <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. Changes are saved only in this vendor&apos;s workbook, never in the master.</p>
+                    {workbook.masterWorkbookId && (
+                      <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm">
+                        Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
+                      </Link>
+                    )}
+                    {workbook.submissions && workbook.submissions.length > 0 && (
+                      <div data-testid="submission-history">
+                        <p className="text-xs font-semibold uppercase text-navy-500">Submission history</p>
+                        <ul className="mt-1 space-y-1 text-xs text-navy-700">
+                          {workbook.submissions.map((h) => (
+                            <li key={h.round}>
+                              Round {h.round}: {h.status.toLowerCase()} · submitted {formatDate(h.submittedAt)}
+                              {h.reopenReason ? ` · changes requested: ${h.reopenReason}` : h.reviewComment ? ` · ${h.reviewComment}` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </>
+                )}
+                {!admin && workbook.canEdit && (
+                  <>
+                    <label className="flex items-center gap-2 text-xs text-navy-700">
+                      <input type="checkbox" data-testid="email-after-submit" checked={emailAfterSubmit} onChange={(e) => setEmailAfterSubmit(e.target.checked)} />
+                      E-mail the Excel file to our configured address after submitting
+                    </label>
+                  </>
+                )}
+              </PageMenu>
+              <span className="max-w-[28rem] truncate text-sm font-semibold text-navy-900" data-testid="workbook-identity" title={`${workbook.packageCode} · ${workbook.vendorName ?? ''}`}>
+                <span className="font-mono">{workbook.packageCode}</span>
+                {workbook.vendorName ? <> · {workbook.vendorName}</> : null}
+              </span>
+              </>
+            }
+            toolbarActions={
+              admin ? (
                 <>
-                <PageMenu title={workbook.name} badge={<Badge tone={statusTone(workbook.status)}>{workbook.status}</Badge>}>
-                  <p className="text-xs text-navy-500">
-                    <span className="font-mono">{workbook.fileName}</span> · {workbook.packageName} ({workbook.packageCode})
-                  </p>
-                  {admin && (
-                    <>
-                      <p className="text-sm text-navy-700">
-                        Vendor: <strong>{workbook.vendorName}</strong> <span className="font-mono text-xs">{workbook.vendorCode}</span>
-                      </p>
-                      <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. Changes are saved only in this vendor&apos;s workbook, never in the master.</p>
-                      {workbook.masterWorkbookId && (
-                        <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm">
-                          Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
-                        </Link>
-                      )}
-                      {workbook.submissions && workbook.submissions.length > 0 && (
-                        <div data-testid="submission-history">
-                          <p className="text-xs font-semibold uppercase text-navy-500">Submission history</p>
-                          <ul className="mt-1 space-y-1 text-xs text-navy-700">
-                            {workbook.submissions.map((h) => (
-                              <li key={h.round}>
-                                Round {h.round}: {h.status.toLowerCase()} · submitted {formatDate(h.submittedAt)}
-                                {h.reopenReason ? ` · changes requested: ${h.reopenReason}` : h.reviewComment ? ` · ${h.reviewComment}` : ''}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </>
-                  )}
-                  {!admin && workbook.canEdit && (
-                    <>
-                      <label className="flex items-center gap-2 text-xs text-navy-700">
-                        <input type="checkbox" data-testid="email-after-submit" checked={emailAfterSubmit} onChange={(e) => setEmailAfterSubmit(e.target.checked)} />
-                        E-mail the Excel file to our configured address after submitting
-                      </label>
-                    </>
-                  )}
-                </PageMenu>
-                <span className="max-w-[28rem] truncate text-sm font-semibold text-navy-900" data-testid="workbook-identity" title={`${workbook.packageCode} · ${workbook.vendorName ?? ''}`}>
-                  <span className="font-mono">{workbook.packageCode}</span>
-                  {workbook.vendorName ? <> · {workbook.vendorName}</> : null}
-                </span>
+                  {workbook.masterWorkbookId && <CommentColumnButtons masterWorkbookId={workbook.masterWorkbookId} onChanged={reload} vendor={(workbook as { vendorId?: string }).vendorId ? { id: (workbook as { vendorId?: string }).vendorId!, name: workbook.vendorName ?? '', code: workbook.vendorCode ?? '' } : undefined} />}
+                  <ExcelPasswordButton text="Excel password" vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} />
+                  <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
+                  <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
+                    Download excel
+                  </Button>
+                  <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={false} title="Downloads the Excel file exactly as the vendor would download it (locked cells, padlocks, password) so you can send it without logging in as the vendor" onClick={() => setExportingForVendor(true)}>
+                    Download excel for vendor
+                  </Button>
+                  <Button data-testid="email-excel" size="sm" variant="secondary" icon={false} title="E-mail the Excel file (same as Download excel for vendor) through Resend" onClick={() => setEmailingExcel(true)}>
+                    E-mail Excel
+                  </Button>
+                  <ReturnedExcelDrop onOpen={(f) => { setReturnedFile(f); setReturning(true); }} />
                 </>
+              ) : (
+                <>
+                  {workbook.canEdit && (
+                    <Button data-testid="submit-workbook" size="sm" disabled={submitting || !controller} onClick={() => void submit(controller)}>
+                      {submitting ? 'Submitting…' : 'Submit workbook'}
+                    </Button>
+                  )}
+                  <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
+                    Download Excel / PDF
+                  </Button>
+                  <Button data-testid="email-me" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
+                    {mailing ? 'Sending…' : 'E-mail me this file'}
+                  </Button>
+                  {!workbook.canEdit && (workbook.status === 'SUBMITTED' || workbook.status === 'ACCEPTED') && (
+                    <Button data-testid="email-copy" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendCopy()}>
+                      {mailing ? 'Sending…' : 'E-mail Excel copy'}
+                    </Button>
+                  )}
+                </>
+              )
+            }
+            onReload={reload}
+            onController={(c) => {
+              setController(c);
+              if (c) {
+                setEngineReady(reloadKey);
+                loaded.clear();
               }
-              toolbarActions={
-                admin ? (
-                  <>
-                    {workbook.masterWorkbookId && <CommentColumnButtons masterWorkbookId={workbook.masterWorkbookId} onChanged={reload} vendor={(workbook as { vendorId?: string }).vendorId ? { id: (workbook as { vendorId?: string }).vendorId!, name: workbook.vendorName ?? '', code: workbook.vendorCode ?? '' } : undefined} />}
-                    <ExcelPasswordButton text="Excel password" vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} />
-                    <ReviewActions workbookId={id} status={workbook.status} size="sm" onDone={() => reload()} />
-                    <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
-                      Download excel
-                    </Button>
-                    <Button data-testid="export-for-vendor" size="sm" variant="secondary" icon={false} title="Downloads the Excel file exactly as the vendor would download it (locked cells, padlocks, password) so you can send it without logging in as the vendor" onClick={() => setExportingForVendor(true)}>
-                      Download excel for vendor
-                    </Button>
-                    <Button data-testid="email-excel" size="sm" variant="secondary" icon={false} title="E-mail the Excel file (same as Download excel for vendor) through Resend" onClick={() => setEmailingExcel(true)}>
-                      E-mail Excel
-                    </Button>
-                    <ReturnedExcelDrop onOpen={(f) => { setReturnedFile(f); setReturning(true); }} />
-                  </>
-                ) : (
-                  <>
-                    {workbook.canEdit && (
-                      <Button data-testid="submit-workbook" size="sm" disabled={submitting || !controller} onClick={() => void submit(controller)}>
-                        {submitting ? 'Submitting…' : 'Submit workbook'}
-                      </Button>
-                    )}
-                    <Button data-testid="export-open" icon={false} size="sm" variant="secondary" onClick={() => setExporting(true)}>
-                      Download Excel / PDF
-                    </Button>
-                    <Button data-testid="email-me" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendToMe()} title="E-mail the Excel file of your saved answers to yourself">
-                      {mailing ? 'Sending…' : 'E-mail me this file'}
-                    </Button>
-                    {!workbook.canEdit && (workbook.status === 'SUBMITTED' || workbook.status === 'ACCEPTED') && (
-                      <Button data-testid="email-copy" size="sm" variant="secondary" disabled={mailing} onClick={() => void sendCopy()}>
-                        {mailing ? 'Sending…' : 'E-mail Excel copy'}
-                      </Button>
-                    )}
-                  </>
-                )
-              }
-              onReload={reload}
-              onController={(c) => {
-                setController(c);
-                if (c) {
-                  setEngineReady(reloadKey);
-                  loaded.clear();
-                }
-              }}
-            />
-          </Suspense>
+            }}
+          />
         )}
       </div>
       {emailingExcel && <EmailExcelDialog vendorWorkbookId={id} vendorLabel={`${workbook.vendorName ?? 'Vendor'} ${workbook.code}`} onClose={() => setEmailingExcel(false)} />}
