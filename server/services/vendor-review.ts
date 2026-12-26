@@ -12,7 +12,8 @@ import { conflict, notFound } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
 import { getSheetDocument } from './sheet-document.js';
-import { removeFromDocument } from '../../shared/vendor-removals.js';
+import { vendorDocument } from '../../shared/vendor-removals.js';
+import { formulaShifter } from './vendor-structure.js';
 import { loadVendorCopy } from './vendor-copy.js';
 import { imagesForVendor } from '../../shared/sheet-images.js';
 import { listSheetsFor, writeVendorResponses } from './vendor-sheets.js';
@@ -86,7 +87,8 @@ export async function getAdminVendorWorkbook(db: Database, id: string): Promise<
 export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId: string, masterSheetId: string, masterKey?: string | null): Promise<VendorSheetDocument> {
   const copy = await loadVendorCopy(db, vendorWorkbookId, masterSheetId);
   const { workbook: wb, answers: responses } = copy;
-  const master = removeFromDocument(await getSheetDocument(db, masterSheetId, masterKey), copy.removedColumns, copy.removedRows);
+  const original = await getSheetDocument(db, masterSheetId, masterKey);
+  const master = vendorDocument(original, copy);
   const respByKey = new Map(responses.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
   const byPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
@@ -97,6 +99,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
   const flatCols = keep.map((i) => master.columns[i]!).map((c) => ({ ...c, owner: 'VENDOR' as const, visibleToVendors: true, vendorLocked: c.owner !== 'VENDOR' || !c.visibleToVendors }));
   const flatRows = master.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: true, vendorLocked: r.isLocked }));
   const { columns, rows } = applyWorkDates(copy.dates, flatCols, flatRows);
+  const shift = await formulaShifter(db, copy, original, { columns, rows }, master.cells, false);
   const cells: VendorCell[] = [];
   for (let r = 0; r < rows.length; r++) {
     for (const [oldC, c] of newIdx) {
@@ -114,7 +117,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
       const eff = effectiveCellAccess(master.columns[oldC]!, master.rows[r]!, m?.p ?? null);
       const fallback = eff.visible && eff.editable ? (m?.p?.defaultValue ?? master.columns[oldC]!.defaultValue ?? m?.v ?? null) : (m?.v ?? null);
       const value = resp ? resp.value : fallback;
-      const formula = resp ? resp.formula : m?.f;
+      const formula = resp ? resp.formula : m?.f ? shift(m.f) : undefined;
       if (value === null && !formula && !m?.s && !p && !resp) continue;
       const out: VendorCell = { r, c, v: value };
       if (formula) out.f = formula;
@@ -133,7 +136,7 @@ export async function getAdminVendorSheetDocument(db: Database, vendorWorkbookId
     const c = colIdx.get(m.columnId);
     if (r !== undefined && c !== undefined) edited.push({ r, c });
   }
-  return { vendorWorkbookId: wb.id, masterSheetId, name: master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: { ...master.config, merges: master.config.merges.filter((m) => { for (let c = m.c1; c <= m.c2; c++) if (!newIdx.has(c)) return false; return true; }).map((m) => ({ ...m, c1: newIdx.get(m.c1)!, c2: newIdx.get(m.c2)! })), freezeColumns: keep.filter((i) => i < master.config.freezeColumns).length }, edited, images: imagesForVendor(master.images ?? [], newIdx, master.columns.length), ...(master.extra ? { extra: true } : {}), ...(copy.changeColour ? { changeColour: copy.changeColour } : {}) };
+  return { vendorWorkbookId: wb.id, masterSheetId, name: copy.name ?? master.name, canEdit: true, columns, rows, cells, styles: master.styles, config: { ...master.config, merges: master.config.merges.filter((m) => { for (let c = m.c1; c <= m.c2; c++) if (!newIdx.has(c)) return false; return true; }).map((m) => ({ ...m, c1: newIdx.get(m.c1)!, c2: newIdx.get(m.c2)! })), freezeColumns: keep.filter((i) => i < master.config.freezeColumns).length }, edited, images: imagesForVendor(master.images ?? [], newIdx, master.columns.length), ...(master.extra ? { extra: true } : {}), ...(copy.changeColour ? { changeColour: copy.changeColour } : {}) };
 }
 
 export async function saveAdminVendorResponses(db: Database, admin: SessionUser, vendorWorkbookId: string, masterSheetId: string, input: SaveVendorResponsesInput, meta: AuditMeta) {

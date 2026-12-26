@@ -92,7 +92,7 @@ export interface ComparisonGridCell {
   edited?: boolean;
   /** The value was written by the Admin (or is master content), not typed by the vendor. */
   byAdmin?: boolean;
-  /** Where the value is saved when the Admin edits it in the comparison: the column, the response version, and whether it is one of the vendor's own input cells. */
+  /** Where the value is saved when the Admin edits it in the comparison: the column, the response version, and whether it can be saved (false: that row / column is not part of this vendor's workbook). */
   columnId?: string;
   ver?: number;
   editable?: boolean;
@@ -112,8 +112,12 @@ export interface ComparisonGridRow {
   frozenChanged?: boolean[];
   /** One list per vendor (same order as `vendors`): up to 5 cells with content, the last ones of the row, in row order. */
   vendors: ComparisonGridCell[][];
+  /** Per vendor: empty cells of this row the Admin can fill in the comparison, in row order: [index into the sheet's `fillable`, response version]. */
+  empty?: [number, number][][];
 }
 export interface ComparisonGridSheet {
+  /** The columns `ComparisonGridRow.empty` refers to. */
+  fillable?: { columnId: string; header: string }[];
   sheetId: string;
   sheetName: string;
   frozenHeaders: string[];

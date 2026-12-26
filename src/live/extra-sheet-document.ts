@@ -12,3 +12,25 @@ export function asExtraSheetDocument(s: ImportedSheet) {
     config: d.config,
   };
 }
+
+/**
+ * Which worksheets of a dropped file are new for a vendor workbook: their places in the file. Names are compared without letter case or
+ * spaces around them; the Index made by the app is never offered.
+ */
+export function newSheetIndexes(inFile: { name: string }[], inWorkbook: { name: string }[]): number[] {
+  const key = (n: string) => n.trim().toLowerCase();
+  const have = new Set([...inWorkbook.map((s) => key(s.name)), 'index']);
+  return inFile.flatMap((s, i) => (have.has(key(s.name)) ? [] : [i]));
+}
+
+/** An empty worksheet (added with the "+" next to the tabs of a vendor workbook): room to start with, open for the vendor and the Admin. */
+export function blankSheetDocument(columns = 10, rows = 50) {
+  return {
+    baseRevision: 0,
+    columns: Array.from({ length: columns }, () => ({ id: crypto.randomUUID(), header: '', dataType: 'TEXT' as const, owner: 'VENDOR' as const, isRequired: false, visibleToVendors: true, width: 120, choices: [], defaultValue: null, currency: null, validation: null })),
+    rows: Array.from({ length: rows }, () => ({ id: crypto.randomUUID(), height: null, isLocked: false, vendorEditable: null, isRequired: false, allowVendorDelete: false })),
+    cells: [],
+    styles: {},
+    config: { merges: [], freezeRows: 0, freezeColumns: 0 },
+  };
+}

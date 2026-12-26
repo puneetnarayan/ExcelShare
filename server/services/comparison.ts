@@ -16,7 +16,9 @@ import type {
   LineDiff,
 } from '../../shared/schemas/comparison.js';
 import { effectiveCellAccess } from '../../shared/sheet-document.js';
+import { insertAdditions } from '../../shared/vendor-removals.js';
 import type { Database } from '../db/client.js';
+import { orUntilMigrated } from '../db/tolerant.js';
 import {
   masterSheets,
   masterWorkbooks,
@@ -34,6 +36,7 @@ import type { AuditMeta } from './admin.js';
 import { masterDocFingerprints } from './doc-etag.js';
 import { changedCellsSince, FIRST_PUBLISHED } from './master-changes.js';
 import { getSheetDocuments } from './sheet-document.js';
+import { additionJson, toAdditions, type RawAddition } from './vendor-copy.js';
 
 /*
  * Phase 7: read-only comparison of vendor answers for ONE master workbook.
@@ -49,6 +52,8 @@ import { getSheetDocuments } from './sheet-document.js';
 export const MAX_COMPARISON_LINES = 5000;
 /** The grid carries this many filled cells per vendor and row (from the right); the Admin picks how many to show (1-5). */
 export const GRID_MAX_CELLS = 5;
+/** Empty cells offered for typing per vendor and row: as many as the widest view (8 columns per vendor) can show. */
+const GRID_MAX_EMPTY = 8;
 const isEmpty = (v: CellScalar | undefined) => v === null || v === undefined || v === '';
 
 export async function comparisonOverview(db: Database, filter: { categoryId?: string | undefined; vendorId?: string | undefined; departmentId?: string | null | undefined }): Promise<ComparisonOverviewRow[]> {
@@ -136,6 +141,41 @@ async function loadAnswers(db: Database, vendorSheetIds: string[]): Promise<Map<
     let m = out.get(vs);
     if (!m) out.set(vs, (m = new Map()));
     for (const [n, value, version, at] of answers) if (!isHeadingEcho(value?.v)) m.set(`${row}|${doc.cols[n - 1]}`, { value: value?.v ?? null, version, at }); // not a column title saved as an answer by an older version
+  }
+  return out;
+}
+
+interface OwnStructure {
+  /** Ids of the rows / columns that are not part of this vendor's workbook. */
+  removed: Set<string>;
+  /** Worksheets that were taken out of it. */
+  goneSheets: Set<string>;
+  /** Added to this vendor's workbook only, per worksheet. */
+  additions: Map<string, RawAddition[]>;
+}
+/** What the Admin changed in the rows, columns and worksheets of each vendor's own workbook. */
+async function loadStructures(db: Database, wbIds: string[]): Promise<Map<string, OwnStructure>> {
+  const out = new Map(wbIds.map((id): [string, OwnStructure] => [id, { removed: new Set(), goneSheets: new Set(), additions: new Map() }]));
+  if (!wbIds.length) return out;
+  const list = sql.join(wbIds.map((id) => sql`${id}::uuid`), sql`, `);
+  const read = async (query: ReturnType<typeof sql>) => {
+    const res = (await db.execute(query)) as unknown as { rows: { doc: unknown }[] };
+    const raw = res.rows[0]!.doc;
+    return (typeof raw === 'string' ? JSON.parse(raw) : raw) as { removed: [string, string][]; gone: [string, string][]; added: [string, string, RawAddition][] };
+  };
+  const got = await orUntilMigrated(
+    () =>
+      read(sql`select json_build_object(
+        'removed', (select coalesce(json_agg(json_build_array(vendor_workbook_id, coalesce(column_id, row_id))), '[]'::json) from vendor_workbook_removals where vendor_workbook_id in (${list})),
+        'gone', (select coalesce(json_agg(json_build_array(vendor_workbook_id, master_sheet_id)), '[]'::json) from vendor_sheets where vendor_workbook_id in (${list}) and archived_at is not null),
+        'added', (select coalesce(json_agg(json_build_array(a.vendor_workbook_id, a.master_sheet_id, ${additionJson}) order by a.seq), '[]'::json) from vendor_workbook_additions a where a.vendor_workbook_id in (${list}))) as doc`),
+    async () => ({ removed: [], gone: [], added: [] }),
+  );
+  for (const [wb, id] of got.removed) out.get(wb)!.removed.add(id);
+  for (const [wb, sheet] of got.gone) out.get(wb)!.goneSheets.add(sheet);
+  for (const [wb, sheet, a] of got.added) {
+    const by = out.get(wb)!.additions;
+    by.set(sheet, [...(by.get(sheet) ?? []), a]);
   }
   return out;
 }
@@ -237,6 +277,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     for (const d of [s.reviewedAt, s.reopenedAt]) if (d && d > (baseline.get(s.vendorWorkbookId) ?? new Date(0))) baseline.set(s.vendorWorkbookId, d);
   }
   const lastBy = await loadLastWriters(db, baseline);
+  const structures = await loadStructures(db, wbIds);
   // Master edits after each vendor's allotment, and (last in the list) after the first publication.
   const changedSince = await changedCellsSince(db, masterId, [...picked.map((p) => p.createdAt), FIRST_PUBLISHED]);
   const masterChangedByWb = new Map(picked.map((p, i) => [p.vendorWorkbookId, changedSince[i]!]));
@@ -289,6 +330,28 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
     const frozenFallback = doc.config.freezeColumns <= 0;
     const frozenCount = Math.min(doc.columns.length, frozenFallback ? 1 : doc.config.freezeColumns);
     const gridSheet: ComparisonGridSheet = { sheetId: sheet.id, sheetName: sheet.name, frozenHeaders: doc.columns.slice(0, frozenCount).map((c, i) => c.header || `Column ${i + 1}`), frozenFallback, review: reviewCol ? { columnId: reviewCol.id, header: reviewCol.header, dates: reviewDates } : null, added: addedMeta, comment: commentCol ? { columnId: commentCol.id, header: commentCol.header, dates: commentDates } : null, styles: {}, frozenWidths: doc.columns.slice(0, frozenCount).map((c) => c.width), rows: [], truncated: false };
+    // Each vendor's own column order: the master's columns plus those added to that vendor's workbook only (`c` = -1: not in the master).
+    const fillable: { columnId: string; header: string }[] = [];
+    const fillableAt = new Map<string, number>();
+    const own = picked.map((p) => {
+      const st = structures.get(p.vendorWorkbookId)!;
+      const answers = responsesBySheet.get(sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`) ?? '');
+      const added = toAdditions(st.additions.get(sheet.id) ?? []).columns;
+      const at = new Map(doc.columns.map((c, i) => [c.id, i]));
+      /** An added column has no title of its own: what was typed in its heading rows is its title. */
+      const heading = (id: string) => {
+        for (let r = 0; r < Math.min(doc.rows.length, Math.max(1, doc.config.freezeRows)); r++) {
+          const v = answers?.get(`${doc.rows[r]!.id}|${id}`)?.value;
+          if (!isEmpty(v)) return String(v);
+        }
+        return 'Added column';
+      };
+      const columns = (added.length ? insertAdditions(doc.columns, added) : doc.columns).map((col) => {
+        const c = at.get(col.id) ?? -1;
+        return { col, c, header: c >= 0 ? col.header || `Column ${c + 1}` : heading(col.id) };
+      });
+      return { columns, answers, removed: st.removed, gone: st.goneSheets.has(sheet.id) };
+    });
     const useStyle = (key: string | null | undefined): string | null => {
       if (!key || !doc.styles[key]) return null;
       gridSheet.styles![key] = doc.styles[key] as Record<string, unknown>;
@@ -312,25 +375,46 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
         const access = effectiveCellAccess(doc.columns[c]!, row, cellByPos.get(`${r}|${c}`)?.p ?? null);
         if (access.visible && access.editable) needsClosing = true;
       }
-      const perVendor = picked.map((p) => {
-        const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
+      const emptyCells: [number, number][][] = [];
+      const perVendor = picked.map((p, vi) => {
+        const mine = own[vi]!;
         const found: ComparisonGridCell[] = [];
-        for (let c = doc.columns.length - 1; c >= frozenCount && found.length < GRID_MAX_CELLS; c--) {
-          const col = doc.columns[c]!;
+        const open: [number, number, number][] = []; // [place in the row, fillable index, version]
+        const locked: [number, number, number][] = [];
+        for (let k = mine.columns.length - 1; k >= 0 && !mine.gone; k--) {
+          const { col, c, header } = mine.columns[k]!;
+          if (c >= 0 && c < frozenCount) continue; // the item itself: changed in the master
           if (col.adminReview || col.vendorComment) continue; // shown as their own cells
-          const m = cellByPos.get(`${r}|${c}`);
+          if (c >= 0 && !applies(col, p)) continue;
+          const m = c >= 0 ? cellByPos.get(`${r}|${c}`) : undefined;
           const access = effectiveCellAccess(col, row, m?.p ?? null);
           if (!access.visible) continue;
-          const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${col.id}`) : undefined;
-          const value = (access.editable ? (resp ? resp.value : (m?.p?.defaultValue ?? col.defaultValue ?? m?.v ?? null)) : (m?.v ?? null)) as CompareValue;
-          if (isEmpty(value as CellScalar)) continue;
+          const resp = mine.answers?.get(`${row.id}|${col.id}`);
           const hist = lastBy.get(`${p.vendorWorkbookId}|${row.id}|${col.id}`);
+          // In a cell that is locked for the vendor only the Admin's own entry counts (as in the vendor's workbook).
+          const answer = resp && (access.editable || !hist?.vendor) ? resp : undefined;
+          const value = (answer ? answer.value : access.editable ? (m?.p?.defaultValue ?? col.defaultValue ?? m?.v ?? null) : (m?.v ?? null)) as CompareValue;
+          const inWorkbook = !mine.removed.has(col.id) && !mine.removed.has(row.id);
+          if (isEmpty(value as CellScalar)) {
+            const list = access.editable ? open : locked;
+            if (!inWorkbook || list.length >= GRID_MAX_EMPTY) continue;
+            let f = fillableAt.get(`${col.id}|${header}`);
+            if (f === undefined) {
+              f = fillable.push({ columnId: col.id, header }) - 1;
+              fillableAt.set(`${col.id}|${header}`, f);
+            }
+            list.push([k, f, resp?.version ?? 0]);
+            continue;
+          }
+          if (found.length >= GRID_MAX_CELLS) continue;
           const fromVendor = !!resp && !!hist?.vendor;
-          const cell: ComparisonGridCell = { v: value, header: col.header || `Column ${c + 1}`, s: useStyle(m?.s), byAdmin: !fromVendor, columnId: col.id, ver: resp?.version ?? 0, editable: access.editable };
+          const cell: ComparisonGridCell = { v: value, header, s: useStyle(m?.s), byAdmin: !fromVendor, columnId: col.id, ver: resp?.version ?? 0, editable: inWorkbook };
           if (masterChangedByWb.get(p.vendorWorkbookId)?.has(`${sheet.id}|${row.id}|${col.id}`)) cell.changed = true;
           if (access.editable && hist?.recent) cell.edited = true;
           found.push(cell);
         }
+        // Cells that are open for the vendor first, then locked ones; the last ones of the row, in row order.
+        emptyCells.push([...open, ...locked].slice(0, GRID_MAX_EMPTY).sort((a, b) => a[0] - b[0]).map(([, f, ver]) => [f, ver]));
         return found.reverse();
       });
       const reviews = picked.map((p, vi) => {
@@ -349,6 +433,7 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       // The heading rows (the frozen top rows, where the column titles and their dates sit) are not points to close.
       if (needsClosing && r >= doc.config.freezeRows) {
         perVendor.forEach((cells, vi) => {
+          if (own[vi]!.gone || own[vi]!.removed.has(row.id)) return; // not in this vendor's workbook: nothing to close
           rowStats[vi]!.total++;
           // With an Admin review column, the row is complete when the Admin wrote "Point closed" there.
           if (reviewColOf[vi]) {
@@ -361,8 +446,8 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
       }
       // Every added column, vendor by vendor: addedValues[column][vendor] (null where the column does not apply to that vendor).
       const addedValues = addedCols.map((col) =>
-        picked.map((p) => {
-          if (!applies(col, p)) return null;
+        picked.map((p, vi) => {
+          if (!applies(col, p) || own[vi]!.gone) return null;
           const vsId = sheetIdByWbSheet.get(`${p.vendorWorkbookId}|${sheet.id}`);
           const resp = vsId ? responsesBySheet.get(vsId)?.get(`${row.id}|${col.id}`) : undefined;
           return { v: (resp && !isEmpty(resp.value) ? resp.value : null) as CompareValue, ver: resp?.version ?? 0 };
@@ -373,8 +458,9 @@ export async function compareWorkbook(db: Database, masterId: string, opts: { ve
         gridSheet.truncated = true;
         continue;
       }
-      gridSheet.rows.push({ rowId: row.id, frozen, frozenStyles, frozenChanged, vendors: perVendor, ...(reviewCol ? { reviews } : {}), ...(commentCol ? { comments } : {}), ...(addedCols.length ? { added: addedValues } : {}) });
+      gridSheet.rows.push({ rowId: row.id, frozen, frozenStyles, frozenChanged, vendors: perVendor, ...(emptyCells.some((x) => x.length) ? { empty: emptyCells } : {}), ...(reviewCol ? { reviews } : {}), ...(commentCol ? { comments } : {}), ...(addedCols.length ? { added: addedValues } : {}) });
     }
+    if (fillable.length) gridSheet.fillable = fillable;
     grid.push(gridSheet);
     for (let r = 0; r < doc.rows.length; r++) {
       const row = doc.rows[r]!;

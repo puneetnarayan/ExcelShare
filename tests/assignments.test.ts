@@ -523,9 +523,13 @@ describe('Admin checks and imports an Excel file the vendor returned by e-mail',
     expect(await commentHeader()).toContain(stampText(new Date(filled2), { seconds: false }));
     expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/submission-date`, 'PUT', { filledOn: '2099-01-01T12:00:00+05:30' })).status).toBe(409);
     expect((await as(vendorCookie, `/api/admin/vendor-workbooks/${wb.id}/submission-date`, 'PUT', { filledOn: '2026-12-03T12:00:00+05:30' })).status).toBeGreaterThanOrEqual(400);
-    // once submitted, importing again is refused until changes are requested
+    // once submitted the Admin can still import (the Admin may edit at any time); the workbook stays submitted
     const changedAgain = { ...parsed, sheets: parsed.sheets.map((sh: any) => ({ ...sh, rows: sh.rows.map((r: any) => ({ ...r, values: r.values.map((v: unknown, i: number) => (i === 1 && r.excelRow === 1 ? 99 : v)) })) })), apply: true };
-    expect((await admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', changedAgain)).status).toBe(409);
+    const again = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/returned-excel`, 'POST', { ...changedAgain, markSubmitted: true, filledOn: filled1 }))).report;
+    expect(again).toMatchObject({ answersImported: 1, submitted: false });
+    const stillSubmitted = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}`))).workbook;
+    expect(stillSubmitted.status).toBe('SUBMITTED');
+    expect(stillSubmitted.submissions).toHaveLength(1);
 
     // a JSW person writes in the last (Admin) column and the file comes back: that is imported, not reported as a locked cell, also after submission
     const doc4 = (await ok(admin(`/api/admin/vendor-workbooks/${wb.id}/sheets/${m.sheetId}/vendor-view`))).document;

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../server/db/client.js';
 import { cleanId, networkEventsReport, recordUsage } from '../server/services/usage.js';
 import { tabName, tabNumbers } from '../src/live/network-events.js';
-import { createTestDb } from './helpers/test-db.js';
+import { createTestDb, seedBasics } from './helpers/test-db.js';
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let db: Database;
@@ -49,6 +49,38 @@ describe('per page view and per browser tab', () => {
     expect(tabName(numbers, 'tab-a')).toBe('Tab 1'); // the older tab is Tab 1
     expect(tabName(numbers, 'tab-b')).toBe('Tab 2');
     expect(tabName(numbers, '')).toBe('Not identified');
+  });
+
+  it('names the file that was open: master, vendor workbook, comparison, and older lines through their worksheet', async () => {
+    const own = await createTestDb();
+    try {
+      await seedBasics(own.db);
+      const one = async (q: ReturnType<typeof sql>) => String((((await own.db.execute(q)) as unknown as { rows: { id: string }[] }).rows[0])!.id);
+      const dept = await one(sql`insert into departments (code, name) values ('NETD', 'Net') returning id`);
+      const cat = await one(sql`insert into procurement_categories (code, name, department_id) values ('NET', 'Net', ${dept}) returning id`);
+      const master = await one(sql`insert into master_workbooks (name, code, category_id) values ('Price file', 'NET_1', ${cat}) returning id`);
+      const sheet = await one(sql`insert into master_sheets (master_workbook_id, name, position, introduced_version) values (${master}, 'S1', 1, 1) returning id`);
+      const now = new Date(Date.UTC(2026, 11, 22, 10, 0));
+      const log = (view: string, page: string, path = '/api/admin/dashboard') => recordUsage(own.db, { ...base, page, path, tab: 't', view, now });
+      await log('1', `/admin/workbooks/${master}`);
+      await log('2', `/admin/compare/view?workbook=${master}&vendors=x`);
+      await log('3', '/admin/flow', `/api/admin/sheets/${sheet}/document`);
+      await log('4', `/admin/vendor-workbooks/${crypto.randomUUID()}`);
+      await own.db.execute(sql`insert into network_usage_events (at, tab_id, view_id, page, method, route, sheet_id) values (${now.toISOString()}::timestamptz, 't', '5', '/admin/workbooks/:id', 'GET', '/x', ${sheet}), (${now.toISOString()}::timestamptz, 't', '6', '/admin/vendor-workbooks/:id', 'GET', '/x', ${sheet})`);
+      const rep = await networkEventsReport(own.db, 7, now);
+      const by = Object.fromEntries(rep.views.map((v) => [v.viewId, [v.page, v.workbookName]]));
+      expect(by).toEqual({
+        1: ['/admin/workbooks/:id', 'Price file'],
+        2: ['/admin/compare/view', 'Price file'],
+        3: ['/admin/flow', ''],
+        4: ['/admin/vendor-workbooks/:id', ''], // a file that is no longer there
+        5: ['/admin/workbooks/:id', 'Price file'],
+        6: ['/admin/vendor-workbooks/:id', 'Price file (vendor not recorded)'],
+      });
+      expect(rep.rows.every((r) => !/[0-9a-f]{8}-/.test(r.page))).toBe(true);
+    } finally {
+      await own.close();
+    }
   });
 
   it('leaves out lines older than the period and reports nothing (not an error) before migration 0021', async () => {

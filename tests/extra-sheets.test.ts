@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { uniqueSheetName } from '../server/services/extra-sheets.js';
-import { asExtraSheetDocument } from '../src/live/extra-sheet-document.js';
+import { asExtraSheetDocument, blankSheetDocument, newSheetIndexes } from '../src/live/extra-sheet-document.js';
 
 describe('extra worksheet helpers', () => {
   it('numbers a name that is already taken, ignoring letter case', () => {
@@ -32,5 +32,17 @@ describe('extra worksheet helpers', () => {
     expect(doc.columns[0]).toMatchObject({ owner: 'VENDOR', isRequired: false, visibleToVendors: true });
     expect(doc.rows[0]).toMatchObject({ isLocked: false, vendorEditable: null, isRequired: false, allowVendorDelete: false });
     expect(doc.baseRevision).toBe(0);
+  });
+
+  it('offers only the worksheets a vendor workbook does not have yet', () => {
+    const file = ['Index', 'Prices', ' prices 2 ', 'New one'].map((name) => ({ name }));
+    expect(newSheetIndexes(file, [{ name: 'PRICES' }, { name: 'Prices 2' }])).toEqual([3]);
+    expect(newSheetIndexes(file, [])).toEqual([1, 2, 3]);
+  });
+
+  it('starts an added worksheet with empty rows and columns that are open for the vendor', () => {
+    const d = blankSheetDocument(3, 4);
+    expect([d.columns.length, d.rows.length]).toEqual([3, 4]);
+    expect(d.columns.every((c) => c.owner === 'VENDOR') && d.rows.every((r) => !r.isLocked)).toBe(true);
   });
 });

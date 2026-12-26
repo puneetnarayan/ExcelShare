@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
 import { CHANGED_BG, EDITED_BG, FROZEN_BG, GREEN_BG, RED_BG, VENDOR_TINTS, isClosedText } from './compare-docs';
 import type { CompareValue, Comparison, ComparisonLine, ComparisonVendor } from '@shared/schemas/comparison';
+import { useTable } from '@/components/ui/use-table';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -158,42 +159,7 @@ export function LiveComparisonPage() {
           ) : (overview.data?.workbooks ?? []).length === 0 ? (
             <p className="px-3 py-4 text-center text-sm text-navy-500">No master workbook has vendors assigned yet. Open a master workbook and use “Assign vendors”.</p>
           ) : (
-            <table className="w-full text-left text-sm">
-              <thead className="bg-navy-50 text-xs uppercase text-navy-600">
-                <tr>
-                  {['Workbook', 'Package', 'Vendors', 'Not started', 'In progress', 'Submitted', 'Approved', 'Changes requested', ''].map((h) => (
-                    <th key={h} className="px-4 py-2 font-medium">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-navy-100">
-                {overview.data!.workbooks.map((w) => (
-                  <tr key={w.masterWorkbookId}>
-                    <td className="px-4 py-2 font-medium">{w.name}</td>
-                    <td className="px-4 py-2">
-                      {w.categoryName} ({w.categoryCode})
-                    </td>
-                    <td className="px-4 py-2" data-testid="vendors-all">
-                      <VendorNames vendors={w.vendors} />
-                    </td>
-                    {(['NOT_STARTED', 'IN_PROGRESS', 'SUBMITTED', 'ACCEPTED', 'REOPENED'] as const).map((st) => (
-                      <td key={st} className="px-4 py-2" data-testid={`vendors-${st.toLowerCase()}`}>
-                        <VendorNames vendors={w.vendors.filter((v) => v.status === st)} />
-                      </td>
-                    ))}
-                    <td className="px-4 py-2">
-                      <Link to={`/admin/compare/view?workbook=${w.masterWorkbookId}`} data-plain>
-                        <Button size="sm" data-testid="compare-open">
-                          Compare
-                        </Button>
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <OverviewTable workbooks={overview.data!.workbooks} />
           )}
         </Card>
       )}
@@ -261,36 +227,7 @@ export function LiveComparisonPage() {
               </div>
               {comparison.truncated && <p className="mb-2 text-xs text-amber-800">Showing the first {comparison.lines.length} fields only. Pick a single worksheet to see the rest.</p>}
 
-              <div className="overflow-x-auto rounded-lg border border-navy-200 bg-white">
-                <table className="min-w-full text-left text-sm" data-testid="comparison-table">
-                  <thead className="sticky top-0 bg-navy-50 text-xs text-navy-700">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Item</th>
-                      <th className="px-3 py-2 font-medium">Field</th>
-                      {comparison.vendors.map((v) => (
-                        <th key={v.vendorWorkbookId} className="min-w-36 px-3 py-2 font-medium">
-                          <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
-                            {v.vendorName}
-                          </Link>
-                          <div className="font-mono text-[10px] font-normal text-navy-500">{v.workbookCode}</div>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.length === 0 && (
-                      <tr>
-                        <td colSpan={2 + comparison.vendors.length} className="px-4 py-4 text-center text-navy-500">
-                          {view === 'different' ? 'No differences between the selected vendors.' : view === 'pending' ? 'Every compared field is answered.' : 'No fields to compare.'}
-                        </td>
-                      </tr>
-                    )}
-                    {lines.map((l) => (
-                      <LineRow key={`${l.sheetId}|${l.rowId}|${l.columnId}`} l={l} vendors={comparison.vendors} showSheet={comparison.sheets.length > 1 && !sheetId} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <LinesTable lines={lines} vendors={comparison.vendors} showSheet={comparison.sheets.length > 1 && !sheetId} empty={view === 'different' ? 'No differences between the selected vendors.' : view === 'pending' ? 'Every compared field is answered.' : 'No fields to compare.'} />
               </>
               )}
             </>
@@ -298,6 +235,114 @@ export function LiveComparisonPage() {
         </>
       )}
     </>
+  );
+}
+
+const STATUS_COLUMNS = [['Not started', 'NOT_STARTED'], ['In progress', 'IN_PROGRESS'], ['Submitted', 'SUBMITTED'], ['Approved', 'ACCEPTED'], ['Changes requested', 'REOPENED']] as const;
+type OverviewRow = Awaited<ReturnType<typeof adminApi.comparisonOverview>>['workbooks'][number];
+
+function OverviewTable({ workbooks }: { workbooks: OverviewRow[] }) {
+  const names = (list: { name: string }[]) => list.map((v) => v.name).join(', ') || '—';
+  const t = useTable('compare-overview', workbooks, [
+    { head: 'Workbook', sort: (w) => w.name },
+    { head: 'Package', sort: (w) => `${w.categoryName} (${w.categoryCode})` },
+    { head: 'Vendors', sort: (w) => names(w.vendors) },
+    ...STATUS_COLUMNS.map(([head, st]) => ({ head, sort: (w: OverviewRow) => names(w.vendors.filter((v) => v.status === st)) })),
+  ]);
+  return (
+    <>
+      {t.bar}
+      <table className="w-full text-left text-sm">
+        <thead className="bg-navy-50 text-xs uppercase text-navy-600">
+          <tr>
+            {['Workbook', 'Package', 'Vendors', ...STATUS_COLUMNS.map(([h]) => h)].map((h) => t.th(h, 'px-4 py-2 font-medium'))}
+            <th className="px-4 py-2 font-medium" />
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-navy-100">
+          {t.empty(9, '')}
+          {t.items.map((g) =>
+            g.kind === 'group' ? (
+              t.headerRow(g, 9)
+            ) : (
+              ((w) => (
+                <tr key={w.masterWorkbookId}>
+                  <td className="px-4 py-2 font-medium">{w.name}</td>
+                  <td className="px-4 py-2">
+                    {w.categoryName} ({w.categoryCode})
+                  </td>
+                  <td className="px-4 py-2" data-testid="vendors-all">
+                    <VendorNames vendors={w.vendors} />
+                  </td>
+                  {STATUS_COLUMNS.map(([, st]) => (
+                    <td key={st} className="px-4 py-2" data-testid={`vendors-${st.toLowerCase()}`}>
+                      <VendorNames vendors={w.vendors.filter((v) => v.status === st)} />
+                    </td>
+                  ))}
+                  <td className="px-4 py-2">
+                    <Link to={`/admin/compare/view?workbook=${w.masterWorkbookId}`} data-plain>
+                      <Button size="sm" data-testid="compare-open">
+                        Compare
+                      </Button>
+                    </Link>
+                  </td>
+                </tr>
+              ))(g.row)
+            ),
+          )}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+/** Column headings must differ from each other: a repeated one gets its number behind it. */
+const distinct = (heads: string[]) => heads.map((h, i) => (heads.indexOf(h) === i ? h : `${h} (${i + 1})`));
+const itemOf = (l: ComparisonLine) => (l.context.length ? l.context.map((c) => String(show(c.value))).join(' · ') : `Row ${l.row}`);
+
+/** The detailed field list: one line per compared field, one column per vendor. */
+function LinesTable({ lines, vendors, showSheet, empty }: { lines: ComparisonLine[]; vendors: ComparisonVendor[]; showSheet: boolean; empty: string }) {
+  const heads = distinct(['Item', 'Field', ...vendors.map((v) => v.vendorName)]).slice(2);
+  const t = useTable('compare-lines', lines, [
+    { head: 'Item', sort: itemOf },
+    { head: 'Field', sort: (l) => l.field },
+    ...heads.map((head, i) => ({
+      head,
+      sort: (l: ComparisonLine) => {
+        const v = l.values[i] ?? null;
+        return typeof v === 'number' ? v : show(v);
+      },
+      text: (l: ComparisonLine) => show(l.values[i] ?? null) ?? 'pending',
+    })),
+  ]);
+  return (
+    <div className="overflow-x-auto rounded-lg border border-navy-200 bg-white">
+      {t.bar}
+      <table className="min-w-full text-left text-sm" data-testid="comparison-table">
+        <thead className="sticky top-0 bg-navy-50 text-xs text-navy-700">
+          <tr>
+            {t.th('Item', 'px-3 py-2 font-medium', undefined, { plain: true })}
+            {t.th('Field', 'px-3 py-2 font-medium', undefined, { plain: true })}
+            {vendors.map((v, i) =>
+              t.th(heads[i]!, 'min-w-36 px-3 py-2 font-medium', v.vendorName, {
+                plain: true,
+                below: (
+                  <div className="font-mono text-[10px] font-normal">
+                    <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
+                      {v.workbookCode}
+                    </Link>
+                  </div>
+                ),
+              }),
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {t.empty(2 + vendors.length, empty)}
+          {t.items.map((g) => (g.kind === 'group' ? t.headerRow(g, 2 + vendors.length) : <LineRow key={`${g.row.sheetId}|${g.row.rowId}|${g.row.columnId}`} l={g.row} vendors={vendors} showSheet={showSheet} />))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -316,13 +361,11 @@ const isClosed = isClosedText;
 function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onShowClosed }: { grid: Comparison['grid']; vendors: ComparisonVendor[]; tab: string; onTab: (id: string) => void; count: number; onCount: (n: number) => void; showClosed: boolean; onShowClosed: (b: boolean) => void }) {
   if (grid.length === 0) return null;
   const sheet = grid.find((g) => g.sheetId === tab) ?? grid[0]!;
-  const bold = 'border-r-2 border-r-navy-700';
   const rows = sheet.rows.filter((r) => {
     if (showClosed) return true;
     const withContent = r.vendors.filter((c) => c.length > 0);
     return !(withContent.length > 0 && withContent.every((c) => isClosed(c[c.length - 1]!.v)));
   });
-  const slots = Array.from({ length: count }, (_, k) => k);
   return (
     <div className="rounded-lg border border-navy-200 bg-white" data-testid="excel-grid">
       <div className="flex flex-wrap items-center gap-4 border-b border-navy-100 px-3 py-1.5 text-xs text-navy-700">
@@ -339,57 +382,7 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
         </span>
       </div>
       <div className="overflow-x-auto">
-        <table className="min-w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b-2 border-b-navy-700 text-xs text-navy-700">
-              {sheet.frozenHeaders.map((h, i) => (
-                <th key={i} style={{ background: FROZEN_BG }} className={`border border-navy-200 px-2 py-1 font-medium ${i === sheet.frozenHeaders.length - 1 ? bold : ''}`}>
-                  {h}
-                </th>
-              ))}
-              {vendors.map((v, vi) => (
-                <th key={v.vendorWorkbookId} colSpan={count} style={{ background: VENDOR_TINTS[vi % VENDOR_TINTS.length] }} className="min-w-48 border border-navy-200 px-2 py-1 text-center font-medium">
-                  <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook">
-                    {v.vendorName}
-                  </Link>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={sheet.frozenHeaders.length + vendors.length * count} className="px-4 py-4 text-center text-navy-500">
-                  Nothing to show on this worksheet.
-                </td>
-              </tr>
-            )}
-            {rows.map((r, ri) => (
-              <tr key={ri} data-testid="grid-row">
-                {r.frozen.map((v, i) => (
-                  <td key={i} style={{ background: FROZEN_BG }} className={`border border-navy-200 px-2 py-1 align-top ${i === r.frozen.length - 1 ? bold : ''}`}>
-                    {showCell(v)}
-                  </td>
-                ))}
-                {r.vendors.map((all, vi) => {
-                  const cells = all.slice(-count);
-                  return slots.map((k) => {
-                    // cells are right-aligned in the block so the vendor's LAST cell is always the last column of its block
-                    const c = cells[k - (count - cells.length)];
-                    const isLast = !!c && k === count - 1;
-                    const ok = !!c && isClosed(c.v);
-                    const bg = ok ? GREEN_BG : isLast ? (c.edited || c.changed ? EDITED_BG : RED_BG) : c?.changed ? CHANGED_BG : undefined;
-                    return (
-                      <td key={`${vi}-${k}`} title={c?.header} style={bg ? { background: bg } : undefined} className={`border border-navy-200 px-2 py-1 align-top ${ok ? 'text-center' : ''}`} data-testid="grid-cell" data-last={isLast ? (isClosed(c!.v) ? 'closed' : 'open') : undefined}>
-                        {c ? <span className="whitespace-pre-wrap break-words">{showCell(c.v)}</span> : null}
-                      </td>
-                    );
-                  });
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <GridTable key={sheet.sheetId} sheet={sheet} rows={rows} vendors={vendors} count={count} />
       </div>
       {sheet.truncated && <p className="px-3 py-1 text-xs text-amber-800">Only the first rows are shown. Pick a single worksheet to see the rest.</p>}
       <div role="tablist" aria-label="Worksheets" className="flex flex-wrap gap-1 border-t border-navy-200 bg-navy-50 px-2 py-1">
@@ -404,21 +397,96 @@ function ExcelGrid({ grid, vendors, tab, onTab, count, onCount, showClosed, onSh
   );
 }
 
+function GridTable({ sheet, rows, vendors, count }: { sheet: Comparison['grid'][number]; rows: Comparison['grid'][number]['rows']; vendors: ComparisonVendor[]; count: number }) {
+  const bold = 'border-r-2 border-r-navy-700';
+  const frozen = sheet.frozenHeaders.length;
+  const slots = Array.from({ length: count }, (_, k) => k);
+  const heads = distinct([...sheet.frozenHeaders.map((h, i) => h || `Column ${i + 1}`), ...vendors.map((v) => v.vendorName)]);
+  const span = frozen + vendors.length * count;
+  type Row = (typeof rows)[number];
+  const key = (v: CompareValue | undefined) => (typeof v === 'number' ? v : showCell(v ?? null));
+  // A vendor's column is sorted, grouped and filtered by that vendor's last cell of the row.
+  const t = useTable('compare-grid', rows, heads.map((head, i) => {
+    const value = (r: Row) => (i < frozen ? r.frozen[i] : r.vendors[i - frozen]?.at(-1)?.v);
+    return { head, sort: (r: Row) => key(value(r)), text: (r: Row) => showCell(value(r) ?? null) };
+  }));
+  return (
+    <>
+      {t.bar}
+    <table className="min-w-full border-collapse text-left text-sm">
+      <thead>
+        <tr className="border-b-2 border-b-navy-700 text-xs text-navy-700">
+          {sheet.frozenHeaders.map((h, i) => t.th(heads[i]!, `border border-navy-200 px-2 py-1 font-medium ${i === frozen - 1 ? bold : ''}`, h || heads[i], { plain: true, style: { background: FROZEN_BG } }))}
+          {vendors.map((v, vi) =>
+            t.th(heads[frozen + vi]!, 'min-w-48 border border-navy-200 px-2 py-1 text-center font-medium', v.vendorName, {
+              plain: true,
+              colSpan: count,
+              style: { background: VENDOR_TINTS[vi % VENDOR_TINTS.length] },
+              below: (
+                <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`} title="Open this vendor's workbook" className="ml-1.5" aria-label={`Open the workbook of ${v.vendorName}`}>
+                  Open
+                </Link>
+              ),
+            }),
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {t.empty(span, 'Nothing to show on this worksheet.')}
+        {t.items.map((g, ri) => g.kind === 'group' ? t.headerRow(g, span) : ((r) => (
+          <tr key={ri} data-testid="grid-row">
+            {r.frozen.map((v, i) => (
+              <td key={i} style={{ background: FROZEN_BG }} className={`border border-navy-200 px-2 py-1 align-top ${i === r.frozen.length - 1 ? bold : ''}`}>
+                {showCell(v)}
+              </td>
+            ))}
+            {r.vendors.map((all, vi) => {
+              const cells = all.slice(-count);
+              return slots.map((k) => {
+                // cells are right-aligned in the block so the vendor's LAST cell is always the last column of its block
+                const c = cells[k - (count - cells.length)];
+                const isLast = !!c && k === count - 1;
+                const ok = !!c && isClosed(c.v);
+                const bg = ok ? GREEN_BG : isLast ? (c.edited || c.changed ? EDITED_BG : RED_BG) : c?.changed ? CHANGED_BG : undefined;
+                return (
+                  <td key={`${vi}-${k}`} title={c?.header} style={bg ? { background: bg } : undefined} className={`border border-navy-200 px-2 py-1 align-top ${ok ? 'text-center' : ''}`} data-testid="grid-cell" data-last={isLast ? (isClosed(c!.v) ? 'closed' : 'open') : undefined}>
+                    {c ? <span className="whitespace-pre-wrap break-words">{showCell(c.v)}</span> : null}
+                  </td>
+                );
+              });
+            })}
+          </tr>
+        ))(g.row))}
+      </tbody>
+    </table>
+    </>
+  );
+}
+
 function VendorMatrix({ vendors, onChanged }: { vendors: ComparisonVendor[]; onChanged: () => void }) {
+  const submission = (v: ComparisonVendor) => (v.submission ? `Round ${v.submission.round} · ${v.submission.status}` : '—');
+  const t = useTable('compare-vendors', vendors, [
+    { head: 'Vendor', sort: (v) => v.vendorName },
+    { head: 'File', sort: (v) => v.workbookCode },
+    { head: 'Status', sort: (v) => STATUS_LABEL[v.status] ?? v.status },
+    { head: 'Completion', sort: (v) => v.completionPct, text: (v) => `${v.completionPct}%` },
+    { head: 'Required pending', sort: (v) => v.pendingRequired },
+    { head: 'Rows closed', sort: (v) => v.rowsClosed, text: (v) => `${v.rowsClosed} of ${v.rowsTotal}` },
+    { head: 'Submission', sort: submission },
+  ]);
   return (
     <div className="mb-2.5 overflow-x-auto rounded-lg border border-navy-200 bg-white" data-testid="vendor-matrix">
+      {t.bar}
       <table className="min-w-full text-left text-sm">
         <thead className="bg-navy-50 text-xs uppercase text-navy-600">
           <tr>
-            {['Vendor', 'File', 'Status', 'Completion', 'Required pending', 'Rows closed', 'Submission', 'Review'].map((h) => (
-              <th key={h} className="px-3 py-1.5 font-medium">
-                {h}
-              </th>
-            ))}
+            {['Vendor', 'File', 'Status', 'Completion', 'Required pending', 'Rows closed', 'Submission'].map((h) => t.th(h, 'px-3 py-1.5 font-medium'))}
+            <th className="px-3 py-1.5 font-medium">Review</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-navy-100">
-          {vendors.map((v) => (
+          {t.empty(8, '')}
+          {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, 8) : ((v) => (
             <tr key={v.vendorWorkbookId}>
               <td className="px-3 py-1.5">
                 <Link to={`/admin/vendor-workbooks/${v.vendorWorkbookId}`}>{v.vendorName}</Link>
@@ -432,12 +500,12 @@ function VendorMatrix({ vendors, onChanged }: { vendors: ComparisonVendor[]; onC
               <td className="px-3 py-1.5" data-testid="matrix-rows-closed">
                 {v.rowsClosed} of {v.rowsTotal}
               </td>
-              <td className="px-3 py-1.5 text-xs">{v.submission ? `Round ${v.submission.round} · ${v.submission.status}` : '—'}</td>
+              <td className="px-3 py-1.5 text-xs">{submission(v)}</td>
               <td className="px-3 py-1.5">
                 <ReviewActions workbookId={v.vendorWorkbookId} status={v.status} rows={{ closed: v.rowsClosed, total: v.rowsTotal }} alwaysShow onDone={() => onChanged()} />
               </td>
             </tr>
-          ))}
+          ))(g.row))}
         </tbody>
       </table>
     </div>
@@ -451,7 +519,7 @@ function LineRow({ l, vendors, showSheet }: { l: ComparisonLine; vendors: Compar
   return (
     <tr className={`border-t border-navy-100 ${rowTone}`} data-diff={l.diff}>
       <td className="px-3 py-2 align-top">
-        <div className="font-medium text-navy-900">{l.context.length ? l.context.map((c) => String(show(c.value))).join(' · ') : `Row ${l.row}`}</div>
+        <div className="font-medium text-navy-900">{itemOf(l)}</div>
         <div className="text-[11px] text-navy-500">
           {showSheet ? `${l.sheetName} · ` : ''}row {l.row}
         </div>

@@ -21,6 +21,7 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
   const [parsed, setParsed] = useState<ParsedReturned | null>(null);
   const [fileName, setFileName] = useState('');
   const [report, setReport] = useState<ReturnedExcelReport | null>(null);
+  const locked = status === 'SUBMITTED' || status === 'ACCEPTED';
   const [markSubmitted, setMarkSubmitted] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +44,7 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
   const detected = report?.filledOn ?? null;
   const filledOn = !markSubmitted ? undefined : dateTouched || !detected ? (dateText ? `${dateText}T12:00:00+05:30` : undefined) : detected;
   const dateShown = dateTouched ? dateText : detected ? istDate(detected) : dateText;
-  const post = (p: ParsedReturned, apply: boolean) => api.post<{ report: ReturnedExcelReport }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/returned-excel`, { ...p, apply, ...(apply ? { markSubmitted, ...(filledOn ? { filledOn } : {}) } : {}) }).then((r) => r.report);
+  const post = (p: ParsedReturned, apply: boolean) => api.post<{ report: ReturnedExcelReport }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/returned-excel`, { ...p, apply, ...(apply ? { markSubmitted: markSubmitted && !locked, ...(filledOn ? { filledOn } : {}) } : {}) }).then((r) => r.report);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
@@ -97,7 +98,6 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
       window.setTimeout(() => setCopied(false), 1500);
     }, () => undefined);
   };
-  const locked = status === 'SUBMITTED' || status === 'ACCEPTED';
   // After the import (or after a saved submission date) the window closes by itself two seconds later. When there is a message for the
   // vendor to copy it stays open, so the message is not lost.
   const finished = (done !== null && !done.message) || savedAs !== null;
@@ -127,7 +127,7 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
           <p className="text-xs text-navy-500">
             Use the file you e-mailed to the vendor (from &quot;Download excel for vendor&quot;) and that they sent back. It is checked against the master first; nothing is saved until you press Import.
           </p>
-          {locked && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">This workbook is already {status.toLowerCase()}. You can check a file, but to import you must first ask for changes.</p>}
+          {locked && <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">This workbook is already {status.toLowerCase()}. Importing changes the answers in it; it stays {status.toLowerCase()}.</p>}
           {locked && submittedAt && (
             <div className="rounded-md border border-navy-200 bg-navy-50 px-3 py-2 text-xs text-navy-800" data-testid="submission-date-edit">
               <label className="flex flex-wrap items-center gap-2">
@@ -223,7 +223,7 @@ export function ReturnedExcelDialog({ vendorWorkbookId, vendorLabel, status, sub
             {done ? 'Close' : 'Cancel'}
           </Button>
           {!done && (
-            <Button data-testid="returned-import" disabled={busy || !parsed || !report || locked || needDate} onClick={() => void apply()}>
+            <Button data-testid="returned-import" disabled={busy || !parsed || !report || needDate} onClick={() => void apply()}>
               Import answers
             </Button>
           )}

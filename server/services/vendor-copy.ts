@@ -2,6 +2,8 @@ import { sql } from 'drizzle-orm';
 import type { CellScalar } from '../../shared/cell-values.js';
 import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { withDefaults, type AppSettings } from '../../shared/schemas/settings.js';
+import type { DocColumn, DocRow } from '../../shared/sheet-document.js';
+import type { VendorAdditions } from '../../shared/vendor-removals.js';
 import type { Database } from '../db/client.js';
 import { orUntilMigrated } from '../db/tolerant.js';
 import { notFound } from '../http/errors.js';
@@ -38,10 +40,44 @@ export interface VendorCopy {
   changeColour: string | null;
   removedColumns: Set<string>;
   removedRows: Set<string>;
+  /** Rows / columns the Admin added to this vendor's workbook only, oldest first. */
+  additions: VendorAdditions;
+  /** The worksheet's name in this vendor's workbook, when it was renamed there. */
+  name: string | null;
+  /** Rows / columns were added to or removed from another worksheet of this workbook, or it was renamed (matters to formulas that read it). */
+  othersChanged: boolean;
   answers: VendorAnswer[];
   dates: WorkDates;
   /** Cells whose last writer is not an administrator, written after the Admin's last decision (or after the allotment). Oldest first. */
   vendorWrote: { rowId: string; columnId: string }[];
+}
+
+export interface RawAddition {
+  columnId: string | null;
+  rowId: string | null;
+  afterId: string | null;
+  position: number;
+  width: number | null;
+  createdAt: string;
+}
+/** The columns of an addition that both readers select (see `toAdditions`). */
+export const additionJson = sql`json_build_object('columnId', a.column_id, 'rowId', a.row_id, 'afterId', a.after_id, 'position', a.position, 'width', (select width from master_columns where id = a.column_id), 'createdAt', a.created_at)`;
+
+/** An added column takes answers like a vendor column; an added row is open where its columns are. Neither carries rules of its own. */
+export function toAdditions(raw: RawAddition[]): VendorAdditions {
+  const out: VendorAdditions = { columns: [], rows: [] };
+  for (const a of raw) {
+    const place = { afterId: a.afterId, position: a.position };
+    const changedAt = new Date(a.createdAt).toISOString();
+    if (a.columnId) {
+      const item: DocColumn = { id: a.columnId, header: '', dataType: 'TEXT', owner: 'VENDOR', isRequired: false, visibleToVendors: true, width: a.width ?? 160, choices: [], defaultValue: null, currency: null, validation: null, changedAt, changedKind: 'changed' };
+      out.columns.push({ item, ...place });
+    } else if (a.rowId) {
+      const item: DocRow = { id: a.rowId, height: null, vendorEditable: null, isRequired: false, allowVendorDelete: false, isLocked: false, changedAt, changedKind: 'changed' };
+      out.rows.push({ item, ...place });
+    }
+  }
+  return out;
 }
 
 interface Raw {
@@ -54,6 +90,9 @@ interface Raw {
   changeColour: string | null;
   settings: unknown;
   removals: [string | null, string | null][];
+  additions: RawAddition[];
+  sheetName: string | null;
+  othersChanged: boolean;
   submissions: [string, string, string | null, string | null][];
   answers: [string, string, { v?: CellScalar } | null, string | null, number, boolean][];
   columnWork: [string, string][];
@@ -61,11 +100,14 @@ interface Raw {
   vendorWrote: [string, string][];
 }
 
-/** Until the migrations that add them have been applied, the change colour, the settings and the removed columns / rows are left out. */
+/** Until the migrations that add them have been applied, the added rows / columns (0022), and then the change colour, the settings and the removed columns / rows, are left out. */
 export const loadVendorCopy = (db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<VendorCopy> =>
-  orUntilMigrated(() => readVendorCopy(db, vendorWorkbookId, masterSheetId, true), () => readVendorCopy(db, vendorWorkbookId, masterSheetId, false));
+  orUntilMigrated(
+    () => readVendorCopy(db, vendorWorkbookId, masterSheetId, true, true),
+    () => orUntilMigrated(() => readVendorCopy(db, vendorWorkbookId, masterSheetId, true, false), () => readVendorCopy(db, vendorWorkbookId, masterSheetId, false, false)),
+  );
 
-async function readVendorCopy(db: Database, vendorWorkbookId: string, masterSheetId: string, migrated: boolean): Promise<VendorCopy> {
+async function readVendorCopy(db: Database, vendorWorkbookId: string, masterSheetId: string, migrated: boolean, structure: boolean): Promise<VendorCopy> {
   const list = (query: ReturnType<typeof sql>) => sql`(select coalesce(json_agg(x.item order by x.n), '[]'::json) from (${query}) x)`;
   const res = (await db.execute(sql`
     with w as (select * from vendor_workbooks where id = ${vendorWorkbookId}),
@@ -86,6 +128,11 @@ async function readVendorCopy(db: Database, vendorWorkbookId: string, masterShee
       'changeColour', ${migrated ? sql`(select change_colour from vendor_assignments where id = w.assignment_id)` : sql`null`},
       'settings', ${migrated ? sql`(select value from app_settings where key = 'app')` : sql`null`},
       'removals', ${!migrated ? sql`'[]'::json` : list(sql`select json_build_array(column_id, row_id) as item, id as n from vendor_workbook_removals where vendor_workbook_id = w.id and master_sheet_id = ${masterSheetId}`)},
+      'additions', ${!structure ? sql`'[]'::json` : list(sql`select ${additionJson} as item, a.seq as n from vendor_workbook_additions a where a.vendor_workbook_id = w.id and a.master_sheet_id = ${masterSheetId}`)},
+      'sheetName', ${!structure ? sql`null` : sql`(select name from vendor_sheets where id = (select id from vs))`},
+      'othersChanged', ${!structure ? sql`false` : sql`(exists (select 1 from vendor_workbook_additions x where x.vendor_workbook_id = w.id and x.master_sheet_id <> ${masterSheetId})
+         or exists (select 1 from vendor_workbook_removals x where x.vendor_workbook_id = w.id and x.master_sheet_id <> ${masterSheetId})
+         or exists (select 1 from vendor_sheets x where x.vendor_workbook_id = w.id and x.master_sheet_id <> ${masterSheetId} and x.name is not null))`},
       'submissions', ${list(sql`select json_build_array(created_at, submitted_at, reviewed_at, reopened_at) as item, round_number as n from subs`)},
       'answers', ${list(sql`select json_build_array(master_row_id, master_column_id, value, formula, version, exists (select 1 from users u where u.id = resp.updated_by and u.role = 'ADMIN')) as item, id as n from resp`)},
       'columnWork', (select coalesce(json_agg(json_build_array(id, at)), '[]'::json) from (select master_column_id as id, max(updated_at) as at from work group by 1) x),
@@ -101,6 +148,9 @@ async function readVendorCopy(db: Database, vendorWorkbookId: string, masterShee
     changeColour: raw.changeColour,
     removedColumns: new Set(raw.removals.flatMap(([c]) => (c ? [c] : []))),
     removedRows: new Set(raw.removals.flatMap(([, r]) => (r ? [r] : []))),
+    additions: toAdditions(raw.additions),
+    name: raw.sheetName,
+    othersChanged: raw.othersChanged,
     // A column title that an older version saved as an answer is not content.
     answers: raw.answers.flatMap(([masterRowId, masterColumnId, value, formula, version, byAdmin]) => (isHeadingEcho(value?.v) ? [] : [{ masterRowId, masterColumnId, value: value?.v ?? null, formula, version, byAdmin }])),
     dates: {

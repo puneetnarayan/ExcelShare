@@ -33,6 +33,8 @@ export interface SheetEngineProps {
   cacheKey?: string;
   /** Called when the user must reload (conflict). */
   onReload: () => void;
+  /** Admin: rows, columns or worksheets of a vendor's workbook changed; load it again on worksheet `open` (default: onReload). */
+  onStructure?: (open?: string, recalculate?: boolean) => void;
   onController?: (c: SheetController | null) => void;
   /** Called once the workbook is displayed, with the seconds since the link was pressed. */
   /** Shown in the Admin's opening-times list: department, package, vendor and workbook name. */
@@ -88,7 +90,7 @@ const PHASE_STYLE: Record<SaveState['phase'], string> = {
   readonly: 'bg-navy-100 text-navy-700',
 };
 
-export default function SheetEngine({ mode, docs, later, order, api, vendorVersions, readOnly, sheetBar, adminView, reviewCells, cacheKey, onReload, onController, onLoaded, loadLabel, toolbarLeading, toolbarActions, saveLabel = 'Save now' }: SheetEngineProps) {
+export default function SheetEngine({ mode, docs, later, order, api, vendorVersions, readOnly, sheetBar, adminView, reviewCells, cacheKey, onReload, onStructure, onController, onLoaded, loadLabel, toolbarLeading, toolbarActions, saveLabel = 'Save now' }: SheetEngineProps) {
   const { state: auth } = useAuth();
   const userId = auth.status === 'authenticated' ? auth.user.id : undefined;
   const [stale, setStale] = useState(0);
@@ -96,7 +98,9 @@ export default function SheetEngine({ mode, docs, later, order, api, vendorVersi
   const root = useRef<HTMLDivElement>(null);
   const controller = useRef<SheetController | null>(null);
   const onReloadRef = useRef(onReload);
+  const onStructureRef = useRef(onStructure);
   useEffect(() => {
+    onStructureRef.current = onStructure;
     onReloadRef.current = onReload;
   });
   const [state, setState] = useState<SaveState>({ phase: readOnly ? 'readonly' : 'idle' });
@@ -158,7 +162,7 @@ export default function SheetEngine({ mode, docs, later, order, api, vendorVersi
       onSheetLoading: setSheetLoading,
       ...(userId ? { userId, cachePrefix: `${mode}:${userId}${cacheKey ? `:${cacheKey}` : ''}` } : {}),
       onStale: setStale,
-      onStructureChanged: () => onReloadRef.current(),
+      onStructureChanged: (open, recalculate) => (onStructureRef.current ? onStructureRef.current(open, recalculate) : onReloadRef.current()),
       ...(sheetBar ? { sheetBar } : {}),
       ...(adminView ? { adminView } : {}),
       ...(reviewCells ? { reviewCells } : {}),

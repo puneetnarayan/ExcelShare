@@ -3,14 +3,13 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { SortTh } from '@/components/ui/SortHeader';
 import { Spinner } from '@/components/ui/Spinner';
-import { levelColour, useGroupedList } from '@/components/ui/grouping';
+import { levelColour } from '@/components/ui/grouping';
+import { useTable } from '@/components/ui/use-table';
 import { downloadFile } from '@/lib/export/download';
 import type { TableRow } from '@/lib/export/table-xlsx';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
-import { useSort } from '@/lib/use-sort';
 import { formatDateOnly, formatDateTime } from '@shared/format-datetime';
 import type { TransferRow } from '@shared/schemas/reports';
 import { ErrorNote } from './ui';
@@ -20,27 +19,22 @@ const mb = (b: number) => `${(b / MB).toFixed(3)} MB`;
 const th = 'px-3 py-1.5';
 const td = 'px-3 py-1.5';
 
+const kindOf = (r: TransferRow) => (r.kind === 'master' ? 'Master' : 'Vendor');
+
 function TransferTable({ rows }: { rows: TransferRow[] }) {
-  const { sorted, toggle, ariaSort } = useSort(rows, {
-    workbook: (r) => r.name,
-    kind: (r) => r.kind,
-    department: (r) => r.department,
-    package: (r) => r.packageName,
-    vendor: (r) => r.vendorName ?? '',
-    perOpen: (r) => r.perOpenBytes ?? -1,
-    opens: (r) => r.opens,
-    month: (r) => r.monthBytes,
-    total: (r) => r.totalBytes,
-    last: (r) => r.lastAt ?? '',
-  });
-  const grp = useGroupedList('network-transfer', sorted, [
-    ['Kind', (r) => (r.kind === 'master' ? 'Master' : 'Vendor')],
-    ['Department', (r) => r.department],
-    ['Package', (r) => r.packageName],
-    ['Vendor', (r) => r.vendorName ?? '—'],
+  const t = useTable('network-transfer', rows, [
+    { head: 'Workbook', sort: (r) => r.name },
+    { head: 'Kind', sort: (r) => r.kind, text: (r) => kindOf(r) },
+    { head: 'Department', sort: (r) => r.department },
+    { head: 'Package', sort: (r) => r.packageName },
+    { head: 'Vendor', sort: (r) => r.vendorName ?? '', text: (r) => r.vendorName ?? '—' },
+    { head: 'MB per open', sort: (r) => r.perOpenBytes ?? -1, text: (r) => (r.perOpenBytes === null ? '—' : mb(r.perOpenBytes)) },
+    { head: 'Opens', sort: (r) => r.opens },
+    { head: 'MB added this month', sort: (r) => r.monthBytes, text: (r) => mb(r.monthBytes) },
+    { head: 'MB added in total', sort: (r) => r.totalBytes, text: (r) => mb(r.totalBytes) },
+    { head: 'Last opened', sort: (r) => r.lastAt ?? '' },
   ]);
   const [exporting, setExporting] = useState(false);
-  const kindOf = (r: TransferRow) => (r.kind === 'master' ? 'Master' : 'Vendor');
   const num = (b: number) => (b / MB).toFixed(3);
   /** Sheet 1 is the table as it is on screen (same sorting, grouping and folded groups); sheet 2 is every row, ungrouped. Orange headers, borders, fitted widths. */
   async function exportToExcel() {
@@ -49,8 +43,8 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
       const { buildTablesXlsx } = await import('@/lib/export/table-xlsx');
       const header = ['Workbook', 'Kind', 'Department', 'Package', 'Vendor', 'MB per open', 'Opens', 'MB added this month', 'MB added in total', 'Last opened'];
       const viewRow = (r: TransferRow) => [`${r.name} ${r.code}`, kindOf(r), r.department, r.packageName, r.vendorName ?? '—', r.perOpenBytes === null ? '—' : `${r.perOpenEstimated ? '≈ ' : ''}${num(r.perOpenBytes)}`, String(r.opens), num(r.monthBytes), num(r.totalBytes), r.lastAt ? formatDateTime(r.lastAt) : '—'];
-      const view: TableRow[] = grp.items.map((g) => (g.kind === 'group' ? { group: `${g.label} (${g.count})`, depth: g.depth, fill: `FF${levelColour(g.depth).fill.slice(1).toUpperCase()}` } : viewRow(g.row)));
-      const all: TableRow[] = sorted.map((r) => [`${r.name} ${r.code}`, r.name, r.code, kindOf(r), r.department, r.packageName, r.vendorName ?? '', r.perOpenBytes === null ? '' : num(r.perOpenBytes), r.perOpenEstimated ? 'Yes' : 'No', String(r.opens), num(r.monthBytes), num(r.totalBytes), r.lastAt ?? '']);
+      const view: TableRow[] = t.items.map((g) => (g.kind === 'group' ? { group: `${g.label} (${g.count})`, depth: g.depth, fill: `FF${levelColour(g.depth).fill.slice(1).toUpperCase()}` } : viewRow(g.row)));
+      const all: TableRow[] = t.rows.map((r) => [`${r.name} ${r.code}`, r.name, r.code, kindOf(r), r.department, r.packageName, r.vendorName ?? '', r.perOpenBytes === null ? '' : num(r.perOpenBytes), r.perOpenEstimated ? 'Yes' : 'No', String(r.opens), num(r.monthBytes), num(r.totalBytes), r.lastAt ?? '']);
       const fmt = [undefined, undefined, undefined, undefined, undefined, '0.000', '0', '0.000', '0.000'];
       const bytes = await buildTablesXlsx(
         [
@@ -67,7 +61,7 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
   return (
     <>
     <div className="mb-1 flex items-start gap-2">
-      <div className="min-w-0 flex-1">{grp.bar}</div>
+      <div className="min-w-0 flex-1">{t.bar}</div>
       <Button size="sm" data-testid="export-network-transfer" disabled={exporting || rows.length === 0} onClick={() => void exportToExcel()}>
         {exporting ? 'Exporting…' : 'Export to Excel'}
       </Button>
@@ -75,20 +69,20 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
     <table className="w-full text-left text-sm" data-testid="transfer-table">
       <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
         <tr>
-          <SortTh label="Workbook" onSort={() => toggle('workbook')} ariaSort={ariaSort('workbook')} className={th} />
-          <SortTh label="Kind" onSort={() => toggle('kind')} ariaSort={ariaSort('kind')} drag={grp.drag('Kind')} className={th} />
-          <SortTh label="Department" onSort={() => toggle('department')} ariaSort={ariaSort('department')} drag={grp.drag('Department')} className={th} />
-          <SortTh label="Package" onSort={() => toggle('package')} ariaSort={ariaSort('package')} drag={grp.drag('Package')} className={th} />
-          <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} drag={grp.drag('Vendor')} className={th} />
-          <SortTh label="MB per open" onSort={() => toggle('perOpen')} ariaSort={ariaSort('perOpen')} className={`${th} text-right`} />
-          <SortTh label="Opens" onSort={() => toggle('opens')} ariaSort={ariaSort('opens')} className={`${th} text-right`} />
-          <SortTh label="MB added this month" onSort={() => toggle('month')} ariaSort={ariaSort('month')} className={`${th} text-right`} />
-          <SortTh label="MB added in total" onSort={() => toggle('total')} ariaSort={ariaSort('total')} className={`${th} text-right`} />
-          <SortTh label="Last opened" onSort={() => toggle('last')} ariaSort={ariaSort('last')} className={th} />
+          {t.th('Workbook', th)}
+          {t.th('Kind', th)}
+          {t.th('Department', th)}
+          {t.th('Package', th)}
+          {t.th('Vendor', th)}
+          {t.th('MB per open', `${th} text-right`)}
+          {t.th('Opens', `${th} text-right`)}
+          {t.th('MB added this month', `${th} text-right`)}
+          {t.th('MB added in total', `${th} text-right`)}
+          {t.th('Last opened', th)}
         </tr>
       </thead>
       <tbody className="divide-y divide-navy-100">
-        {grp.items.map((g) => g.kind === 'group' ? grp.headerRow(g, 10) : ((r) => (
+        {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, 10) : ((r) => (
           <tr key={`${r.kind}-${r.id}`}>
             <td className={td}>
               {r.name} <span className="font-mono text-xs text-navy-500">{r.code}</span>
@@ -104,7 +98,7 @@ function TransferTable({ rows }: { rows: TransferRow[] }) {
             <td className={td}>{r.lastAt ? formatDateTime(r.lastAt) : '—'}</td>
           </tr>
         ))(g.row))}
-        {rows.length === 0 && <tr><td colSpan={10} className="px-3 py-5 text-center text-navy-500">No workbooks yet.</td></tr>}
+        {t.empty(10, 'No workbooks yet.')}
       </tbody>
     </table>
     </>

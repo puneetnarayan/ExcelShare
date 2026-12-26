@@ -221,6 +221,8 @@ export interface NetworkView {
   tabId: string;
   viewId: string;
   page: string;
+  /** The file that was open on that page ("" when the page shows no file, or when it was not recorded). */
+  workbookName: string;
   actor: string;
   at: string;
   requests: number;

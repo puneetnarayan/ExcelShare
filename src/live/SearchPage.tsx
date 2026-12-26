@@ -4,21 +4,23 @@ import { Link } from '@/components/ui/AppLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/auth/AuthContext';
 import { addRecentSearch, clearRecentSearches, loadRecentSearches } from '@/lib/recent-searches';
-import { SortTh } from '@/components/ui/SortHeader';
-import { useSort } from '@/lib/use-sort';
+import { useTable } from '@/components/ui/use-table';
 import type { SearchHit, ParsedSearch } from '@shared/search-query';
 import { Marked, SearchField, useSearchResults, useSlashFocus } from './search-ui';
 
 function ResultTable({ kind, rows, parsed, onOpen }: { kind: SearchKind; rows: SearchHit[]; parsed: ParsedSearch; onOpen: () => void }) {
   const cols = SEARCH_COLUMNS[kind];
-  const { sorted, toggle, ariaSort } = useSort(rows, Object.fromEntries(cols.map((c, i) => [c, (h: SearchHit) => h.fields[i]])));
+  const t = useTable(`search-${kind}`, rows, cols.map((c, i) => ({ head: c, sort: (h: SearchHit) => h.fields[i] })));
   return (
+    <>
+    {t.bar}
     <table className="w-full text-left text-sm">
       <thead className="bg-navy-50 text-xs text-navy-700">
-        <tr>{cols.map((c) => <SortTh key={c} label={c} onSort={() => toggle(c)} ariaSort={ariaSort(c)} className="px-3 py-1.5" />)}</tr>
+        <tr>{cols.map((c) => t.th(c, 'px-3 py-1.5'))}</tr>
       </thead>
       <tbody>
-        {sorted.map((h) => (
+        {t.empty(cols.length, 'No matches.')}
+        {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, cols.length) : ((h) => (
           <tr key={`${h.kind}-${h.id}`} className="border-t border-navy-100 hover:bg-orange-50">
             {h.fields.map((f, i) => (
               <td key={i} className="px-3 py-1.5 align-top">
@@ -26,9 +28,10 @@ function ResultTable({ kind, rows, parsed, onOpen }: { kind: SearchKind; rows: S
               </td>
             ))}
           </tr>
-        ))}
+        ))(g.row))}
       </tbody>
     </table>
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { NO_SHEET, cleanPage, routeKey, sheetIdOf, usageLabel } from '../../shared/usage-labels.js';
+import { NO_SHEET, cleanPage, pageWithFile, routeKey, sheetIdOf, usageLabel } from '../../shared/usage-labels.js';
 import type { NetworkEventsReport, NetworkTab, NetworkTabRow, NetworkView, UsageReport, UsageRow } from '../../shared/schemas/reports.js';
 
 /**
@@ -93,7 +93,7 @@ export async function recordUsage(db: Database, input: UsageInput): Promise<void
   const a = { bucket: bucket.toISOString(), at: at.toISOString(), method: input.method, route: routeKey(input.path), page: cleanPage(input.page), actor: input.actor, sheet: sheetIdOf(input.path), queries: input.counter.queries, bytes: Math.round(input.counter.bytes), ms: Math.round(input.ms) };
   const event = sql`
     insert into network_usage_events (at, tab_id, view_id, page, method, route, actor, sheet_id, queries, db_bytes, ms)
-    values (${a.at}::timestamptz, ${cleanId(input.tab)}, ${cleanId(input.view)}, ${a.page}, ${a.method}, ${a.route}, ${a.actor}, ${a.sheet}::uuid, ${a.queries}, ${a.bytes}, ${a.ms})`;
+    values (${a.at}::timestamptz, ${cleanId(input.tab)}, ${cleanId(input.view)}, ${pageWithFile(input.page)}, ${a.method}, ${a.route}, ${a.actor}, ${a.sheet}::uuid, ${a.queries}, ${a.bytes}, ${a.ms})`;
   const adding = sql`do update
       set calls = network_usage.calls + 1, queries = network_usage.queries + excluded.queries, db_bytes = network_usage.db_bytes + excluded.db_bytes,
           ms = network_usage.ms + excluded.ms, last_at = excluded.last_at`;
@@ -166,6 +166,19 @@ export async function usageReport(db: Database, days: number | null, now: Date =
   }
 }
 
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/** The page without the id of its file: "/admin/workbooks/:id". */
+const eventPage = sql.raw(`split_part(regexp_replace(e.page, '${ID}', ':id'), '?', 1)`);
+
+/** Name of the file a page view was about. Lines from before the file was recorded only know the worksheets that were read. */
+function viewFile(r: Record<string, unknown>): string {
+  const page = String(r.page ?? '');
+  if (r.vendor_file) return `${String(r.vendor_file)}.xlsx`;
+  if (r.master_file) return String(r.master_file);
+  if (!r.sheet_file || !/^\/(admin|vendor)\/(vendor-)?workbooks\/:id/.test(page)) return '';
+  return page.startsWith('/admin/workbooks/') ? String(r.sheet_file) : `${String(r.sheet_file)} (vendor not recorded)`;
+}
+
 /** Per browser tab and per page view, for the chosen period (needs migration 0021; before it `measuring` is false). */
 export async function networkEventsReport(db: Database, days: number | null, now: Date = new Date()): Promise<NetworkEventsReport> {
   const empty: NetworkEventsReport = { measuring: false, since: null, totalBytes: 0, totalRequests: 0, views: [], tabs: [], rows: [] };
@@ -176,12 +189,17 @@ export async function networkEventsReport(db: Database, days: number | null, now
     const iso = (v: unknown) => new Date(v as string).toISOString();
     const viewRows = rowsOf<Record<string, unknown>>(
       await db.execute(sql`
-        select * from (
-          select e.tab_id, e.view_id, min(e.page) as page, min(e.actor) as actor, min(e.at) as at, count(*)::int as requests, sum(e.queries)::int as queries, sum(e.db_bytes)::bigint as bytes
+        select v.*, vw.code as vendor_file, mw.name as master_file, sw.name as sheet_file from (
+          select e.tab_id, e.view_id, min(${eventPage}) as page, max(substring(e.page from ${sql.raw(`'${ID}'`)})) as file_id,
+                 max(nullif(e.sheet_id::text, ${NO_SHEET})) as sheet_id, min(e.actor) as actor, min(e.at) as at, count(*)::int as requests, sum(e.queries)::int as queries, sum(e.db_bytes)::bigint as bytes
             from network_usage_events e ${where}
            group by e.tab_id, e.view_id
            order by min(e.at) desc
            limit 300) v
+          left join vendor_workbooks vw on vw.id = v.file_id::uuid
+          left join master_workbooks mw on mw.id = v.file_id::uuid
+          left join master_sheets sh on sh.id = v.sheet_id::uuid
+          left join master_workbooks sw on sw.id = sh.master_workbook_id
         order by v.at asc`),
     );
     const tabRows = rowsOf<Record<string, unknown>>(
@@ -194,7 +212,7 @@ export async function networkEventsReport(db: Database, days: number | null, now
     );
     const actionRows = rowsOf<Record<string, unknown>>(
       await db.execute(sql`
-        select e.tab_id, e.method, e.route, e.page, e.actor, e.sheet_id, ms.name as sheet_name, mw.name as workbook_name,
+        select e.tab_id, e.method, e.route, ${eventPage} as page, e.actor, e.sheet_id, ms.name as sheet_name, mw.name as workbook_name,
                count(*)::int as calls, sum(e.queries)::int as queries, sum(e.db_bytes)::bigint as bytes, sum(e.ms)::bigint as ms, max(e.at) as last_at
           from network_usage_events e
           left join master_sheets ms on ms.id = e.sheet_id
@@ -205,7 +223,7 @@ export async function networkEventsReport(db: Database, days: number | null, now
          limit 3000`),
     );
     const first = rowsOf<Record<string, unknown>>(await db.execute(sql`select min(at) as at from network_usage_events`))[0]?.at;
-    const views: NetworkView[] = viewRows.map((r) => ({ tabId: String(r.tab_id), viewId: String(r.view_id), page: String(r.page ?? ''), actor: String(r.actor), at: iso(r.at), requests: Number(r.requests), queries: Number(r.queries), bytes: Number(r.bytes) }));
+    const views: NetworkView[] = viewRows.map((r) => ({ tabId: String(r.tab_id), viewId: String(r.view_id), page: String(r.page ?? ''), workbookName: viewFile(r), actor: String(r.actor), at: iso(r.at), requests: Number(r.requests), queries: Number(r.queries), bytes: Number(r.bytes) }));
     const tabs: NetworkTab[] = tabRows.map((r) => ({ tabId: String(r.tab_id), firstAt: iso(r.first_at), lastAt: iso(r.last_at), views: Number(r.views), requests: Number(r.requests), queries: Number(r.queries), bytes: Number(r.bytes) }));
     const rows: NetworkTabRow[] = actionRows.map((r) => {
       const method = String(r.method);

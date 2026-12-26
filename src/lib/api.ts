@@ -76,6 +76,12 @@ function currentView(): string {
   return String(viewNo);
 }
 
+/** The page a request comes from. Of the address behind the "?" only the workbook being compared is told. */
+const pageNow = (): string => {
+  const workbook = location.pathname.startsWith('/admin/compare') ? new URLSearchParams(location.search).get('workbook') : null;
+  return workbook ? `${location.pathname}?workbook=${encodeURIComponent(workbook)}` : location.pathname;
+};
+
 async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}, skipEtag = false): Promise<T> {
   let response: Response;
   const startedAt = performance.now();
@@ -85,7 +91,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}), ...(known ? { 'X-Doc-Etag': known } : {}), 'X-Page': location.pathname, 'X-Tab': TAB_ID, 'X-View': currentView() },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(scopeDepartment ? { 'X-Department-Id': scopeDepartment } : {}), ...(known ? { 'X-Doc-Etag': known } : {}), 'X-Page': pageNow(), 'X-Tab': TAB_ID, 'X-View': currentView() },
       body: body === undefined ? undefined : JSON.stringify(body),
       // Browsers refuse keepalive bodies over ~64 KB; larger saves rely on the local copy instead.
       ...(opts.keepalive && typeof body !== 'undefined' && JSON.stringify(body).length < 60_000 ? { keepalive: true } : {}),
@@ -129,7 +135,7 @@ async function download(path: string): Promise<{ blob: Blob; records: number }> 
   let response: Response;
   let blob: Blob;
   try {
-    response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'X-Page': location.pathname, 'X-Tab': TAB_ID, 'X-View': currentView() } });
+    response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'X-Page': pageNow(), 'X-Tab': TAB_ID, 'X-View': currentView() } });
     blob = await response.blob();
   } catch {
     throw failed('The download was interrupted. Check your connection and try again.');

@@ -1,5 +1,4 @@
-import { SortTh } from '@/components/ui/SortHeader';
-import { useSort } from '@/lib/use-sort';
+import { useTable } from '@/components/ui/use-table';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
@@ -49,25 +48,40 @@ interface MatrixProps {
 
 /** Rows down the side, columns across the top, a tick where they are connected. The first column stays visible when scrolling. */
 function Matrix({ testId, corner, cols, rows, extraHeader, empty }: MatrixProps) {
-  const { sorted, toggle, ariaSort } = useSort(rows, { name: (r) => r.key, count: (r) => r.on.size });
+  const nameOf = (c: MatrixCol) => (c.sub ? `${c.sub} (${c.title})` : c.title);
+  const t = useTable(testId, rows, [
+    { head: corner, sort: (r) => r.plain },
+    ...(extraHeader ? [{ head: extraHeader, sort: (r: MatrixRow) => r.extraPlain ?? '' }] : []),
+    ...cols.map((c) => ({ head: nameOf(c), sort: (r: MatrixRow) => (r.on.has(c.key) ? 0 : 1), text: (r: MatrixRow) => (r.on.has(c.key) ? 'Connected' : 'Not connected') })),
+    { head: 'Count', sort: (r) => r.on.size },
+  ]);
+  const span = cols.length + (extraHeader ? 3 : 2);
   if (rows.length === 0) return <p className="px-3 py-5 text-center text-sm text-navy-500">{empty}</p>;
   return (
+    <>
+    {t.bar}
     <table className="w-full border-collapse text-left text-sm" data-testid={testId}>
       <thead className="bg-navy-50/60 text-xs text-navy-700">
         <tr>
-          <SortTh label={corner} onSort={() => toggle('name')} ariaSort={ariaSort('name')} className="sticky left-0 z-10 min-w-48 border-b border-navy-100 bg-navy-50 px-3 py-1.5 align-bottom" />
-          {extraHeader && <th className="border-b border-navy-100 px-3 py-1.5 align-bottom font-semibold uppercase">{extraHeader}</th>}
-          {cols.map((c) => (
-            <th key={c.key} title={`${c.key}${c.sub ? ` - ${c.sub}` : ''}`} className="min-w-28 max-w-40 border-b border-l border-navy-100 px-2 py-1.5 text-center align-bottom font-medium">
-              <span className="block break-words leading-tight">{c.sub ?? c.title}</span>
-              <span className="mt-0.5 block break-all font-mono text-[10px] font-normal leading-tight text-navy-500">{c.title}</span>
-            </th>
-          ))}
-          <SortTh label="Count" onSort={() => toggle('count')} ariaSort={ariaSort('count')} className="border-b border-l border-navy-100 px-3 py-1.5 text-center align-bottom" />
+          {t.th(corner, 'sticky left-0 z-10 min-w-48 border-b border-navy-100 bg-navy-50 px-3 py-1.5 align-bottom')}
+          {extraHeader && t.th(extraHeader, 'border-b border-navy-100 px-3 py-1.5 align-bottom')}
+          {cols.map((c) =>
+            t.th(
+              nameOf(c),
+              'min-w-28 max-w-40 border-b border-l border-navy-100 px-2 py-1.5 text-center align-bottom font-medium',
+              <span title={`${c.key}${c.sub ? ` - ${c.sub}` : ''}`} className="text-center font-medium">
+                <span className="block break-words leading-tight">{c.sub ?? c.title}</span>
+                <span className="mt-0.5 block break-all font-mono text-[10px] font-normal leading-tight text-navy-500">{c.title}</span>
+              </span>,
+              { plain: true },
+            ),
+          )}
+          {t.th('Count', 'border-b border-l border-navy-100 px-3 py-1.5 text-center align-bottom')}
         </tr>
       </thead>
       <tbody>
-        {sorted.map((r) => (
+        {t.empty(span, empty)}
+        {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, span) : ((r) => (
           <tr key={r.key} className="group border-b border-navy-100 hover:bg-orange-50/60">
             <td className="sticky left-0 z-10 bg-white px-3 py-1.5 align-middle group-hover:bg-orange-50">{r.label}</td>
             {extraHeader && <td className="px-3 py-1.5 align-middle">{r.extra}</td>}
@@ -84,9 +98,10 @@ function Matrix({ testId, corner, cols, rows, extraHeader, empty }: MatrixProps)
             ))}
             <td className="border-l border-navy-100 px-3 py-1.5 text-center align-middle font-semibold text-navy-800">{r.on.size}</td>
           </tr>
-        ))}
+        ))(g.row))}
       </tbody>
     </table>
+    </>
   );
 }
 
@@ -231,7 +246,7 @@ export function LiveConnectionsPage() {
             </button>
           </div>
           <div className="overflow-x-auto">
-            <Matrix {...model} />
+            <Matrix key={tab} {...model} />
           </div>
         </Card>
       )}

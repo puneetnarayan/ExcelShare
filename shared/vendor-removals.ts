@@ -1,3 +1,4 @@
+import type { DocColumn, DocRow } from './sheet-document.js';
 import type { DocImage } from './sheet-images.js';
 
 /** The parts of a master worksheet document that a removal touches. */
@@ -54,4 +55,90 @@ export function removeFromDocument<T extends RemovableDocument>(doc: T, columnId
     config: { ...doc.config, merges, freezeRows: kept(doc.config.freezeRows, rowTo), freezeColumns: kept(doc.config.freezeColumns, colTo) },
     ...(images ? { images } : {}),
   };
+}
+
+/** A row or column the Admin added to ONE vendor's workbook: `item` follows the row / column `afterId` (null = at the start). */
+export interface Addition<T> {
+  item: T;
+  afterId: string | null;
+  /** Its position when it was added; used only when `afterId` no longer exists in the master. */
+  position: number;
+}
+export interface VendorAdditions {
+  columns: Addition<DocColumn>[];
+  rows: Addition<DocRow>[];
+}
+
+/** Replays the additions in the order they were made: each one goes directly behind the row / column it was added after. */
+export function insertAdditions<T extends { id: string }>(items: readonly T[], additions: readonly Addition<T>[]): T[] {
+  const out = [...items];
+  for (const a of additions) {
+    if (out.some((x) => x.id === a.item.id)) continue;
+    const after = a.afterId === null ? -1 : out.findIndex((x) => x.id === a.afterId);
+    out.splice(a.afterId !== null && after < 0 ? Math.min(a.position, out.length) : after + 1, 0, a.item);
+  }
+  return out;
+}
+
+interface GrowableDocument extends Omit<RemovableDocument, 'columns' | 'rows' | 'cells'> {
+  columns: DocColumn[];
+  rows: DocRow[];
+  cells: { r: number; c: number; v: unknown; s?: string | null | undefined }[];
+}
+
+/**
+ * The worksheet with ONE vendor's added rows and columns in place. New cells are empty and look like the row / column they were added
+ * after (not like a frozen heading: then like the one that follows). The frozen area stays as it is in the master.
+ */
+export function addToDocument<T extends GrowableDocument>(doc: T, add: VendorAdditions): T {
+  if (!add.columns.length && !add.rows.length) return doc;
+  const columns = insertAdditions(doc.columns, add.columns);
+  const rows = insertAdditions(doc.rows, add.rows);
+  if (columns.length === doc.columns.length && rows.length === doc.rows.length) return doc;
+  const colAt = new Map(columns.map((c, i) => [c.id, i]));
+  const rowAt = new Map(rows.map((r, i) => [r.id, i]));
+  const colTo = doc.columns.map((c) => colAt.get(c.id)!);
+  const rowTo = doc.rows.map((r) => rowAt.get(r.id)!);
+  /** For each new position: the old position whose look it takes (its own one for an existing row / column). */
+  const looks = (total: number, to: number[], frozen: number) => {
+    const from: (number | null)[] = Array.from({ length: total }, () => null);
+    to.forEach((n, old) => (from[n] = old));
+    return from.map((old, i) => {
+      if (old !== null) return { old, own: true };
+      let k = i;
+      while (k >= 0 && from[k] === null) k--;
+      if (k >= 0 && from[k]! >= frozen) return { old: from[k]!, own: false };
+      k = i;
+      while (k < total && from[k] === null) k++;
+      return { old: k < total ? from[k]! : null, own: false };
+    });
+  };
+  const colLook = looks(columns.length, colTo, doc.config.freezeColumns);
+  const rowLook = looks(rows.length, rowTo, doc.config.freezeRows);
+  const cells = doc.cells.map((c) => ({ ...c, r: rowTo[c.r]!, c: colTo[c.c]! }));
+  const styleAt = new Map(doc.cells.filter((c) => c.s).map((c) => [`${c.r}|${c.c}`, c.s]));
+  rowLook.forEach((rl, r) =>
+    colLook.forEach((cl, c) => {
+      if (rl.own && cl.own) return;
+      const s = rl.old === null || cl.old === null ? undefined : styleAt.get(`${rl.old}|${cl.old}`);
+      if (s) cells.push({ r, c, v: null, s });
+    }),
+  );
+  const shift = (i: number, to: number[], total: number) => (i < to.length ? to[i]! : i + total - to.length);
+  const frozenNow = (n: number, to: number[]) => (n > 0 && to.length ? to[Math.min(n, to.length) - 1]! + 1 : n);
+  const images = doc.images?.map((im) => ({ ...im, col: shift(im.col, colTo, columns.length), row: shift(im.row, rowTo, rows.length) }));
+  return {
+    ...doc,
+    columns,
+    rows,
+    cells,
+    // A merge that is split by the new row / column grows with it, as in Excel.
+    config: { ...doc.config, merges: doc.config.merges.map((m) => ({ ...m, r1: shift(m.r1, rowTo, rows.length), r2: shift(m.r2, rowTo, rows.length), c1: shift(m.c1, colTo, columns.length), c2: shift(m.c2, colTo, columns.length) })), freezeRows: frozenNow(doc.config.freezeRows, rowTo), freezeColumns: frozenNow(doc.config.freezeColumns, colTo) },
+    ...(images ? { images } : {}),
+  };
+}
+
+/** One vendor's copy of a master worksheet: with what was added to it and without what was removed from it. */
+export function vendorDocument<T extends GrowableDocument>(doc: T, copy: { additions: VendorAdditions; removedColumns: ReadonlySet<string>; removedRows: ReadonlySet<string> }): T {
+  return removeFromDocument(addToDocument(doc, copy.additions), copy.removedColumns, copy.removedRows);
 }

@@ -39,7 +39,8 @@ export async function createExtraSheet(db: Database, vendorWorkbookId: string, i
       .select({ name: masterSheets.name, position: masterSheets.position })
       .from(masterSheets)
       .where(and(eq(masterSheets.masterWorkbookId, wb.id), isNull(masterSheets.archivedAt)));
-    const name = uniqueSheetName(input.name, existing.map((e) => e.name));
+    const renamed = await tx.select({ name: vendorSheets.name }).from(vendorSheets).where(and(eq(vendorSheets.vendorWorkbookId, vw.id), isNull(vendorSheets.archivedAt)));
+    const name = uniqueSheetName(input.name, [...existing.map((e) => e.name), ...renamed.flatMap((r) => (r.name ? [r.name] : []))]);
     const maxPos = existing.reduce((m, e) => Math.max(m, e.position), -1);
     const [sheet] = await tx
       .insert(masterSheets)

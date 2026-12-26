@@ -93,7 +93,7 @@ describe('master worksheets kept in server memory', () => {
     const before = await count();
     await db.insert(s.masterSheets).values([1, 2, 3].map((i) => ({ masterWorkbookId: g.master.id, name: `More ${i}`, position: 90 + i, introducedVersion: 1 })));
     expect(await count()).toBe(before);
-    expect(before).toBeLessThanOrEqual(12);
+    expect(before).toBeLessThanOrEqual(13); // one of them: what was added to or removed from each vendor's workbook
     await db.delete(s.masterSheets).where(sql`${s.masterSheets.name} like 'More %'`);
   });
 

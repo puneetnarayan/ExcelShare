@@ -9,9 +9,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { adminApi, type ActivityItem } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ErrorNote, SelectField, formatDate } from './ui';
-import { SortTh } from '@/components/ui/SortHeader';
-import { useGroupedList } from '@/components/ui/grouping';
-import { useSort, type SortKey } from '@/lib/use-sort';
+import { fieldText } from '@/lib/table-filter';
+import { useTable, type TableField } from '@/components/ui/use-table';
 
 const STATUS_LABEL: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', SUBMITTED: 'Submitted', REOPENED: 'Changes requested', ACCEPTED: 'Approved' };
 
@@ -73,6 +72,13 @@ function ReminderCell({ item, onSaved }: { item: ActivityItem; onSaved: () => vo
 
 function History({ id }: { id: string }) {
   const h = useLoad(() => adminApi.activityHistory(id), [id]);
+  const ended = (v: { open: boolean; closeReason: string | null }) => (v.open ? '—' : v.closeReason === 'TIMEOUT' ? 'Timed out (last activity)' : 'Closed by vendor');
+  const t = useTable('activity-sessions', h.data?.visits ?? [], [
+    { head: 'Opened', sort: (v) => v.openedAt },
+    { head: 'Closed', sort: (v) => (v.open ? 'Open now' : v.closedAt) },
+    { head: 'Time worked', sort: (v) => v.activeSeconds, text: (v) => formatSeconds(v.activeSeconds) },
+    { head: 'How it ended', sort: ended },
+  ]);
   if (h.loading && !h.data) return <Spinner label="Loading history" />;
   if (h.error) return <ErrorNote message={h.error} />;
   const d = h.data!;
@@ -83,26 +89,30 @@ function History({ id }: { id: string }) {
         {d.visits.length === 0 ? (
           <p className="text-sm text-navy-500">This vendor has not opened the workbook yet.</p>
         ) : (
+          <>
+          {t.bar}
           <table className="w-full text-left text-xs">
             <thead className="text-navy-600">
               <tr>
-                <th className="py-1 pr-3">Opened</th>
-                <th className="py-1 pr-3">Closed</th>
-                <th className="py-1 pr-3">Time worked</th>
-                <th className="py-1">How it ended</th>
+                {t.th('Opened', 'py-1 pr-3', undefined, { plain: true })}
+                {t.th('Closed', 'py-1 pr-3', undefined, { plain: true })}
+                {t.th('Time worked', 'py-1 pr-3', undefined, { plain: true })}
+                {t.th('How it ended', 'py-1', undefined, { plain: true })}
               </tr>
             </thead>
             <tbody>
-              {d.visits.map((v) => (
+              {t.empty(4, '')}
+              {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, 4) : ((v) => (
                 <tr key={v.id} className="border-t border-navy-100">
                   <td className="py-1 pr-3">{formatDate(v.openedAt)}</td>
                   <td className="py-1 pr-3">{v.open ? <Badge tone="info">Open now</Badge> : formatDate(v.closedAt)}</td>
                   <td className="py-1 pr-3">{formatSeconds(v.activeSeconds)}</td>
-                  <td className="py-1">{v.open ? '—' : v.closeReason === 'TIMEOUT' ? 'Timed out (last activity)' : 'Closed by vendor'}</td>
+                  <td className="py-1">{ended(v)}</td>
                 </tr>
-              ))}
+              ))(g.row))}
             </tbody>
           </table>
+          </>
         )}
         {d.submissions.length > 0 && (
           <>
@@ -157,18 +167,18 @@ export function LiveActivityPage() {
 
   const rawItems = data.data?.items ?? [];
   const time = (iso: string | null) => (iso ? new Date(iso).getTime() : null);
-  const columns: [string, (i: ActivityItem) => SortKey][] = [
-    ['Vendor', (i) => i.vendorName],
-    ['Workbook', (i) => i.code],
-    ['Submission', (i) => i.status],
-    ['Last opened', (i) => time(i.lastOpenedAt)],
-    ['Last closed', (i) => (i.openNow ? Number.MAX_SAFE_INTEGER : time(i.lastClosedAt))],
-    ['Total working time', (i) => i.totalActiveSeconds],
-    ['Sessions', (i) => i.visitCount],
-    ['Remind if not opened', (i) => (i.reminder?.enabled ? i.reminder.days : null)],
+  const day = (iso: string | null) => fieldText(iso) || '—';
+  const columns: TableField<ActivityItem>[] = [
+    { head: 'Vendor', sort: (i) => i.vendorName },
+    { head: 'Workbook', sort: (i) => i.code },
+    { head: 'Submission', sort: (i) => i.status, text: (i) => STATUS_LABEL[i.status] ?? i.status },
+    { head: 'Last opened', sort: (i) => time(i.lastOpenedAt), text: (i) => day(i.lastOpenedAt) },
+    { head: 'Last closed', sort: (i) => (i.openNow ? Number.MAX_SAFE_INTEGER : time(i.lastClosedAt)), text: (i) => (i.openNow ? 'Open now' : day(i.lastClosedAt)) },
+    { head: 'Total working time', sort: (i) => i.totalActiveSeconds, text: (i) => formatSeconds(i.totalActiveSeconds) },
+    { head: 'Sessions', sort: (i) => i.visitCount },
+    { head: 'Remind if not opened', sort: (i) => (i.reminder?.enabled ? i.reminder.days : null), text: (i) => (i.reminder?.enabled ? `After ${i.reminder.days} days` : 'No reminder') },
   ];
-  const { sorted: items, toggle, ariaSort } = useSort(rawItems, Object.fromEntries(columns));
-  const grp = useGroupedList('activity', items, columns.filter(([h]) => ['Vendor', 'Workbook', 'Submission'].includes(h)));
+  const t = useTable('activity', rawItems, columns);
   return (
     <div>
       <PageHeader
@@ -205,24 +215,23 @@ export function LiveActivityPage() {
         <Card title="Workbook activity">
           {data.loading && !data.data ? (
             <Spinner label="Loading" />
-          ) : items.length === 0 ? (
+          ) : rawItems.length === 0 ? (
             <p className="px-3 py-4 text-center text-sm text-navy-500">No vendor workbooks yet. Assign vendors to a master workbook first.</p>
           ) : (
             <div className="overflow-x-auto">
-              {grp.bar}
+              {t.bar}
               <table className="w-full text-left text-sm" data-testid="activity-table">
                 <thead className="bg-navy-50 text-xs uppercase text-navy-600">
                   <tr>
-                    {columns.map(([h]) => (
-                      <SortTh key={h} label={h} onSort={() => toggle(h)} ariaSort={ariaSort(h)} drag={grp.drag(h)} className="px-3 py-2 font-medium" />
-                    ))}
+                    {columns.map((c) => t.th(c.head, 'px-3 py-2 font-medium'))}
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-navy-100">
-                  {grp.items.map((g) =>
+                  {t.empty(columns.length + 1, '')}
+                  {t.items.map((g) =>
                     g.kind === 'group' ? (
-                      grp.headerRow(g, columns.length + 1)
+                      t.headerRow(g, columns.length + 1)
                     ) : (
                       <FragmentRow key={g.row.vendorWorkbookId} item={g.row} open={openId === g.row.vendorWorkbookId} onToggle={() => setOpenId(openId === g.row.vendorWorkbookId ? null : g.row.vendorWorkbookId)} onSaved={() => data.reload()} />
                     ),

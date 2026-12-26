@@ -60,6 +60,9 @@ export interface ReviewTarget {
   rowId: string;
   columnId: string;
   ver: number;
+  /** The column's name, for the message after saving (the vendor's own cells have no title in this view). */
+  header?: string;
+  vendorName?: string;
   /** Which cell it is: an Admin column, a vendor comment column, or one of the vendor's own answers. */
   kind?: 'admin' | 'vendor' | 'answer';
 }
@@ -75,7 +78,7 @@ export const reviewFill = (v: CompareValue, admin: string = DEFAULT_PALETTE.admi
  * One worksheet document per compared worksheet, laid out for reviewing: header row(s) = frozen headers and each vendor's name
  * (merged over its block, with rows closed), then the master's frozen identifier columns (keeping the master's own formatting)
  * and each vendor's last `count` filled cells, followed - when the Admin added one - by the Admin review cell of that vendor
- * (the only editable cell: a comment or "Point closed"). Without a review column, the vendor's last cell is green when it says
+ * (a comment or "Point closed"). Every cell of a vendor can be edited, filled in or cleared; the items on the left only in the master. Without a review column, the vendor's last cell is green when it says
  * "Point closed", light yellow when edited since the Admin's last decision, otherwise light red. Content the master changed after
  * allotment stays bright yellow. Columns are auto-fitted, text wraps, all cells have borders.
  */
@@ -185,12 +188,18 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
         const all: ComparisonGridCell[] = r.vendors[vi] ?? [];
         const o = O[vi]!;
         const shown = o > 0 ? all.slice(-o) : [];
+        // The slots without content stand for the row's empty columns, so the Admin can fill those in here as well.
+        const blanks = o - shown.length;
+        const fill = blanks > 0 ? (r.empty?.[vi] ?? []).slice(-blanks) : [];
         for (let k = 0; k < o; k++) {
           const cell = shown[k - (o - shown.length)];
           const ci = F + vi * B + k;
           const edge = k === 0;
           if (!cell) {
             cells.push({ r: row, c: ci, v: null, s: sty(undefined, { bd: border(edge) }) });
+            const slot = fill[k - (blanks - fill.length)];
+            const at = slot && g.fillable?.[slot[0]];
+            if (slot && at && r.rowId) targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: at.columnId, ver: slot[1], kind: 'answer', header: at.header, vendorName: c.vendors[vi]!.vendorName });
             continue;
           }
           const t = text(cell.v);
@@ -202,8 +211,8 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           else if (cell.changed) bg = CHANGED_BG;
           else if (rv && cell.edited) bg = EDITED_BG; // stays coloured after the Admin has added a review
           cells.push({ r: row, c: ci, v: t, s: sty(base, { bd: border(edge), ...(bg ? { bg: { rgb: bg }, cl: { rgb: '#000000' } } : {}), ...(last && !rv ? { bl: 1 } : {}) }) });
-          // The Admin may correct a vendor's own answer here too: it is saved into that vendor's workbook.
-          if (cell.columnId && cell.editable && r.rowId) targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: cell.columnId, ver: cell.ver ?? 0, kind: 'answer' });
+          // The Admin may correct every cell of a vendor here, locked for the vendor or not: it is saved into that vendor's workbook.
+          if (cell.columnId && cell.editable && r.rowId) targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: cell.columnId, ver: cell.ver ?? 0, kind: 'answer', header: cell.header, vendorName: c.vendors[vi]!.vendorName });
         }
         addedOf[vi]!.forEach((ak, j) => {
           const col = added[ak]!;
@@ -217,7 +226,7 @@ export function buildCompareDocs(c: Comparison, count: number, showClosed: boole
           lines = Math.max(lines, linesFor(t, widths[ci]!));
           const fill = col.kind === 'admin' ? reviewFill(cell.v, palette.admin) : isClosedText(cell.v) ? GREEN_BG : t === '' ? '#ffffff' : palette.vendor;
           cells.push({ r: row, c: ci, v: t === '' ? null : t, s: sty(undefined, { bd: border(), bg: { rgb: fill }, cl: { rgb: '#000000' }, bl: 1 }) });
-                    // The Admin can write in every added column (Admin or vendor comments): it is saved into that vendor's workbook.
+          // The Admin can write in every added column (Admin or vendor comments): it is saved into that vendor's workbook.
           if (r.rowId) targets.set(`${g.sheetId}|${row}|${ci}`, { vendorWorkbookId: c.vendors[vi]!.vendorWorkbookId, masterSheetId: g.sheetId, rowId: r.rowId, columnId: col.columnId, ver: cell.ver, kind: col.kind });
         });
       }

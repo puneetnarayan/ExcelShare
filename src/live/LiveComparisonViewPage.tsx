@@ -41,19 +41,26 @@ export function LiveComparisonViewPage() {
   const hasReview = !!comparison?.grid.some((g) => g.review);
 
   // ---- autosave of the Admin review cells -------------------------------------------------------
+  // The spreadsheet on screen is built once per layout; a refresh in the background (after a save) can put a filled-in cell elsewhere, so
+  // the cells on screen keep saving to the row and column they were drawn for and only take over newer versions.
+  const layoutKey = [count, showClosed, ...(comparison?.grid.map((g) => (g.added ?? []).map((a) => a.columnId).join()) ?? [])].join('|');
   const targets = useRef(build.targets);
+  const targetsOf = useRef('');
   const ctrl = useRef<SheetController | null>(null);
-  const queued = useRef(new Map<string, string | null>());
+  const queued = useRef(new Map<string, { t: ReviewTarget; value: string | null }>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [save, setSave] = useState<{ phase: 'idle' | 'saving' | 'saved' | 'error'; message?: string }>({ phase: 'idle' });
   useEffect(() => {
-    // Versions move on after each save; keep the newest ones, but never forget cells that are queued.
-    for (const [k, t] of build.targets) {
-      const cur = targets.current.get(k);
-      // A column that was undone and added again has a new id: the old target must not survive, or its save fails with "Cell not found".
-      if (!cur || cur.columnId !== t.columnId || cur.rowId !== t.rowId || cur.vendorWorkbookId !== t.vendorWorkbookId || t.ver >= cur.ver) targets.current.set(k, t);
+    const cellOf = (t: ReviewTarget) => `${t.vendorWorkbookId}|${t.masterSheetId}|${t.rowId}|${t.columnId}`;
+    if (targetsOf.current !== layoutKey) {
+      const known = new Map([...targets.current.values()].map((t) => [cellOf(t), t.ver]));
+      targets.current = new Map([...build.targets].map(([k, t]) => [k, { ...t, ver: Math.max(t.ver, known.get(cellOf(t)) ?? 0) }]));
+      targetsOf.current = layoutKey;
+      return;
     }
-  }, [build.targets]);
+    const latest = new Map([...build.targets.values()].map((t) => [cellOf(t), t.ver]));
+    for (const t of targets.current.values()) t.ver = Math.max(t.ver, latest.get(cellOf(t)) ?? 0);
+  }, [build.targets, layoutKey]);
   const flushRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const flush = useCallback(async () => {
     timer.current = null;
@@ -62,9 +69,7 @@ export function LiveComparisonViewPage() {
     if (!batch.length) return;
     setSave({ phase: 'saving' });
     try {
-      for (const [key, value] of batch) {
-        const t = targets.current.get(key);
-        if (!t) continue;
+      for (const [key, { t, value }] of batch) {
         const res = await adminVendorApi.saveResponses(t.vendorWorkbookId, t.masterSheetId, { edits: [{ rowId: t.rowId, columnId: t.columnId, value, expectedVersion: t.ver }] });
         const v = res.result.versions[0]?.version;
         if (v !== undefined) t.ver = v;
@@ -72,7 +77,8 @@ export function LiveComparisonViewPage() {
         // Only the added columns are coloured by what is written in them; a vendor's own answer keeps its look.
         if (t.kind !== 'answer') ctrl.current?.setCellFill(sheetId, Number(r), Number(c), t.kind === 'vendor' ? (isClosedText(value) ? GREEN_BG : value === null || value === '' ? '#ffffff' : palette.vendor) : reviewFill(value, palette.admin));
       }
-      setSave({ phase: 'saved' });
+      const last = batch[batch.length - 1]![1];
+      setSave({ phase: 'saved', message: last.t.kind === 'answer' && last.t.header ? `${last.value === null ? 'Cleared' : 'Saved'} in ${last.t.vendorName ?? 'the vendor'}'s workbook, column "${last.t.header.replace(/\s+/g, ' ').slice(0, 40)}"` : 'All changes saved' });
       reload(); // refreshes the counts in the Review panel
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
@@ -95,7 +101,10 @@ export function LiveComparisonViewPage() {
     () => ({
       isEditable: (sheetId: string, r: number, c: number) => targets.current.has(`${sheetId}|${r}|${c}`),
       onCommit: (sheetId: string, r: number, c: number, value: string | null) => {
-        queued.current.set(`${sheetId}|${r}|${c}`, value);
+        const key = `${sheetId}|${r}|${c}`;
+        const t = targets.current.get(key);
+        if (!t) return;
+        queued.current.set(key, { t, value });
         setSave({ phase: 'saving' });
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => void flush(), 700);
@@ -165,7 +174,7 @@ export function LiveComparisonViewPage() {
       ) : (
         comparison && (
           <LazySheetEngine
-            key={`${count}-${showClosed}-${hasReview}`}
+            key={layoutKey}
             mode="vendor"
             readOnly
             sheetBar
@@ -206,9 +215,9 @@ export function LiveComparisonViewPage() {
                     Remove last added {colState.undo === 'admin' ? 'Admin' : 'Vendor'} Col.
                   </Button>
                 )}
-                {(hasReview || save.phase === 'error') && (
+                {(hasReview || save.phase !== 'idle') && (
                   <span data-testid="review-save-state" className={save.phase === 'error' ? 'text-red-700' : 'text-navy-500'}>
-                    {save.phase === 'saving' ? 'Saving…' : save.phase === 'saved' ? 'All changes saved' : save.phase === 'error' ? (save.message ?? 'Save failed') : ''}
+                    {save.phase === 'saving' ? 'Saving…' : save.phase === 'saved' ? (save.message ?? 'All changes saved') : save.phase === 'error' ? (save.message ?? 'Save failed') : ''}
                   </span>
                 )}
                 <Button size="sm" variant="secondary" data-testid="download-excel" disabled={downloading} onClick={() => void downloadExcel()}>

@@ -319,6 +319,7 @@ export async function flowReport(db: Database, departmentId: string | null = nul
         select vs.vendor_workbook_id as id, lower(regexp_replace(r.value->>'v', '^[[:space:]]+|[[:space:]]+$', '', 'g')) as v, r.updated_at as at
           from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id
           join master_columns mc on mc.id = r.master_column_id
+          join master_rows mr on mr.id = r.master_row_id and mr.introduced_version > 0
          where mc.options->>'adminReview' = 'true' and r.value->>'v' is not null)
       select id, count(*) filter (where v = 'point closed')::int as closed, count(*) filter (where v <> '' and v <> 'point closed')::int as commented, max(at) filter (where v <> '') as at
         from t group by 1`),

@@ -69,3 +69,18 @@ export function VendorEmails({ report, vendorId, contact }: { report: Connection
     </div>
   );
 }
+
+const emailLine = (to: string[], cc: string[], users: string[] = []) => [to.length && `To: ${to.join(', ')}`, cc.length && `Cc: ${cc.join(', ')}`, users.length && `Users: ${users.join(', ')}`].filter(Boolean).join('; ');
+/** The e-mail columns as text, for sorting, grouping and filtering. */
+export function assignmentEmailText(a: ConnectionAssignment | undefined): string {
+  if (!a) return '—';
+  const { to, cc } = assignmentEmails(a);
+  return emailLine(to, cc) || 'No e-mail set';
+}
+export const packageEmailText = (report: ConnectionsReport | null, packageId: string): string =>
+  (report?.assignments ?? []).filter((a) => a.packageId === packageId && a.status === 'ACTIVE').map((a) => `${a.vendorCode} ${assignmentEmailText(a)}`).join(' | ') || 'Not assigned';
+export function vendorEmailText(report: ConnectionsReport | null, vendorId: string, contact: string | null): string {
+  const users = uniq((report?.users ?? []).filter((u) => u.vendorId === vendorId && u.active).map((u) => u.email));
+  const cc = uniq((report?.assignments ?? []).filter((a) => a.vendorId === vendorId && a.status === 'ACTIVE').flatMap((a) => a.ccEmails));
+  return emailLine(contact ? [contact.toLowerCase()] : [], cc, users) || '—';
+}

@@ -6,9 +6,8 @@ import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
 import { ErrorNote, formatDate } from './ui';
 import { useState } from 'react';
-import { SortTh } from '@/components/ui/SortHeader';
-import { useGroupedList } from '@/components/ui/grouping';
-import { useSort } from '@/lib/use-sort';
+import { formatDateOnly } from '@shared/format-datetime';
+import { useTable } from '@/components/ui/use-table';
 
 export function LiveAdminDashboard() {
   const { data, error, loading } = useLoad(() => adminApi.dashboard(), []);
@@ -42,15 +41,14 @@ function LogCard() {
   const [all, setAll] = useState(true);
   const [loadsOnly, setLoadsOnly] = useState(true);
   const { data, error, loading } = useLoad(() => adminApi.logs(all ? 'all' : 'vendor', loadsOnly), [all, loadsOnly]);
-  const { sorted, toggle, ariaSort } = useSort(data?.entries ?? [], {
-    when: (a) => new Date(a.createdAt).getTime(),
-    action: (a) => a.action,
-    by: (a) => a.actor ?? 'system',
-    login: (a) => a.loginId,
-    vendor: (a) => a.vendor,
-    file: (a) => a.fileName,
-  });
-  const grp = useGroupedList('admin-log', sorted, [['Action', (a) => a.action], ['By', (a) => a.actor ?? 'system'], ['Login id', (a) => a.loginId], ['Vendor', (a) => a.vendor]]);
+  const t = useTable('admin-log', data?.entries ?? [], [
+    { head: 'When', sort: (a) => new Date(a.createdAt).getTime(), text: (a) => formatDateOnly(a.createdAt) },
+    { head: 'Action', sort: (a) => a.action },
+    { head: 'By', sort: (a) => a.actor ?? 'system' },
+    { head: 'Login id', sort: (a) => a.loginId },
+    { head: 'Vendor', sort: (a) => a.vendor },
+    { head: 'File / load time', sort: (a) => a.fileName },
+  ]);
   return (
     <Card
       title={`Activity log - last 100 ${all ? 'entries (everyone)' : 'vendor entries'}`}
@@ -72,20 +70,20 @@ function LogCard() {
       {data && data.entries.length === 0 && <p className="px-3 py-4 text-center text-sm text-navy-500">{loadsOnly ? 'No workbook loads recorded yet.' : all ? 'No activity recorded yet.' : 'No vendor activity recorded yet. Use "Show all" to see everything.'}</p>}
       {data && data.entries.length > 0 && (
         <div className="max-h-96 overflow-y-auto">
-          {grp.bar}
+          {t.bar}
           <table className="w-full text-left text-xs" data-testid="log-table">
             <thead className="sticky top-0 bg-navy-50 text-navy-600">
               <tr>
-                <SortTh label="When" onSort={() => toggle('when')} ariaSort={ariaSort('when')} className="px-3 py-1" />
-                <SortTh label="Action" onSort={() => toggle('action')} ariaSort={ariaSort('action')} drag={grp.drag('Action')} className="px-3 py-1" />
-                <SortTh label="By" onSort={() => toggle('by')} ariaSort={ariaSort('by')} drag={grp.drag('By')} className="px-3 py-1" />
-                <SortTh label="Login id" onSort={() => toggle('login')} ariaSort={ariaSort('login')} drag={grp.drag('Login id')} className="px-3 py-1" />
-                <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} drag={grp.drag('Vendor')} className="px-3 py-1" />
-                <SortTh label="File / load time" onSort={() => toggle('file')} ariaSort={ariaSort('file')} className="px-3 py-1" />
+                {t.th('When', 'px-3 py-1')}
+                {t.th('Action', 'px-3 py-1')}
+                {t.th('By', 'px-3 py-1')}
+                {t.th('Login id', 'px-3 py-1')}
+                {t.th('Vendor', 'px-3 py-1')}
+                {t.th('File / load time', 'px-3 py-1')}
               </tr>
             </thead>
             <tbody className="divide-y divide-navy-100">
-              {grp.items.map((g) => g.kind === 'group' ? grp.headerRow(g, 6) : ((a) => (
+              {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, 6) : ((a) => (
                 <tr key={a.id} data-role={a.actorRole ?? 'system'} className={a.actorRole === 'ADMIN' ? 'bg-[#ead9f3]' : a.actorRole === 'VENDOR_ADMIN' || a.actorRole === 'VENDOR_MEMBER' ? 'bg-green-100' : ''}>
                   <td className="whitespace-nowrap px-3 py-1 text-navy-600">{formatDate(a.createdAt)}</td>
                   <td className="px-3 py-1 font-mono text-navy-800">{a.action}</td>

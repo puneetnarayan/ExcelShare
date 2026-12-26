@@ -14,7 +14,7 @@ import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
 import { VendorImportExport } from './VendorImportExport';
-import { VendorEmails, useConnections } from './AllottedEmails';
+import { VendorEmails, vendorEmailText, useConnections } from './AllottedEmails';
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, TextAreaField } from './ui';
 
 export function LiveVendorsPage() {
@@ -92,7 +92,7 @@ export function LiveVendorsPage() {
             },
             { header: 'Contact', sort: (v) => v.contactEmail, cell: (v) => <span className="text-navy-600">{v.contactEmail ?? '—'}</span> },
             { header: 'Reset pwd', sortable: false, cell: (v) => (v.status !== 'ARCHIVED' ? <IconButton label="Reset password" testId={`reset-pwd-${v.code}`} onClick={() => setResetFor({ id: v.id, name: v.name })}><KeyIcon /></IconButton> : null) },
-            { header: 'Allotted e-mails', sortable: false, cell: (v) => <VendorEmails report={connections} vendorId={v.id} contact={v.contactEmail ?? null} /> },
+            { header: 'Allotted e-mails', sort: (v) => vendorEmailText(connections, v.id, v.contactEmail ?? null), cell: (v) => <VendorEmails report={connections} vendorId={v.id} contact={v.contactEmail ?? null} /> },
             { header: 'Users', sort: (v) => v.activeUserCount, cell: (v) => `${v.activeUserCount} active / ${v.userCount}` },
             {
               header: 'Vendor workbooks', sort: (v) => v.workbooks?.length ?? 0,

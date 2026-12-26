@@ -1,7 +1,7 @@
 import { isHeadingEcho } from '../../shared/heading-echo.js';
 import { getExcelProtection } from './excel-password.js';
 import { ensureReviewColumn, forVendorsOf } from './review-columns.js';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { checkCellValue, type CellScalar } from '../../shared/cell-values.js';
 import { can } from '../authz/permissions.js';
 import { loadAccessibleVendorWorkbook } from '../authz/vendor-access.js';
@@ -32,6 +32,7 @@ import {
   submissions,
   vendorResponses,
   vendorSheets,
+  vendorWorkbookAdditions,
   vendorWorkbooks,
 } from '../db/schema/index.js';
 import { conflict, forbidden, notFound, validationFailed } from '../http/errors.js';
@@ -39,7 +40,8 @@ import { recordActivity } from './audit.js';
 import { applyWorkDates } from './work-dates.js';
 import type { AuditMeta } from './admin.js';
 import { getSheetDocument } from './sheet-document.js';
-import { removeFromDocument } from '../../shared/vendor-removals.js';
+import { vendorDocument } from '../../shared/vendor-removals.js';
+import { formulaShifter } from './vendor-structure.js';
 import { loadVendorCopy } from './vendor-copy.js';
 import { imagesForVendor } from '../../shared/sheet-images.js';
 import { netChangesSince } from './master-changes.js';
@@ -83,13 +85,14 @@ export interface ListedSheet {
 }
 export async function listSheetsFor(db: Database, vendorWorkbookId: string): Promise<ListedSheet[]> {
   const base = { id: masterSheets.id, name: masterSheets.name, position: masterSheets.position };
+  const named = { ...base, name: sql<string>`coalesce(${vendorSheets.name}, ${masterSheets.name})` };
   const flags = {
     extra: sql<boolean>`${masterSheets.extraForVendorWorkbookId} is not null`,
     pictures: sql<boolean>`exists (select 1 from ${masterSheetImages} where ${masterSheetImages.masterSheetId} = ${masterSheets.id})`,
   };
   const where = and(eq(vendorSheets.vendorWorkbookId, vendorWorkbookId), isNull(vendorSheets.archivedAt), isNull(masterSheets.archivedAt));
   return orUntilMigrated<ListedSheet[]>(
-    () => db.select({ ...base, ...flags }).from(vendorSheets).innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId)).where(where).orderBy(asc(masterSheets.position)),
+    () => db.select({ ...named, ...flags }).from(vendorSheets).innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId)).where(where).orderBy(asc(masterSheets.position)),
     // Before the pictures / extra worksheets migrations: without the two flags the page loads every worksheet at once.
     () => db.select(base).from(vendorSheets).innerJoin(masterSheets, eq(masterSheets.id, vendorSheets.masterSheetId)).where(where).orderBy(asc(masterSheets.position)),
   );
@@ -193,7 +196,8 @@ export async function getVendorSheetDocument(
 ): Promise<VendorSheetDocument> {
   const wb = await loadAccessibleVendorWorkbook(db, user, vendorWorkbookId);
   const copy = await loadVendorCopy(db, wb.id, masterSheetId);
-  const master = removeFromDocument(await getSheetDocument(db, masterSheetId, masterKey), copy.removedColumns, copy.removedRows);
+  const original = await getSheetDocument(db, masterSheetId, masterKey);
+  const master = vendorDocument(original, copy);
   // An Admin may edit cells that are locked for vendors; that value lives in this vendor's own responses and is shown
   // (read-only) here. A vendor's own earlier answer in a cell that was locked afterwards is NOT shown: the master value is.
   const respByKey = new Map(copy.answers.map((r) => [`${r.masterRowId}|${r.masterColumnId}`, r]));
@@ -217,6 +221,7 @@ export async function getVendorSheetDocument(
   const rows = dated.rows;
   const cellByPos = new Map(master.cells.map((c) => [`${c.r}|${c.c}`, c]));
 
+  const shift = await formulaShifter(db, copy, original, { columns, rows }, master.extra ? master.cells : [], true);
   const cells: VendorCell[] = [];
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r]!;
@@ -242,7 +247,10 @@ export async function getVendorSheetDocument(
       const fallback = settings?.defaultValue ?? col.defaultValue ?? m?.v ?? null;
       const out: VendorCell = { r, c: newC, v: resp ? resp.value : fallback };
       if (resp?.formula) out.f = resp.formula;
-      else if (!resp && master.extra && m?.f) out.f = m.f; // an extra worksheet keeps the formulas of the file it came from
+      else if (!resp && master.extra && m?.f) {
+        const f = shift(m.f); // an extra worksheet keeps the formulas of the file it came from
+        if (f) out.f = f;
+      }
       if (m?.s) out.s = m.s;
       if (settings) out.p = settings;
       if (resp) out.ver = resp.version;
@@ -291,7 +299,7 @@ export async function getVendorSheetDocument(
   return {
     vendorWorkbookId: wb.id,
     masterSheetId,
-    name: master.name,
+    name: copy.name ?? master.name,
     canEdit: can(user.role, 'vendorResponses:write') && EDITABLE_STATUSES.has(wb.status) && !wb.frozen,
     columns,
     rows,
@@ -358,11 +366,11 @@ export async function writeVendorResponses(
       tx
         .select()
         .from(masterRows)
-        .where(and(eq(masterRows.sheetId, masterSheetId), isNull(masterRows.archivedAt), inArray(masterRows.id, rowIds))),
+        .where(and(eq(masterRows.sheetId, masterSheetId), or(isNull(masterRows.archivedAt), eq(masterRows.introducedVersion, 0)), inArray(masterRows.id, rowIds))),
       tx
         .select()
         .from(masterColumns)
-        .where(and(eq(masterColumns.sheetId, masterSheetId), isNull(masterColumns.archivedAt), inArray(masterColumns.id, colIds))),
+        .where(and(eq(masterColumns.sheetId, masterSheetId), or(isNull(masterColumns.archivedAt), eq(masterColumns.introducedVersion, 0)), inArray(masterColumns.id, colIds))),
       tx
         .select({
           rowId: masterCells.rowId,
@@ -376,8 +384,13 @@ export async function writeVendorResponses(
         .from(vendorResponses)
         .where(and(eq(vendorResponses.vendorSheetId, vs.id), inArray(vendorResponses.masterRowId, rowIds), inArray(vendorResponses.masterColumnId, colIds))),
     ]);
-    const rowById = new Map(rows.map((r) => [r.id, r]));
-    const colById = new Map(cols.map((c) => [c.id, c]));
+    // Rows / columns of version 0 were added to one vendor's workbook: they count only when it is this one.
+    const own = [...rows, ...cols].some((x) => x.introducedVersion === 0)
+      ? new Set((await tx.select({ c: vendorWorkbookAdditions.columnId, r: vendorWorkbookAdditions.rowId }).from(vendorWorkbookAdditions).where(eq(vendorWorkbookAdditions.vendorWorkbookId, wb.id))).map((a) => a.c ?? a.r))
+      : new Set<string | null>();
+    const mineOnly = <T extends { id: string; introducedVersion: number }>(list: T[]) => list.filter((x) => x.introducedVersion !== 0 || own.has(x.id));
+    const rowById = new Map(mineOnly(rows).map((r) => [r.id, r]));
+    const colById = new Map(mineOnly(cols).map((c) => [c.id, c]));
     const settingsByKey = new Map(masterCellRows.map((c) => [`${c.rowId}|${c.columnId}`, (c.settings ?? {}) as CellSettings]));
     const existingByKey = new Map(existing.map((e) => [`${e.masterRowId}|${e.masterColumnId}`, e]));
 

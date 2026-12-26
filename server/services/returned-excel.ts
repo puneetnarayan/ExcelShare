@@ -129,7 +129,6 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
   const report: ReturnedExcelReport = { checkedSheets: 0, rowsInFile: 0, rowsDeleted: 0, rowsAdded: 0, lockedChanged: 0, answersToImport: 0, answersImported: 0, submitted: false, filledOn: null, dateNote: null, issues, message: '' };
   const dateTexts: string[] = [];
   const edits: { sheetId: string; input: SaveVendorResponsesInput }[] = [];
-  let vendorEditCount = 0; // answers in the vendor's own cells (the Admin column can be filled by an authorised JSW person at any time)
 
   const known = await listSheetsFor(db, wb.id);
   const inFile = new Map(input.sheets.map((s) => [s.sheetId, s]));
@@ -213,7 +212,6 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
           add({ kind: 'locked_changed', sheet: name, text: `"${name}", row ${r + 1}, column "${col.header || c + 1}": a locked cell was changed (was "${clip(now)}", now "${clip(fileValue)}").` });
           return;
         }
-        if (!col.adminReview) vendorEditCount++;
         sheetEdits.push({ rowId: row.id, columnId: col.id, value: norm(fileValue) === '' ? null : fileValue, expectedVersion: cell?.ver ?? 0 });
       });
     }
@@ -234,7 +232,8 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
   report.dateNote = found.note;
   if (input.apply) {
     if (input.markSubmitted && !input.filledOn) throw validationFailed([{ path: 'filledOn', message: 'Enter the date the vendor filled the file.' }]);
-    if (vendorEditCount > 0 && (wb.status === 'SUBMITTED' || wb.status === 'ACCEPTED')) throw conflict('This workbook is already submitted or approved. Ask for changes first (Request changes), then upload the file again.');
+    // The Admin may import at any time; a workbook that is already submitted or approved keeps that status.
+    const closed = wb.status === 'SUBMITTED' || wb.status === 'ACCEPTED';
     for (const e of edits) {
       for (let i = 0; i < e.input.edits.length; i += 1500) {
         const part = { edits: e.input.edits.slice(i, i + 1500) };
@@ -242,7 +241,7 @@ export async function checkReturnedExcel(db: Database, admin: SessionUser, vendo
         report.answersImported += r.saved;
       }
     }
-    if (input.markSubmitted) {
+    if (input.markSubmitted && !closed) {
       await submitVendorWorkbookByAdmin(db, admin, wb.id, meta, new Date(input.filledOn!));
       report.submitted = true;
     }

@@ -23,7 +23,7 @@ import { returnedExcelSchema, submissionDateSchema } from '../../shared/schemas/
 import { checkReturnedExcel } from '../services/returned-excel.js';
 import { getVendorSheetDocument } from '../services/vendor-sheets.js';
 import { createExtraSheet } from '../services/extra-sheets.js';
-import { removeFromVendorWorkbook, removeFromWorkbookSchema } from '../services/vendor-removals.js';
+import { addToVendorWorkbook, addToWorkbookSchema, removeFromVendorWorkbook, removeFromWorkbookSchema, removeVendorSheet, renameVendorSheet, vendorSheetNameSchema } from '../services/vendor-structure.js';
 import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
 import { getExcelPassword, setExcelPassword } from '../services/excel-password.js';
 import { emailExcelSchema } from '../../shared/schemas/email-excel.js';
@@ -665,6 +665,25 @@ const adminVendorRemove = defineRoute({
     handler: async (c) => ({ result: await removeFromVendorWorkbook(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body, meta(c)) }),
   }),
 }, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
+const adminVendorAdd = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: addToWorkbookSchema,
+    handler: async (c) => json(201, { result: await addToVendorWorkbook(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body, meta(c)) }),
+  }),
+}, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
+/** One worksheet of a vendor's workbook: another name, or taken out (this workbook only). */
+const adminVendorSheet = defineRoute({
+  PATCH: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    body: vendorSheetNameSchema,
+    handler: async (c) => ({ result: await renameVendorSheet(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), c.body.name, meta(c)) }),
+  }),
+  DELETE: endpoint({
+    policy: { permission: 'vendorWorkbooks:adminEdit' },
+    handler: async (c) => ({ result: await removeVendorSheet(c.db, c.auth.user, idParam(c.params), idParam(c.params, 'sheetId'), meta(c)) }),
+  }),
+}, { resources: { id: 'vendorWorkbook', sheetId: 'sheet' } });
 const adminVendorReview = defineRoute({
   POST: endpoint({
     policy: { permission: 'submissions:review' },
@@ -921,6 +940,8 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/vendor-view', route: adminVendorView },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/responses', route: adminVendorResponses },
   { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/remove', route: adminVendorRemove },
+  { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId/add', route: adminVendorAdd },
+  { pattern: '/api/admin/vendor-workbooks/:id/sheets/:sheetId', route: adminVendorSheet },
   { pattern: '/api/admin/vendor-workbooks/:id/extra-sheets', route: adminVendorExtraSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets', route: workbookSheets },
   { pattern: '/api/admin/master-workbooks/:id/sheets/reorder', route: workbookSheetsReorder },

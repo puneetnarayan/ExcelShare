@@ -12,6 +12,20 @@ export const cleanPage = (value: string | null | undefined): string => {
   return /^\/[A-Za-z0-9/_:.-]{0,100}$/.test(v) ? v : '';
 };
 
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+/**
+ * The page as `cleanPage` stores it, but with the id of the file that was open (the workbook of the editor, a vendor workbook, or the
+ * master being compared) kept, so that the network graph can name it.
+ */
+export const pageWithFile = (value: string | null | undefined): string => {
+  const page = cleanPage(value);
+  if (!/^\/(admin|vendor)\/(vendor-)?workbooks\/:id|^\/admin\/compare/.test(page)) return page;
+  const [path = '', query = ''] = (value ?? '').split('?');
+  const id = (UUID.exec(path) ?? UUID.exec(/(?:^|&)workbook=([^&]*)/.exec(query)?.[1] ?? ''))?.[0].toLowerCase();
+  if (!id) return page;
+  return page.includes(':id') ? page.replace(':id', id) : `${page}?workbook=${id}`;
+};
+
 /** Plain-language names of the requests the app makes. First match wins; an unknown request shows its route. */
 const LABELS: ReadonlyArray<readonly [string, RegExp, string]> = [
   ['GET', /^\/api\/admin\/sheets\/:id\/document$/, 'Open a master worksheet (Admin)'],

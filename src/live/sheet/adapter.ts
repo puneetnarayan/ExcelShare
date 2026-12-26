@@ -264,7 +264,7 @@ export function docToUniver(
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 /** Plain text of a rich-text cell (formatting runs are flattened). */
-function richText(p: UCell['p']): string | null {
+export function richText(p: UCell['p']): string | null {
   const stream = p?.body?.dataStream;
   if (typeof stream !== 'string') return null;
   return stream.replace(/\r\n$/, '').replace(/\r\n|\r/g, '\n').replace(/\n$/, '');

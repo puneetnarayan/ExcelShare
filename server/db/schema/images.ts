@@ -1,4 +1,4 @@
-import { index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigserial, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, pk } from './columns.js';
 import { users } from './identity.js';
 import { masterColumns, masterRows, masterSheets } from './master.js';
@@ -72,5 +72,37 @@ export const vendorWorkbookRemovals = pgTable(
     index('vendor_workbook_removals_wb_idx').on(t.vendorWorkbookId, t.masterSheetId),
     uniqueIndex('vendor_workbook_removals_col_uq').on(t.vendorWorkbookId, t.columnId),
     uniqueIndex('vendor_workbook_removals_row_uq').on(t.vendorWorkbookId, t.rowId),
+  ],
+);
+
+/**
+ * A column or row the Admin added to ONE vendor's workbook only. The column / row itself is stored in master_columns / master_rows as an
+ * archived one of version 0, so nothing that reads the master ever sees it; this entry connects it to the vendor's workbook and says
+ * where it goes (directly after `after_id`). Its cells are ordinary answers of that vendor workbook.
+ */
+export const vendorWorkbookAdditions = pgTable(
+  'vendor_workbook_additions',
+  {
+    id: pk(),
+    /** The order in which they were added: the places are worked out by replaying them. */
+    seq: bigserial('seq', { mode: 'number' }).notNull(),
+    vendorWorkbookId: uuid('vendor_workbook_id')
+      .notNull()
+      .references(() => vendorWorkbooks.id, { onDelete: 'cascade' }),
+    masterSheetId: uuid('master_sheet_id')
+      .notNull()
+      .references(() => masterSheets.id, { onDelete: 'cascade' }),
+    columnId: uuid('column_id').references(() => masterColumns.id, { onDelete: 'cascade' }),
+    rowId: uuid('row_id').references(() => masterRows.id, { onDelete: 'cascade' }),
+    /** The column / row it follows; empty = at the start. No foreign key: when that one disappears, `position` is used. */
+    afterId: uuid('after_id'),
+    position: integer('position').notNull(),
+    addedBy: uuid('added_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('vendor_workbook_additions_wb_idx').on(t.vendorWorkbookId, t.masterSheetId),
+    uniqueIndex('vendor_workbook_additions_col_uq').on(t.columnId),
+    uniqueIndex('vendor_workbook_additions_row_uq').on(t.rowId),
   ],
 );

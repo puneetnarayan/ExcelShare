@@ -6,12 +6,10 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Link } from '@/components/ui/AppLink';
 import { adminApi } from '@/lib/admin-api';
 import { useLoad } from '@/lib/use-load';
-import { formatDateTime } from '@shared/format-datetime';
+import { formatDateOnly, formatDateTime } from '@shared/format-datetime';
 import { formatIdle } from '@shared/idle';
 import { ErrorNote } from './ui';
-import { SortTh } from '@/components/ui/SortHeader';
-import { useGroupedList } from '@/components/ui/grouping';
-import { useSort } from '@/lib/use-sort';
+import { useTable } from '@/components/ui/use-table';
 import type { IdleRow } from '@shared/schemas/reports';
 
 const th = 'px-3 py-1.5 font-semibold';
@@ -31,28 +29,32 @@ function IdleMatrix({ rows, now, pick, title, testId }: { rows: IdleRow[]; now: 
     const at = pick(r);
     return now.getTime() - new Date(at ?? r.assignedAt).getTime();
   };
-  const accessors: Record<string, (v: { id: string; name: string }) => string | number | null> = { vendor: (v) => v.name };
-  for (const [code] of files) accessors[code] = (v) => idleMs(v.id, code);
-  const { sorted, toggle, ariaSort, sort } = useSort(vendors, accessors);
+  const t = useTable(testId, vendors, [
+    { head: 'Vendor', sort: (v) => v.name },
+    ...files.map(([code]) => ({
+      head: code,
+      sort: (v: { id: string }) => idleMs(v.id, code),
+      text: (v: { id: string }) => {
+        const r = cell(v.id, code);
+        const at = r && pick(r);
+        return !r ? '—' : at ? formatIdle(at, now) : 'never';
+      },
+    })),
+  ]);
   return (
     <Card title={title}>
       <div className="overflow-x-auto">
+        {t.bar}
         <table className="w-full text-left text-sm" data-testid={testId}>
           <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
             <tr>
-              <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} className={th} />
-              {files.map(([code, name]) => (
-                <SortTh key={code} label={<span title={name}>{code}</span>} onSort={() => toggle(code)} ariaSort={ariaSort(code)} className={th} />
-              ))}
+              {t.th('Vendor', th)}
+              {files.map(([code, name]) => t.th(code, th, <span title={name}>{code}</span>))}
             </tr>
           </thead>
           <tbody className="divide-y divide-navy-100">
-            {sorted.length === 0 && (
-              <tr>
-                <td className={`${td} text-navy-500`} colSpan={files.length + 1}>No files.</td>
-              </tr>
-            )}
-            {sorted.map((v) => (
+            {t.empty(files.length + 1, 'No files.')}
+            {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, files.length + 1) : ((v) => (
               <tr key={v.id}>
                 <td className={`${td} font-medium`}><Link to={`/admin/vendors/${v.id}`}>{v.name}</Link></td>
                 {files.map(([code]) => {
@@ -69,11 +71,11 @@ function IdleMatrix({ rows, now, pick, title, testId }: { rows: IdleRow[]; now: 
                   );
                 })}
               </tr>
-            ))}
+            ))(g.row))}
           </tbody>
         </table>
       </div>
-      {sort === null && <p className="px-3 py-1.5 text-[11px] text-navy-500">Click a file heading to sort vendors by how long that file has been untouched. “never” means no one on that side has worked on it yet.</p>}
+      {t.sort === null && <p className="px-3 py-1.5 text-[11px] text-navy-500">Click a file heading to sort vendors by how long that file has been untouched. “never” means no one on that side has worked on it yet.</p>}
     </Card>
   );
 }
@@ -84,15 +86,14 @@ export function LiveIdlePage() {
   const [hideDone, setHideDone] = useState(false);
   const now = data ? new Date(data.now) : new Date();
   const filtered = (data?.rows ?? []).filter((r) => !(hideDone && (r.status === 'SUBMITTED' || r.status === 'ACCEPTED')));
-  const { sorted: rows, toggle, ariaSort } = useSort(filtered, {
-    vendor: (r) => r.vendorName,
-    file: (r) => r.workbookCode,
-    status: (r) => r.status,
-    idle: (r) => now.getTime() - new Date(r.lastTouchedAt).getTime(),
-    vendorAt: (r) => (r.lastVendorAt ? new Date(r.lastVendorAt).getTime() : null),
-    adminAt: (r) => (r.lastAdminAt ? new Date(r.lastAdminAt).getTime() : null),
-  });
-  const grp = useGroupedList('idle', rows, [['Vendor', (r) => r.vendorName], ['File', (r) => r.workbookCode], ['Status', (r) => r.status.replace('_', ' ')]]);
+  const t = useTable('idle', filtered, [
+    { head: 'Vendor', sort: (r) => r.vendorName },
+    { head: 'File', sort: (r) => r.workbookCode },
+    { head: 'Status', sort: (r) => r.status, text: (r) => r.status.replace('_', ' ') },
+    { head: 'Untouched for', sort: (r) => now.getTime() - new Date(r.lastTouchedAt).getTime(), text: (r) => formatIdle(r.lastTouchedAt, now) },
+    { head: 'Last by vendor', sort: (r) => (r.lastVendorAt ? new Date(r.lastVendorAt).getTime() : null), text: (r) => (r.lastVendorAt ? formatDateOnly(r.lastVendorAt) : 'never') },
+    { head: 'Last by Admin', sort: (r) => (r.lastAdminAt ? new Date(r.lastAdminAt).getTime() : null), text: (r) => (r.lastAdminAt ? formatDateOnly(r.lastAdminAt) : 'never') },
+  ]);
   return (
     <>
       <PageHeader title="Time since last touched" description="For every active vendor file: how long since anyone (vendor or Admin) last worked on it. Longest untouched first." />
@@ -105,30 +106,24 @@ export function LiveIdlePage() {
               <input type="checkbox" data-testid="hide-done" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
               Hide submitted and approved files
             </label>
-            <span className="ml-auto">{rows.length} file{rows.length === 1 ? '' : 's'}</span>
+            <span className="ml-auto">{t.rows.length} file{t.rows.length === 1 ? '' : 's'}</span>
           </div>
           <div className="overflow-x-auto">
-            {grp.bar}
+            {t.bar}
             <table className="w-full text-left text-sm" data-testid="idle-table">
               <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
                 <tr>
-                  <SortTh label="Vendor" onSort={() => toggle('vendor')} ariaSort={ariaSort('vendor')} drag={grp.drag('Vendor')} className={th} />
-                  <SortTh label="File" onSort={() => toggle('file')} ariaSort={ariaSort('file')} drag={grp.drag('File')} className={th} />
-                  <SortTh label="Status" onSort={() => toggle('status')} ariaSort={ariaSort('status')} drag={grp.drag('Status')} className={th} />
-                  <SortTh label="Untouched for" onSort={() => toggle('idle')} ariaSort={ariaSort('idle')} className={th} />
-                  <SortTh label="Last by vendor" onSort={() => toggle('vendorAt')} ariaSort={ariaSort('vendorAt')} className={th} />
-                  <SortTh label="Last by Admin" onSort={() => toggle('adminAt')} ariaSort={ariaSort('adminAt')} className={th} />
+                  {t.th('Vendor', th)}
+                  {t.th('File', th)}
+                  {t.th('Status', th)}
+                  {t.th('Untouched for', th)}
+                  {t.th('Last by vendor', th)}
+                  {t.th('Last by Admin', th)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy-100">
-                {rows.length === 0 && (
-                  <tr>
-                    <td className={`${td} text-navy-500`} colSpan={6}>
-                      No files.
-                    </td>
-                  </tr>
-                )}
-                {grp.items.map((g) => g.kind === 'group' ? grp.headerRow(g, 6) : ((r) => (
+                {t.empty(6, 'No files.')}
+                {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, 6) : ((r) => (
                   <tr key={r.vendorWorkbookId}>
                     <td className={td}>
                       <Link to={`/admin/vendors/${r.vendorId}`}>{r.vendorName}</Link>

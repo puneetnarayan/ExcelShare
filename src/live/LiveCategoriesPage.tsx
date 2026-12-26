@@ -132,7 +132,11 @@ export function LiveCategoriesPage() {
               },
             },
             {
-              header: 'Allotted vendors', sortable: false,
+              header: 'Allotted vendors',
+              sort: (c) => {
+                const ids = new Set((workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id).map((w) => w.id));
+                return [...new Set((connections?.assignments ?? []).filter((a) => a.status === 'ACTIVE' && ids.has(a.packageId)).map((a) => a.vendorName))].join(', ') || 'Not assigned';
+              },
               cell: (c) => {
                 const list = (workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id);
                 if (list.length === 0) return <span className="text-xs text-navy-500">—</span>;

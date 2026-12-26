@@ -16,7 +16,7 @@ import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
 import { ReviewActions } from './editor/ReviewActions';
-import { AssignmentEmails, useConnections } from './AllottedEmails';
+import { AssignmentEmails, assignmentEmailText, useConnections } from './AllottedEmails';
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, formatDate } from './ui';
 
 const ROLE_LABEL = { VENDOR_ADMIN: 'Vendor administrator', VENDOR_MEMBER: 'Vendor member', ADMIN: 'Administrator' } as const;
@@ -141,7 +141,7 @@ export function LiveVendorDetailPage() {
               ),
             },
             {
-              header: 'Allotted e-mails', sortable: false,
+              header: 'Allotted e-mails', sort: (w) => assignmentEmailText(connections?.assignments.find((a) => a.vendorId === id && a.packageId === w.masterWorkbookId && a.status === 'ACTIVE')),
               cell: (w) => <AssignmentEmails assignment={connections?.assignments.find((a) => a.vendorId === id && a.packageId === w.masterWorkbookId && a.status === 'ACTIVE')} />,
             },
             { header: 'Status', sort: (w) => w.workbookStatus, cell: (w) => <Badge tone={statusTone(w.workbookStatus)}>{w.workbookStatus.replace('_', ' ')}</Badge> },

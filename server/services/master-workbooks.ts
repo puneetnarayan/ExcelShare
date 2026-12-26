@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
 import { checkCellValue, type CellScalar, type CellTypeConfig } from '../../shared/cell-values.js';
 import type { ColumnDataType } from '../../shared/constants.js';
 import type { AdminMasterWorkbook } from '../../shared/schemas/admin.js';
@@ -583,12 +583,12 @@ export async function getSheetGrid(db: Database, sheetId: string, opts: { includ
     db
       .select()
       .from(masterColumns)
-      .where(and(eq(masterColumns.sheetId, sheetId), withArchived ? undefined : isNull(masterColumns.archivedAt)))
+      .where(and(eq(masterColumns.sheetId, sheetId), withArchived ? gt(masterColumns.introducedVersion, 0) : isNull(masterColumns.archivedAt)))
       .orderBy(asc(masterColumns.position), asc(masterColumns.createdAt)),
     db
       .select()
       .from(masterRows)
-      .where(and(eq(masterRows.sheetId, sheetId), withArchived ? undefined : isNull(masterRows.archivedAt)))
+      .where(and(eq(masterRows.sheetId, sheetId), withArchived ? gt(masterRows.introducedVersion, 0) : isNull(masterRows.archivedAt)))
       .orderBy(asc(masterRows.position), asc(masterRows.createdAt)),
     db
       .select({

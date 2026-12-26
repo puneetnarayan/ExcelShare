@@ -113,9 +113,11 @@ export const vendorSheets = pgTable(
     vendorWorkbookId: uuid('vendor_workbook_id').notNull(),
     masterWorkbookId: uuid('master_workbook_id').notNull(),
     masterSheetId: uuid('master_sheet_id').notNull(),
+    /** The worksheet's name in THIS vendor's workbook, when the Admin renamed it there; empty = the master's name. */
+    name: text('name'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
-    /** Set when the master sheet is archived; responses are kept. */
+    /** Set when the worksheet was deleted from this vendor's workbook; responses are kept. */
     archivedAt: archivedAt(),
   },
   (t) => [

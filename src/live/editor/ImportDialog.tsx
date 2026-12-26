@@ -1,4 +1,5 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useMemo, useRef, useState, type Dispatch, type DragEvent, type SetStateAction } from 'react';
+import { useTable } from '@/components/ui/use-table';
 import type { AdminCategory } from '@shared/schemas/admin';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
@@ -257,59 +258,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
               </div>
             )}
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm" data-testid="import-sheets">
-                <thead className="text-xs uppercase text-navy-500">
-                  <tr>
-                    <th className="py-1 pr-2">Import</th>
-                    <th className="pr-2">Worksheet</th>
-                    <th className="pr-2">Rows</th>
-                    <th className="pr-2">Columns</th>
-                    <th className="pr-2">Cells</th>
-                    <th className="pr-2">Formulas</th>
-                    <th className="pr-2">Merged</th>
-                    <th className="pr-2">Formatted</th>
-                    <th>Dropdowns</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.sheets.map((s, i) => (
-                    <tr key={i} className="border-t border-navy-100 align-top">
-                      <td className="py-1.5 pr-2">
-                        <input
-                          type="checkbox"
-                          aria-label={`Import ${s.name}`}
-                          disabled={s.errors.length > 0}
-                          checked={!excluded.has(i)}
-                          onChange={(e) =>
-                            setExcluded((prev) => {
-                              const next = new Set(prev);
-                              if (e.target.checked) next.delete(i);
-                              else next.add(i);
-                              return next;
-                            })
-                          }
-                        />
-                      </td>
-                      <td className="pr-2 font-medium">
-                        {s.name}
-                        {s.hidden && <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-normal text-blue-800">{s.hidden === 'veryHidden' ? 'Very hidden' : 'Hidden'} in Excel</span>}
-                        {s.errors.map((m, j) => (
-                          <p key={j} className="text-xs font-normal text-red-700">
-                            {m} This worksheet will be skipped.
-                          </p>
-                        ))}
-                      </td>
-                      <td className="pr-2">{s.stats.rows}</td>
-                      <td className="pr-2">{s.stats.columns}</td>
-                      <td className="pr-2">{s.stats.cells}</td>
-                      <td className="pr-2">{s.stats.formulas}</td>
-                      <td className="pr-2">{s.stats.merges}</td>
-                      <td className="pr-2">{s.stats.styledCells}</td>
-                      <td>{s.stats.dropdowns}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ImportSheetsTable sheets={preview.sheets} excluded={excluded} setExcluded={setExcluded} />
             </div>
             <p className="text-xs text-navy-500">
               Imported columns start as Master-owned text columns: vendors cannot edit anything until you open it up in the editor.
@@ -348,5 +297,75 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
         </div>
       </div>
     </div>
+  );
+}
+
+type Preview = ImportResult['sheets'][number];
+const IMPORT_COLUMNS: ReadonlyArray<readonly [string, (s: Preview) => string | number]> = [
+  ['Worksheet', (s) => s.name],
+  ['Rows', (s) => s.stats.rows],
+  ['Columns', (s) => s.stats.columns],
+  ['Cells', (s) => s.stats.cells],
+  ['Formulas', (s) => s.stats.formulas],
+  ['Merged', (s) => s.stats.merges],
+  ['Formatted', (s) => s.stats.styledCells],
+  ['Dropdowns', (s) => s.stats.dropdowns],
+];
+
+/** The worksheets of the file; `excluded` holds their places in the FILE, whatever the order on screen. */
+function ImportSheetsTable({ sheets, excluded, setExcluded }: { sheets: Preview[]; excluded: Set<number>; setExcluded: Dispatch<SetStateAction<Set<number>>> }) {
+  const rows = useMemo(() => sheets.map((s, i) => ({ s, i })), [sheets]);
+  const t = useTable('import-sheets', rows, IMPORT_COLUMNS.map(([head, get]) => ({ head, sort: (r: { s: Preview }) => get(r.s) })));
+  return (
+    <>
+      {t.bar}
+      <table className="w-full text-left text-sm" data-testid="import-sheets">
+        <thead className="text-xs uppercase text-navy-500">
+          <tr>
+            <th className="py-1 pr-2">Import</th>
+            {IMPORT_COLUMNS.map(([h]) => t.th(h, 'pr-2'))}
+          </tr>
+        </thead>
+        <tbody>
+          {t.empty(9, '')}
+          {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, 9) : (({ s, i }) => (
+            <tr key={i} className="border-t border-navy-100 align-top">
+              <td className="py-1.5 pr-2">
+                <input
+                  type="checkbox"
+                  aria-label={`Import ${s.name}`}
+                  disabled={s.errors.length > 0}
+                  checked={!excluded.has(i)}
+                  onChange={(e) =>
+                    setExcluded((prev) => {
+                      const next = new Set(prev);
+                      if (e.target.checked) next.delete(i);
+                      else next.add(i);
+                      return next;
+                    })
+                  }
+                />
+              </td>
+              <td className="pr-2 font-medium">
+                {s.name}
+                {s.hidden && <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-normal text-blue-800">{s.hidden === 'veryHidden' ? 'Very hidden' : 'Hidden'} in Excel</span>}
+                {s.errors.map((m, j) => (
+                  <p key={j} className="text-xs font-normal text-red-700">
+                    {m} This worksheet will be skipped.
+                  </p>
+                ))}
+              </td>
+              <td className="pr-2">{s.stats.rows}</td>
+              <td className="pr-2">{s.stats.columns}</td>
+              <td className="pr-2">{s.stats.cells}</td>
+              <td className="pr-2">{s.stats.formulas}</td>
+              <td className="pr-2">{s.stats.merges}</td>
+              <td className="pr-2">{s.stats.styledCells}</td>
+              <td>{s.stats.dropdowns}</td>
+            </tr>
+          ))(g.row))}
+        </tbody>
+      </table>
+    </>
   );
 }

@@ -4,17 +4,18 @@ import { adminApi } from '@/lib/admin-api';
 import { useAutoClose } from '@/lib/use-auto-close';
 import { errorMessage } from '@/lib/use-load';
 import { ErrorNote } from './ui';
-import { asExtraSheetDocument } from './extra-sheet-document';
+import { adminVendorApi } from './vendor-api';
+import { asExtraSheetDocument, newSheetIndexes } from './extra-sheet-document';
 import type { ImportResult, ImportedSheet } from './sheet/xlsx-import';
 
 type Step =
   | { kind: 'reading'; detail?: string }
-  | { kind: 'choose'; result: ImportResult }
+  | { kind: 'choose'; result: ImportResult; fresh: number[] }
   | { kind: 'saving'; done: number; total: number; sheetName?: string }
   | { kind: 'done'; added: { from: string; to: string }[]; pictureProblems: string[] };
 
 /**
- * Flow: an Excel file was dropped on a vendor's file. Shows the worksheets in it; the ticked ones are added at the END of that vendor's
+ * Flow: an Excel file was dropped on a vendor's file. Shows the worksheets in it that this vendor's workbook does not have yet; the ticked ones are added at the END of that vendor's
  * workbook only, with no locks and no Admin / vendor columns, so the vendor and the Admin can both write in them.
  */
 export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAdded }: { vendorWorkbookId: string; label: string; file: File; onClose: () => void; onAdded: () => void }) {
@@ -33,19 +34,23 @@ export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAd
       }
       try {
         const { parseWorkbook } = await import('./sheet/xlsx-import');
-        const result = await parseWorkbook(await file.arrayBuffer(), file.name, undefined, (detail) => setStep({ kind: 'reading', detail }));
+        const [result, { workbook }] = await Promise.all([
+          file.arrayBuffer().then((b) => parseWorkbook(b, file.name, undefined, (detail) => setStep({ kind: 'reading', detail }))),
+          adminVendorApi.get(vendorWorkbookId),
+        ]);
+        const fresh = newSheetIndexes(result.sheets, workbook.sheets);
         // Sheets with errors or hidden in Excel start unticked; the Admin decides about those.
-        setTicked(new Set(result.sheets.flatMap((s, i) => (s.errors.length || s.hidden ? [] : [i]))));
-        setStep({ kind: 'choose', result });
+        setTicked(new Set(fresh.filter((i) => !result.sheets[i]!.errors.length && !result.sheets[i]!.hidden)));
+        setStep({ kind: 'choose', result, fresh });
       } catch (e) {
         setError(`The file could not be read: ${errorMessage(e)}`);
       }
     })();
-  }, [file]);
+  }, [file, vendorWorkbookId]);
 
   useAutoClose(step.kind === 'done' && step.pictureProblems.length === 0, onClose);
 
-  async function add(result: ImportResult) {
+  async function add({ result, fresh }: { result: ImportResult; fresh: number[] }) {
     setError(null);
     const chosen = result.sheets.filter((_, i) => ticked.has(i));
     if (!chosen.length) return setError('Tick at least one worksheet to add.');
@@ -98,7 +103,10 @@ export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAd
       onAdded();
     } catch (e) {
       setError(`${errorMessage(e)}${added.length ? ` (already added: ${added.map((a) => a.to).join(', ')})` : ''}`);
-      setStep({ kind: 'choose', result });
+      // What was added before the error is no longer new.
+      const left = fresh.filter((i) => !added.some((a) => a.from === result.sheets[i]!.name));
+      setTicked((t) => new Set([...t].filter((i) => left.includes(i))));
+      setStep({ kind: 'choose', result, fresh: left });
       if (added.length) onAdded();
     }
   }
@@ -108,7 +116,7 @@ export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAd
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-navy-900/40 p-4" role="presentation">
       <div role="dialog" aria-modal="true" aria-label="Add worksheets to a vendor workbook" data-testid="extra-sheets-dialog" className="my-8 w-full max-w-2xl space-y-2.5 rounded-lg bg-white p-3 shadow-xl">
         <h2 className="text-base font-semibold text-navy-900">Add worksheets to {label}</h2>
-        <p className="text-xs text-navy-600">File: {file.name}. Ticked worksheets are added at the end of this vendor&apos;s workbook only. They have no locks and no Admin or vendor columns; the vendor and you can both write in them.</p>
+        <p className="text-xs text-navy-600">File: {file.name}. Only worksheets this workbook does not have yet are listed. Ticked worksheets are added at the end of this vendor&apos;s workbook only. They have no locks and no Admin or vendor columns; the vendor and you can both write in them.</p>
         <ErrorNote message={error} />
         {step.kind === 'reading' && !error && (
           <p className="text-sm text-navy-700" role="status">
@@ -118,12 +126,14 @@ export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAd
         {step.kind === 'choose' && (
           <>
             <div className="flex items-center gap-2 text-xs">
-              <button type="button" className="btn btn-ghost h-7 px-2 text-xs" onClick={() => setTicked(new Set(step.result.sheets.flatMap((s, i) => (tickable(s) ? [i] : []))))}>Tick all</button>
+              <button type="button" className="btn btn-ghost h-7 px-2 text-xs" onClick={() => setTicked(new Set(step.fresh.filter((i) => tickable(step.result.sheets[i]!))))}>Tick all</button>
               <button type="button" className="btn btn-ghost h-7 px-2 text-xs" onClick={() => setTicked(new Set())}>Untick all</button>
-              <span className="text-navy-500">{ticked.size} of {step.result.sheets.length} ticked</span>
+              <span className="text-navy-500">{ticked.size} of {step.fresh.length} ticked</span>
+              {step.fresh.length < step.result.sheets.length && <span className="text-navy-500" data-testid="extra-sheets-existing">· {step.result.sheets.length - step.fresh.length} worksheet(s) of the file are already in this workbook and are not listed</span>}
             </div>
             <ul className="max-h-[50vh] divide-y divide-navy-100 overflow-auto rounded border border-navy-100" data-testid="extra-sheet-list">
-              {step.result.sheets.map((s, i) => (
+              {step.fresh.length === 0 && <li className="px-3 py-4 text-center text-sm text-navy-600" data-testid="extra-sheets-none">No new worksheet in this file: this vendor&apos;s workbook already has all of them.</li>}
+              {step.fresh.map((i) => [step.result.sheets[i]!, i] as const).map(([s, i]) => (
                 <li key={i} className="flex items-start gap-2 px-3 py-2 text-sm">
                   <input type="checkbox" className="mt-1" id={`extra-sheet-${i}`} disabled={!tickable(s)} checked={ticked.has(i)} onChange={(e) => setTicked((t) => { const n = new Set(t); if (e.target.checked) n.add(i); else n.delete(i); return n; })} />
                   <label htmlFor={`extra-sheet-${i}`} className="min-w-0 flex-1">
@@ -137,7 +147,7 @@ export function ExtraSheetsDialog({ vendorWorkbookId, label, file, onClose, onAd
             </ul>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" icon={false} onClick={onClose}>Cancel</Button>
-              <Button data-testid="extra-sheets-add" icon={false} disabled={ticked.size === 0} onClick={() => void add(step.result)}>Add {ticked.size || ''} worksheet(s)</Button>
+              <Button data-testid="extra-sheets-add" icon={false} disabled={ticked.size === 0} onClick={() => void add(step)}>Add {ticked.size || ''} worksheet(s)</Button>
             </div>
           </>
         )}

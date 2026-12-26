@@ -6,10 +6,12 @@ import { useAppSettings } from './app-settings';
 export const HEADER_DRAG_TYPE = 'application/x-bhq-table-heading';
 
 const storeKey = (tableKey: string) => `bhq.grouping.${tableKey}`;
+/** Headings that were renamed: a grouping saved under the old name still works. */
+const RENAMED: Record<string, string> = { What: 'What it is', Page: 'Page it came from' };
 function load(tableKey: string, headers: readonly string[]): string[] {
   try {
     const raw = JSON.parse(localStorage.getItem(storeKey(tableKey)) ?? '[]') as unknown;
-    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && headers.includes(x)) : [];
+    return Array.isArray(raw) ? raw.flatMap((x) => (typeof x !== 'string' ? [] : headers.includes(x) ? [x] : headers.includes(RENAMED[x] ?? '') ? [RENAMED[x]!] : [])) : [];
   } catch {
     return [];
   }

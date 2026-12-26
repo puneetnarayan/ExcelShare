@@ -19,7 +19,7 @@ import { isTyping } from '../../lib/typing.js';
 import { createTintLayer, type Tint, type TintLayer } from './tint-layer';
 import { changeReadsOtherSheets, docReadsOtherSheets, type LaterSheet } from './opening.js';
 import { buildIndexSheet, CHANGING_COMMAND, INDEX_SHEET_ID, indexCells, indexTarget, INDEX_COLUMNS, type IndexEntry } from './index-sheet';
-import {
+import { richText,
   accessAt,
   applyAdminDraft,
   applyVendorDraft,
@@ -115,6 +115,10 @@ export interface EngineApi {
   deletePicture?(sheetId: string, placementId: string): Promise<void>;
   /** Admin viewing a vendor workbook: leave columns / rows out of THIS vendor's workbook only. */
   removeStructure?(sheetId: string, ids: { columnIds: string[]; rowIds: string[] }): Promise<void>;
+  /** Admin viewing a vendor workbook: add empty rows / columns after `afterId` (null = at the start) to THIS vendor's workbook only. */
+  addStructure?(sheetId: string, add: { kind: 'row' | 'column'; afterId: string | null; count: number }): Promise<void>;
+  /** Admin viewing a vendor workbook: worksheets of THIS vendor's workbook only. `add` returns the new worksheet's id. */
+  vendorSheets?: { add(): Promise<string>; rename(sheetId: string, name: string): Promise<void>; remove(sheetId: string): Promise<void> };
   saveResponses?(sheetId: string, edits: VendorEdit[], opts?: SyncOptions): Promise<{ versions: { rowId: string; columnId: string; version: number }[] }>;
 }
 /** A worksheet that is being fetched because its tab was opened, or that could not be fetched. */
@@ -133,7 +137,7 @@ interface FetchedSheet {
 export interface ControllerOptions {
   container: HTMLElement;
   mode: Mode;
-  /** Vendor mode only: the Admin is looking at a vendor's workbook (no vendor restrictions except adding/removing rows and columns). */
+  /** Vendor mode only: the Admin is looking at a vendor's workbook (no vendor restrictions; rows, columns and worksheets change in that workbook only, the frozen ones only in the master). */
   adminView?: boolean;
   api: EngineApi;
   onState(state: SaveState): void;
@@ -141,8 +145,11 @@ export interface ControllerOptions {
   onNotice(message: string): void;
   /** A worksheet is being loaded because its tab was opened (null = done). */
   onSheetLoading?(state: SheetLoading | null): void;
-  /** The Admin removed columns / rows from a vendor's workbook: the page must load it again. */
-  onStructureChanged?(): void;
+  /**
+   * The Admin added or removed columns, rows or worksheets in a vendor's workbook: the page must load it again. `open` = the worksheet to
+   * show then; `recalculate` = its formulas have to be worked out again (rows / columns were added or removed).
+   */
+  onStructureChanged?(open?: string, recalculate?: boolean): void;
   /** Signed-in user and the cache namespace (mode + user [+ vendor workbook]); drafts are only ever read back under the same one. */
   userId?: string;
   cachePrefix?: string;
@@ -204,6 +211,8 @@ const ADMIN_VENDOR_BLOCKED = /insert-(row|col|range)|remove-(row|col)|delete-ran
 
 /** Admin review column: header colour and the fill of a review that is not closed yet (same as the comparison). */
 const REVIEW_HEADER = '#fde68a';
+
+const NOT_HERE = "The items on the left are changed in the master workbook. Here you can edit the vendors' cells.";
 
 const newId = () => crypto.randomUUID();
 const colLetters = (i: number) => {
@@ -1286,11 +1295,11 @@ export class SheetController {
       const sid = e.params?.subUnitId ?? this.activeSheetId();
       for (const [rk, rowData] of Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, any>>)) {
         for (const [ck, cell] of Object.entries(rowData ?? {})) {
-          if (!cell || !('v' in cell)) continue; // style-only changes (our own colouring) carry no value
+          if (!cell || (!('v' in cell) && !cell.p)) continue; // style-only changes (our own colouring) carry no value
           const r = Number(rk);
           const c = Number(ck);
           if (!this.o.reviewCells.isEditable(sid, r, c)) continue;
-          const v = cell.v;
+          const v = cell.v ?? richText(cell.p); // the editor sometimes hands typed text over as formatted text
           this.o.reviewCells.onCommit(sid, r, c, v === null || v === undefined || String(v).trim() === '' ? null : String(v));
         }
       }
@@ -2733,29 +2742,26 @@ export class SheetController {
         const sheetId = e.params?.subUnitId ?? this.activeSheetId();
         const cells = Object.entries((e.params?.cellValue ?? {}) as Record<string, Record<string, unknown>>).flatMap(([rk, row]) => Object.keys(row ?? {}).map((ck) => [Number(rk), Number(ck)] as const));
         if (cells.length > 0 && cells.every(([r, c]) => this.o.reviewCells!.isEditable(sheetId, r, c))) return;
-        return cancel('Only the Admin review column can be edited here.');
+        return cancel(NOT_HERE);
       }
       if (this.o.reviewCells && /set-range-values|clear-selection-content/.test(id) && id.startsWith('sheet.command')) {
         const sheetId = e.params?.subUnitId ?? this.activeSheetId();
         const targets = this.targetCells(e.params, sheetId);
         if (targets.length > 0 && targets.every((t) => this.o.reviewCells!.isEditable(sheetId, t.r, t.c))) return; // only review cells: allowed
-        return cancel('Only the Admin review column can be edited here.');
+        return cancel(NOT_HERE);
       }
       // Bulk copy / paste into the Admin's cells: the paste itself may start, but every change it makes is checked cell by cell above
       // (a change that touches any cell that is not editable is cancelled as a whole).
       if (this.o.reviewCells && /^sheet\.command\.(paste|cut)/.test(id)) return;
+      if (/move-selection/.test(id)) return; // the arrow keys, Enter and Tab only move the cursor
       if (/set-range-values|clear-selection|paste|cut|delete|insert|remove|move|merge/.test(id)) return cancel('This workbook is read-only.');
       return;
     }
     const adminView = !!this.o.adminView;
-    // The Admin may remove columns and rows from ONE vendor's workbook (the master and the other vendors keep them).
-    if (adminView && this.o.api.removeStructure && /^sheet\.command\.remove-(row|col)-confirm$/.test(id)) return; // Univer's own "are you sure" step; the removal itself is handled below
-    if (adminView && this.o.api.removeStructure && /^sheet\.command\.remove-(row|col)$/.test(id)) {
-      cancel();
-      void this.removeInVendorWorkbook(e, id.endsWith('row') ? 'row' : 'col');
-      return;
-    }
-    if ((adminView ? ADMIN_VENDOR_BLOCKED : VENDOR_BLOCKED).test(id)) return cancel(adminView ? 'Rows and columns cannot be added or removed in a vendor workbook.' : 'You can only fill in the cells that are open for you.');
+    // The Admin changes rows, columns and worksheets of ONE vendor's workbook (the master and the other vendors stay as they are). The
+    // command itself is cancelled: the server makes the change and the workbook is loaded again.
+    if (adminView && this.changeVendorWorkbook(id, e.params, cancel)) return;
+    if ((adminView ? ADMIN_VENDOR_BLOCKED : VENDOR_BLOCKED).test(id)) return cancel(adminView ? 'Moving rows, columns or parts of them is done in the master workbook.' : 'You can only fill in the cells that are open for you.');
     if (/set-range-values|clear-selection-content|clear-selection-all|paste|cut/.test(id) && id.startsWith('sheet.command')) {
       const sheetId = e.params?.subUnitId ?? this.activeSheetId();
       const sheet = this.sheetData(sheetId);
@@ -2763,7 +2769,7 @@ export class SheetController {
       for (const t of targets) {
         if (adminView) {
           // The Admin may edit every cell of the table, locked or hidden for the vendor; only the empty area around it is off limits.
-          if (!sheet.rowData?.[t.r]?.custom?.id || !sheet.columnData?.[t.c]?.custom?.id) return cancel('That cell is outside the table. Rows and columns cannot be added in a vendor workbook.');
+          if (!sheet.rowData?.[t.r]?.custom?.id || !sheet.columnData?.[t.c]?.custom?.id) return cancel('That cell is outside the table. Insert a row or column first (right-click a row number or column letter).');
         } else if (!accessAt(sheet, t.r, t.c).editable) return cancel('That cell is locked. You can only edit the highlighted open cells.');
         if (t.value !== undefined) {
           const message = this.validate(sheet, t.r, t.c, t.value);
@@ -2773,28 +2779,93 @@ export class SheetController {
     }
   }
 
-  private async removeInVendorWorkbook(e: any, kind: 'row' | 'col') {
-    try {
-      const sid: string = e.params?.subUnitId ?? this.activeSheetId();
+  /** Handles the commands that change rows, columns or worksheets of a vendor's workbook. True = dealt with. */
+  private changeVendorWorkbook(id: string, params: any, cancel: (message?: string) => void): boolean {
+    const api = this.o.api;
+    const sid: string = params?.subUnitId ?? this.activeSheetId();
+    if (/^sheet\.command\.(remove-(row|col|sheet)-confirm|insert-(row|col)-(before|after)|insert-multi-(rows|cols)-\w+)$/.test(id)) {
+      // Univer's own "are you sure" step, and the commands that only work out the place: the change itself follows as one of those below.
+      return sid !== INDEX_SHEET_ID;
+    }
+    const what = /^sheet\.command\.(insert|remove)-(row|col)$/.exec(id);
+    if (what && api.addStructure && api.removeStructure && sid !== INDEX_SHEET_ID) {
+      cancel();
+      const kind = what[2] === 'row' ? 'row' : 'column';
       const sheet = this.sheetData(sid);
-      const range = e.params?.range ?? this.wb.getActiveSheet().getSelection()?.getActiveRange?.()?.getRange?.();
-      if (!range) return;
-      const from = kind === 'row' ? (range.startRow ?? 0) : (range.startColumn ?? 0);
-      const to = kind === 'row' ? (range.endRow ?? from) : (range.endColumn ?? from);
+      const idAt = (i: number): string | undefined => (kind === 'row' ? sheet.rowData?.[i]?.custom?.id : sheet.columnData?.[i]?.custom?.id) as string | undefined;
+      const range = params?.range ?? this.wb.getActiveSheet().getSelection()?.getActiveRange?.()?.getRange?.();
+      if (!range) return true;
+      const from: number = (kind === 'row' ? range.startRow : range.startColumn) ?? 0;
+      const last = kind === 'row' ? range.endRow : range.endColumn;
+      const to: number = Number.isFinite(last) && last >= from ? last : from; // one of them when the command does not say how many
+      const dbId = this.idMap.get(sid) ?? sid;
+      if (what[1] === 'insert') {
+        const afterId = from === 0 ? null : idAt(from - 1);
+        if (afterId === undefined) this.o.onNotice(`That is outside the table. Insert the ${kind} inside or directly after it.`);
+        else void this.structureChange('add', dbId, true, () => api.addStructure!(dbId, { kind, afterId, count: to - from + 1 }), `Added ${to - from + 1} ${kind}${to > from ? 's' : ''} to this vendor's workbook.`);
+        return true;
+      }
       const ids: string[] = [];
       for (let i = from; i <= to; i++) {
-        const id = kind === 'row' ? sheet.rowData?.[i]?.custom?.id : sheet.columnData?.[i]?.custom?.id;
-        if (id) ids.push(String(id));
+        const x = idAt(i);
+        if (x) ids.push(String(x));
       }
-      if (!ids.length) return this.o.onNotice('That is outside the table: nothing to remove.');
-      const what = `${ids.length} ${kind === 'row' ? 'row' : 'column'}${ids.length === 1 ? '' : 's'}`;
-      await this.flush();
-      await this.o.api.removeStructure!(this.idMap.get(sid) ?? sid, { columnIds: kind === 'col' ? ids : [], rowIds: kind === 'row' ? ids : [] });
-      this.o.onNotice(`Removed ${what} from this vendor's workbook.`);
-      this.o.onStructureChanged?.();
-    } catch (err) {
-      this.o.onNotice(`Could not remove: ${err instanceof Error ? err.message : 'something went wrong'}`);
+      if (!ids.length) this.o.onNotice('That is outside the table: nothing to remove.');
+      else void this.structureChange('remove', dbId, true, () => api.removeStructure!(dbId, { columnIds: kind === 'column' ? ids : [], rowIds: kind === 'row' ? ids : [] }), `Removed ${ids.length} ${kind}${ids.length === 1 ? '' : 's'} from this vendor's workbook.`);
+      return true;
     }
+    const tab = /^sheet\.command\.(insert-sheet|remove-sheet|set-worksheet-name)$/.exec(id)?.[1];
+    if (!tab || !api.vendorSheets) return false;
+    cancel();
+    if (tab === 'insert-sheet') {
+      let made = '';
+      void this.structureChange('add', () => made, false, async () => void (made = await api.vendorSheets!.add()), "Added a worksheet to this vendor's workbook.");
+      return true;
+    }
+    if (sid === INDEX_SHEET_ID) {
+      this.o.onNotice('The Index is made by the app and cannot be renamed or deleted.');
+      return true;
+    }
+    const dbId = this.idMap.get(sid) ?? sid;
+    if (tab === 'remove-sheet') {
+      const tabs = this.lastSheetOrder.filter((x) => x !== INDEX_SHEET_ID);
+      const at = tabs.indexOf(sid);
+      const next = tabs[at - 1] ?? tabs[at + 1];
+      void this.structureChange('remove', next, false, () => api.vendorSheets!.remove(dbId), "Deleted the worksheet from this vendor's workbook.");
+      return true;
+    }
+    const name = String(params?.name ?? '').trim();
+    if (name && name !== this.lastNames.get(sid)) void this.structureChange('rename', dbId, false, () => api.vendorSheets!.rename(dbId, name), "Renamed the worksheet in this vendor's workbook.");
+    return true;
+  }
+
+  private changingStructure = false;
+  private async structureChange(verb: 'add' | 'remove' | 'rename', open: string | (() => string) | undefined, recalculate: boolean, run: () => Promise<void>, done: string) {
+    if (this.changingStructure) return;
+    this.changingStructure = true;
+    try {
+      await this.flush();
+      if (this.hasUnsavedChanges()) throw new Error('your latest changes could not be saved first');
+      await run();
+      this.o.onNotice(done);
+      this.o.onStructureChanged?.(typeof open === 'function' ? open() : open, recalculate);
+    } catch (err) {
+      this.o.onNotice(`Could not ${verb}: ${err instanceof Error ? err.message : 'something went wrong'}`);
+    } finally {
+      this.changingStructure = false;
+    }
+  }
+
+  /** Works out every formula again (after rows / columns were added or removed); results that differ are saved like any other change. */
+  recalculate() {
+    setTimeout(() => {
+      if (this.destroyed) return;
+      try {
+        this.api.getFormula().executeCalculation();
+      } catch {
+        /* the values stay as they were saved */
+      }
+    }, Math.max(0, this.settleUntil - Date.now()) + 100);
   }
 
   /** Cells a value-changing command is about to touch (best effort for the commands Univer ships). */

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { fieldText } from '@/lib/table-filter';
+import { useTable } from '@/components/ui/use-table';
 import { Spinner } from '@/components/ui/Spinner';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage } from '@/lib/use-load';
@@ -12,6 +14,9 @@ import { parseEmailList } from '@shared/emails';
 
 const LABEL: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', SUBMITTED: 'Submitted', REOPENED: 'Reopened', ACCEPTED: 'Accepted', ACTIVE: 'Active', REVOKED: 'Revoked' };
 
+type Assigned = AssignmentOverview['assignments'][number];
+const submissionText = (a: Assigned) => (a.submission ? `Round ${a.submission.round}: ${LABEL[a.submission.status] ?? a.submission.status} · ${formatDate(a.submission.submittedAt)}` : 'Not submitted');
+
 /** Assign this master workbook to vendors (one independent workbook each) and follow every vendor's progress. */
 export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned }: { workbookId: string; readOnly: boolean; onClose: () => void; onAssigned: (message: string) => void }) {
   const [data, setData] = useState<AssignmentOverview | null>(null);
@@ -21,6 +26,16 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
   const [filter, setFilter] = useState('');
   const [colour, setColour] = useState<string>(DEFAULT_VENDOR_CHANGE_COLOUR);
 
+  const t = useTable<Assigned>('assignments', data?.assignments ?? [], [
+    { head: 'Vendor', sort: (a) => a.vendorName },
+    { head: 'Vendor workbook', sort: (a) => a.fileName },
+    { head: 'People who can open it', sort: (a) => a.users.map((u) => u.email).join(', '), text: (a) => a.users.map((u) => u.email).join(', ') || 'Nobody yet' },
+    { head: 'E-mail To / Cc', sort: (a) => [a.vendorContactEmail, ...a.ccEmails].filter(Boolean).join(', ') },
+    { head: 'Assignment', sort: (a) => LABEL[a.assignmentStatus] ?? a.assignmentStatus },
+    { head: 'Workbook status', sort: (a) => LABEL[a.workbookStatus] ?? a.workbookStatus },
+    { head: 'Submission', sort: submissionText },
+    { head: 'Last activity', sort: (a) => a.lastActivityAt, text: (a) => fieldText(a.lastActivityAt) || '—' },
+  ]);
   const load = () =>
     adminApi
       .getAssignments(workbookId)
@@ -124,22 +139,17 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
                   <p className="text-sm text-navy-500">No vendor has this workbook yet.</p>
                 ) : (
                   <div className="overflow-x-auto rounded-md border border-navy-100">
+                    {t.bar}
                     <table className="w-full text-left text-sm" data-testid="assignment-table">
                       <thead className="bg-navy-50 text-xs uppercase text-navy-500">
                         <tr>
-                          <th className="px-3 py-2">Vendor</th>
-                          <th className="px-3 py-2">Vendor workbook</th>
-                          <th className="px-3 py-2">People who can open it</th>
-                          <th className="px-3 py-2">E-mail To / Cc</th>
-                          <th className="px-3 py-2">Assignment</th>
-                          <th className="px-3 py-2">Workbook status</th>
-                          <th className="px-3 py-2">Submission</th>
-                          <th className="px-3 py-2">Last activity</th>
+                          {['Vendor', 'Vendor workbook', 'People who can open it', 'E-mail To / Cc', 'Assignment', 'Workbook status', 'Submission', 'Last activity'].map((h) => t.th(h, 'px-3 py-2'))}
                           <th className="px-3 py-2">Actions</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {data.assignments.map((a) => (
+                        {t.empty(9, '')}
+                        {t.items.map((g) => g.kind === 'group' ? t.headerRow(g, 9) : ((a) => (
                           <tr key={a.assignmentId} className="border-t border-navy-100" data-testid={`assignment-${a.vendorCode}`}>
                             <td className="px-3 py-2">
                               <span className="font-medium text-navy-900">{a.vendorName}</span> <span className="font-mono text-xs text-navy-500">{a.vendorCode}</span>
@@ -163,7 +173,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
                               <Badge tone={statusTone(a.workbookStatus)}>{LABEL[a.workbookStatus] ?? a.workbookStatus}</Badge>
                             </td>
                             <td className="px-3 py-2 text-xs text-navy-600">
-                              {a.submission ? `Round ${a.submission.round}: ${LABEL[a.submission.status] ?? a.submission.status} · ${formatDate(a.submission.submittedAt)}` : 'Not submitted'}
+                              {submissionText(a)}
                             </td>
                             <td className="px-3 py-2 text-xs text-navy-600">{a.lastActivityAt ? formatDate(a.lastActivityAt) : '—'}</td>
                             <td className="px-3 py-2">
@@ -184,7 +194,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
                               </div>
                             </td>
                           </tr>
-                        ))}
+                        ))(g.row))}
                       </tbody>
                     </table>
                   </div>

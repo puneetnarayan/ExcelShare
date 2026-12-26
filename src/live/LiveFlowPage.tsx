@@ -10,6 +10,7 @@ import { STAGES, STAGE_COLOUR, filterFlow, focusSelection, inStateText, stageSta
 import { usePageFilterText } from './page-filter-store';
 import { InHeader } from './header-slot';
 import { FlowStats } from './FlowStats';
+import { DropTip, stillInside, tipPlace, type TipPlace } from './DropTip';
 import { FlowTrain } from './FlowTrain';
 import { ExtraSheetsDialog } from './ExtraSheetsDialog';
 import { ErrorNote } from './ui';
@@ -57,20 +58,22 @@ function StatusBoard({ sel, onDropFile }: { sel: FlowSelection; onDropFile: (tar
   );
 }
 function Card2({ title, sub, since, fill, stroke, href, onFile }: { title: string; sub: string; since?: string; fill: string; stroke: string; href?: string; /** Vendor files: an Excel file dropped on the card (its worksheets can be added to that vendor's workbook). */ onFile?: (file: File) => void }) {
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState<TipPlace | null>(null);
   const isFiles = (e: DragEvent) => !!onFile && [...e.dataTransfer.types].includes('Files');
   const dropProps = onFile
     ? {
         onDragOver: (e: DragEvent) => {
           if (!isFiles(e)) return;
           e.preventDefault();
-          setOver(true);
+          if (!over) setOver(tipPlace(e.currentTarget as Element));
         },
-        onDragLeave: () => setOver(false),
+        onDragLeave: (e: DragEvent) => {
+          if (!stillInside(e as DragEvent<Element>)) setOver(null);
+        },
         onDrop: (e: DragEvent) => {
           if (!isFiles(e)) return;
           e.preventDefault();
-          setOver(false);
+          setOver(null);
           const f = e.dataTransfer.files?.[0];
           if (f) onFile(f);
         },
@@ -79,6 +82,7 @@ function Card2({ title, sub, since, fill, stroke, href, onFile }: { title: strin
   const dropCls = over ? ' outline outline-2 outline-offset-1 outline-navy-700' : '';
   const body = (
     <>
+      {over && <DropTip at={over} vendor={title} />}
       <p className="break-words text-xs font-extrabold text-navy-900 [overflow-wrap:anywhere]">{title}</p>
       <p className="break-words text-[11px] text-navy-600 [overflow-wrap:anywhere]">{sub}</p>
       {since && <p className="break-words text-[11px] font-semibold text-navy-700 [overflow-wrap:anywhere]" data-testid="card-since">{since}</p>}
@@ -168,7 +172,7 @@ export function LiveFlowPage() {
           </Card>
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
-            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint">Extra worksheets from a vendor: drag their Excel file onto that vendor&apos;s name in the diagram above, or onto its card below, then tick the worksheets to add at the end of that vendor&apos;s workbook.</p>
+            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint">Extra worksheets from a vendor: drag their Excel file onto that vendor&apos;s name in the diagram above, or onto its card below, then tick the new worksheets (those that workbook does not have yet) to add at the end of that vendor&apos;s workbook.</p>
             <div data-testid="flow-board"><StatusBoard sel={sel} onDropFile={(t, file) => setExtra({ ...t, file })} /></div>
           </Card>
         </div>

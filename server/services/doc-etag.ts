@@ -27,11 +27,12 @@ async function one(db: Database, query: ReturnType<typeof sql>): Promise<string 
   }
 }
 
-/** Seven values (MASTER_VALUES below; none of them can hold a '|'): what the master worksheet (and everything the Admin's master editor shows) is built from. */
+/** Rows / columns of version 0 were added to one vendor's workbook only: they are no change of the master.
+ * Seven values (MASTER_VALUES below; none of them can hold a '|'): what the master worksheet (and everything the Admin's master editor shows) is built from. */
 const masterPart = (sheetId: string | SQL) => sql`
   (select md5(coalesce(string_agg(s::text, ''), '')) from master_sheets s where s.id = ${sheetId}) as sheet,
-  (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_columns where sheet_id = ${sheetId}) as cols,
-  (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_rows where sheet_id = ${sheetId}) as rows,
+  (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_columns where sheet_id = ${sheetId} and introduced_version > 0) as cols,
+  (select concat_ws(':', count(*), coalesce(sum(position), 0), max(updated_at), max(archived_at)) from master_rows where sheet_id = ${sheetId} and introduced_version > 0) as rows,
   (select concat_ws(':', count(*), coalesce(sum(version), 0), max(updated_at)) from master_cells where sheet_id = ${sheetId}) as cells,
   (select md5(coalesce(string_agg(i::text, '' order by i.id), '')) from master_sheet_images i where i.master_sheet_id = ${sheetId}) as pics,
   (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.sheet_id = ${sheetId} and h.scope = 'MASTER') as hist,
@@ -51,7 +52,7 @@ export async function masterDocFingerprints(db: Database, masterWorkbookId: stri
   }
 }
 
-/** The same plus everything that makes up one vendor's copy (vendor workbook, assignment, answers, removals, submissions, history), and the Config settings and Admin accounts its dates and locked answers depend on. */
+/** The same plus everything that makes up one vendor's copy (vendor workbook, assignment, answers, removals and additions of the whole workbook because formulas can read its other worksheets, submissions, history), and the Config settings and Admin accounts its dates and locked answers depend on. */
 export async function vendorDocFingerprint(db: Database, vendorWorkbookId: string, masterSheetId: string): Promise<string | null> {
   return one(
     db,
@@ -61,7 +62,9 @@ export async function vendorDocFingerprint(db: Database, vendorWorkbookId: strin
       (select md5(coalesce(string_agg(v::text, ''), '')) from vendors v where v.id = (select vendor_id from vendor_workbooks where id = ${vendorWorkbookId})) as vendor,
       (select md5(coalesce(string_agg(vs::text, '' order by vs.id), '')) from vendor_sheets vs where vs.vendor_workbook_id = ${vendorWorkbookId} and vs.master_sheet_id = ${masterSheetId}) as vsheet,
       (select concat_ws(':', count(*), coalesce(sum(r.version), 0), max(r.updated_at)) from vendor_responses r join vendor_sheets vs on vs.id = r.vendor_sheet_id where vs.vendor_workbook_id = ${vendorWorkbookId} and vs.master_sheet_id = ${masterSheetId}) as resp,
-      (select concat_ws(':', count(*), max(created_at)) from vendor_workbook_removals where vendor_workbook_id = ${vendorWorkbookId} and master_sheet_id = ${masterSheetId}) as removals,
+      (select concat_ws(':', count(*), max(created_at)) from vendor_workbook_removals where vendor_workbook_id = ${vendorWorkbookId}) as removals,
+      (select concat_ws(':', count(*), max(seq)) from vendor_workbook_additions where vendor_workbook_id = ${vendorWorkbookId}) as additions,
+      (select md5(coalesce(string_agg(x.name, '|' order by x.id), '')) from vendor_sheets x where x.vendor_workbook_id = ${vendorWorkbookId} and x.name is not null) as names,
       (select md5(coalesce(string_agg(s::text, '' order by s.round_number), '')) from submissions s where s.vendor_workbook_id = ${vendorWorkbookId}) as subs,
       (select concat_ws(':', count(*), max(created_at)) from cell_change_history h where h.vendor_workbook_id = ${vendorWorkbookId} and h.sheet_id = ${masterSheetId}) as vhist,
       (select md5(coalesce(string_agg(a::text, '' order by a.key), '')) from app_settings a where a.key = 'app') as settings,

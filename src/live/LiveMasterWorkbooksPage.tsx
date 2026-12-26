@@ -11,7 +11,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
-import { PackageEmails, useConnections } from './AllottedEmails';
+import { PackageEmails, packageEmailText, useConnections } from './AllottedEmails';
 import { ToastRegion, useToasts } from './editor/toasts';
 import { ImportDialog } from './editor/ImportDialog';
 import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
@@ -151,7 +151,7 @@ export function LiveMasterWorkbooksPage() {
               ),
             },
             { header: 'Package', cell: (w) => `${w.categoryName} (${w.categoryCode})` },
-            { header: 'Allotted e-mails', sortable: false, cell: (w) => <PackageEmails report={connections} packageId={w.id} /> },
+            { header: 'Allotted e-mails', sort: (w) => packageEmailText(connections, w.id), cell: (w) => <PackageEmails report={connections} packageId={w.id} /> },
             { header: 'Sheets', cell: (w) => w.sheetCount },
             { header: 'Version', sort: (w) => w.currentVersion, cell: (w) => (w.currentVersion === 0 ? 'unpublished' : `v${w.currentVersion}`) },
             { header: 'Status', sort: (w) => w.status, cell: (w) => <Badge tone={statusTone(w.status)}>{w.status}</Badge> },

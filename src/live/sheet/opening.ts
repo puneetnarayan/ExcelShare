@@ -15,12 +15,14 @@ interface Listed extends LaterSheet {
   pictures?: boolean;
 }
 
-/** At once: the first worksheet, and those with pictures (the editor can only take pictures in while it opens). The rest later. */
-export function splitForOpening<T extends Listed>(sheets: readonly T[]): { now: T[]; later: LaterSheet[] } {
+/** At once: the worksheet to open on (`open`, otherwise the first), and those with pictures (the editor can only take pictures in while it opens). The rest later. */
+export function splitForOpening<T extends Listed>(sheets: readonly T[], open?: string): { now: T[]; later: LaterSheet[] } {
   const now: T[] = [];
   const later: LaterSheet[] = [];
+  const first = Math.max(0, sheets.findIndex((s) => s.id === open));
   sheets.forEach((s, i) => {
-    if (i === 0 || s.pictures !== false) now.push(s);
+    if (i === first) now.unshift(s); // the editor opens on the first one it is given
+    else if ( s.pictures !== false) now.push(s);
     else later.push({ id: s.id, name: s.name, ...(s.extra ? { extra: true } : {}) });
   });
   return { now, later };

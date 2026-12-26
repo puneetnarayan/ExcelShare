@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTabName } from '@/lib/tab-identity';
 import { useParams } from 'react-router-dom';
 import { Link } from '@/components/ui/AppLink';
@@ -27,6 +27,7 @@ const paletteOf = async (admin: boolean): Promise<Palette> => {
   const s = await ensureSettings();
   return { vendor: admin ? (s.hideAdminTints ? '#ffffff' : s.vendorColour) : s.hideVendorTints ? '#ffffff' : s.vendorColour, admin: admin ? (s.hideAdminTints ? '#ffffff' : s.adminColour) : s.hideAdminColumnTint ? '#ffffff' : s.adminColour, headVendor: s.vendorColour, headAdmin: s.adminColour };
 };
+import { blankSheetDocument } from './extra-sheet-document';
 import { useWorkbookActivity } from './use-workbook-activity';
 import { LazySheetEngine, splitForOpening, type EngineApi, type LaterSheet, type LoadedDocument } from './sheet';
 
@@ -55,19 +56,21 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   // The Admin opens a vendor's workbook through its own endpoints (no restrictions); the page and engine are the same.
   const vapi = admin ? adminVendorApi : vendorApi;
   const [reloadKey, setReloadKey] = useState(0);
+  // After rows, columns or worksheets were changed the workbook is loaded again, on the worksheet the Admin was in.
+  const openAt = useRef<{ sheet?: string; recalculate?: boolean } | null>(null);
   // One request for the workbook, used by the page and by the worksheets below (they used to ask for it twice).
   const detail = useMemo(() => {
     let asked: ReturnType<typeof vapi.get> | null = null;
     return { round: reloadKey, get: () => (asked ??= vapi.get(id)) };
   }, [id, reloadKey, vapi]);
   const wb = useLoad(() => detail.get(), [detail]);
-  useTabName(wb.data?.workbook.name);
+  useTabName(wb.data?.workbook.fileName);
   // Vendors only: the Admin's view is never tracked.
   useWorkbookActivity(id, !admin);
   const loaded = useLoad<Loaded>(async () => {
     // Only the first worksheet (and those with pictures) is loaded now; the others when their tab is opened. The requests go out together.
     const [{ workbook: w }, palette] = await Promise.all([detail.get(), paletteOf(admin)]);
-    const { now, later } = splitForOpening(w.sheets);
+    const { now, later } = splitForOpening(w.sheets, openAt.current?.sheet);
     const loadedNow = (await Promise.all(now.map((sheet) => vapi.document(id, sheet.id)))).map((r) => toLoaded(r.document, palette));
     return { docs: loadedNow.map((x) => x.doc), versions: Object.fromEntries(loadedNow.map((x) => [x.doc.sheetId, x.versions])), later, order: w.sheets.map((x) => x.id) };
   }, [detail]);
@@ -88,7 +91,21 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
 
   const engineApi = useMemo<EngineApi>(
     () => ({
-      ...(admin ? { removeStructure: async (sheetId: string, ids: { columnIds: string[]; rowIds: string[] }) => { await adminVendorApi.removeStructure(id, sheetId, ids); } } : {}),
+      ...(admin
+        ? {
+            removeStructure: async (sheetId: string, ids: { columnIds: string[]; rowIds: string[] }) => void (await adminVendorApi.removeStructure(id, sheetId, ids)),
+            addStructure: async (sheetId: string, add: { kind: 'row' | 'column'; afterId: string | null; count: number }) => void (await adminVendorApi.addStructure(id, sheetId, add)),
+            vendorSheets: {
+              add: async () => {
+                const made = await adminApi.createExtraSheet(id, 'Sheet');
+                await adminApi.saveSheetDocument(made.sheetId, blankSheetDocument());
+                return made.sheetId;
+              },
+              rename: async (sheetId: string, name: string) => void (await adminVendorApi.renameSheet(id, sheetId, name)),
+              remove: async (sheetId: string) => void (await adminVendorApi.removeSheet(id, sheetId)),
+            },
+          }
+        : {}),
       saveResponses: async (sheetId, edits, opts) => ({ versions: (await vapi.saveResponses(id, sheetId, { edits }, opts)).result.versions }),
       loadSheet: async (sheetId) => {
         const palette = await paletteOf(admin);
@@ -99,6 +116,12 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
   );
   const reload = useCallback(() => {
     setMissing(null);
+    openAt.current = null;
+    setReloadKey((k) => k + 1);
+  }, []);
+  const reopen = useCallback((sheet?: string, recalculate?: boolean) => {
+    setMissing(null);
+    openAt.current = { ...(sheet ? { sheet } : {}), ...(recalculate ? { recalculate } : {}) };
     setReloadKey((k) => k + 1);
   }, []);
 
@@ -242,7 +265,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
                     <p className="text-sm text-navy-700">
                       Vendor: <strong>{workbook.vendorName}</strong> <span className="font-mono text-xs">{workbook.vendorCode}</span>
                     </p>
-                    <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. Changes are saved only in this vendor&apos;s workbook, never in the master.</p>
+                    <p className="text-xs text-navy-500">You can edit every cell here, including cells locked or hidden for the vendor. You can also add or delete rows and columns (right-click a row number or column letter) and worksheets (the tabs below). All of it changes only this vendor&apos;s workbook, never the master or another vendor. Rows above and columns left of the frozen lines are added or deleted in the master workbook only.</p>
                     {workbook.masterWorkbookId && (
                       <Link to={`/admin/workbooks/${workbook.masterWorkbookId}`} className="block text-sm">
                         Open master workbook{workbook.masterWorkbookName ? `: ${workbook.masterWorkbookName}` : ''}
@@ -317,10 +340,13 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
               )
             }
             onReload={reload}
+            onStructure={reopen}
             onController={(c) => {
               setController(c);
               if (c) {
                 setEngineReady(reloadKey);
+                if (openAt.current?.recalculate) c.recalculate();
+                openAt.current = null;
                 loaded.clear();
               }
             }}
