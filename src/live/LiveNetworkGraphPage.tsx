@@ -17,6 +17,8 @@ const th = 'px-3 py-1.5';
 const td = 'px-3 py-1.5';
 /** Pastel yellow: the cell with the name of the file that was open. */
 const FILE_BG = '#fef9c3';
+/** The table lists only the newest pages opened; the graph and the summary cover the whole period. */
+const ROWS_SHOWN = 50;
 const who = (v: NetworkView) => (v.actor === 'vendor' ? 'Vendor' : v.actor === 'admin' ? 'Admin' : 'Not signed in');
 
 /** A round number at or above `v`, for the top of the vertical axis. */
@@ -34,7 +36,7 @@ export function LiveNetworkGraphPage() {
   const { data, error, loading } = useLoad(() => adminApi.networkEvents(days), [days]);
   const views = data?.views ?? [];
   const numbers = useMemo(() => tabNumbers(data?.tabs ?? []), [data]);
-  const rows = useMemo(() => (data?.views ?? []).map((v, i) => ({ v, n: i + 1 })).reverse(), [data]);
+  const rows = useMemo(() => (data?.views ?? []).map((v, i) => ({ v, n: i + 1 })).slice(-ROWS_SHOWN).reverse(), [data]);
   const t = useTable('network-graph', rows, [
     { head: 'No.', sort: (r) => r.n },
     { head: 'Opened', sort: (r) => r.v.at },
@@ -127,7 +129,7 @@ export function LiveNetworkGraphPage() {
               </div>
             )}
           </Card>
-          <Card title="The pages behind the graph (newest first)">
+          <Card title={`The pages behind the graph (newest first${views.length > ROWS_SHOWN ? `, last ${ROWS_SHOWN} of ${views.length}` : ''})`}>
             {t.bar}
             <table className="w-full text-left text-sm" data-testid="graph-table">
               <thead className="border-b border-navy-100 bg-navy-50/60 text-xs uppercase text-navy-600">
