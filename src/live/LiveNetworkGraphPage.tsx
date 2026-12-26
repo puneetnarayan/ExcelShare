@@ -17,7 +17,8 @@ const th = 'px-3 py-1.5';
 const td = 'px-3 py-1.5';
 /** Pastel yellow: the cell with the name of the file that was open. */
 const FILE_BG = '#fef9c3';
-/** The table lists only the newest pages opened; the graph and the summary cover the whole period. */
+/** The table and the graph show only the newest pages opened; the summary covers the whole period. */
+const BARS_SHOWN = 100;
 const ROWS_SHOWN = 50;
 const who = (v: NetworkView) => (v.actor === 'vendor' ? 'Vendor' : v.actor === 'admin' ? 'Admin' : 'Not signed in');
 
@@ -48,7 +49,9 @@ export function LiveNetworkGraphPage() {
     { head: 'KB read from Neon', sort: (r) => r.v.bytes, text: (r) => kbText(r.v.bytes) },
     { head: 'MB read from Neon', sort: (r) => r.v.bytes, text: (r) => mbText(r.v.bytes) },
   ]);
-  const max = Math.max(0, ...views.map((v) => v.bytes));
+  const bars = views.slice(-BARS_SHOWN);
+  const first = views.length - bars.length; // a bar keeps the number its page has in the table
+  const max = Math.max(0, ...bars.map((v) => v.bytes));
   const useMb = unit === 'mb' || (unit === 'auto' && max >= 1024 * 1024);
   const div = useMb ? 1024 * 1024 : 1024;
   const top = niceMax(max / div);
@@ -58,12 +61,12 @@ export function LiveNetworkGraphPage() {
   const left = 56;
   const H = 280;
   const plotH = H - 40;
-  const W = Math.max(640, left + views.length * (barW + gap) + 16);
+  const W = Math.max(640, left + bars.length * (barW + gap) + 16);
   const ticks = [0, 0.25, 0.5, 0.75, 1];
-  const step = Math.max(1, Math.ceil(views.length / 40));
+  const step = Math.max(1, Math.ceil(bars.length / 40));
   return (
     <>
-      <PageHeader title="Network graph (per page opened)" description="How much each page you open in the app makes the database send to the app, one bar for every page opened, oldest on the left." />
+      <PageHeader title="Network graph (per page opened)" description="How much each page you open in the app makes the database send to the app, one bar for every page opened (the last 100), oldest on the left." />
       <ErrorNote message={error} />
       {loading && !data && <Spinner label="Loading network graph" />}
       {data && (
@@ -93,7 +96,7 @@ export function LiveNetworkGraphPage() {
             </p>
             {!data.measuring && <p role="note" className="px-3 pb-3 text-sm text-amber-800" data-testid="graph-unmeasured">Counting has not started: the database update that creates the log table (migration 0021) has not been applied yet.</p>}
           </Card>
-          <Card title={`Each page opened (${label} read from Neon)`}>
+          <Card title={`Each page opened (${label} read from Neon${first > 0 ? `, last ${BARS_SHOWN} of ${views.length}` : ''})`}>
             {views.length === 0 ? (
               <p className="px-3 py-5 text-center text-sm text-navy-500">Nothing logged for this period yet.</p>
             ) : (
@@ -113,18 +116,18 @@ export function LiveNetworkGraphPage() {
                     );
                   })}
                   <text x={12} y={10 + plotH / 2} fontSize={11} fill="#475569" transform={`rotate(-90 12 ${10 + plotH / 2})`} textAnchor="middle">{label}</text>
-                  {views.map((v, i) => {
+                  {bars.map((v, i) => {
                     const h = Math.max(v.bytes > 0 ? 1 : 0, (v.bytes / div / top) * plotH);
                     const x = left + i * (barW + gap);
                     return (
                       <g key={`${v.tabId}|${v.viewId}`} data-testid="graph-bar">
-                        <title>{`${i + 1}. ${pageLabel(v.page)}${v.workbookName ? ` · ${v.workbookName}` : ''} · ${v.actor === 'vendor' ? 'Vendor' : 'Admin'} · ${tabName(numbers, v.tabId)} · ${formatDateTime(v.at)} · ${v.requests} requests · ${sizeText(v.bytes)}`}</title>
+                        <title>{`${first + i + 1}. ${pageLabel(v.page)}${v.workbookName ? ` · ${v.workbookName}` : ''} · ${v.actor === 'vendor' ? 'Vendor' : 'Admin'} · ${tabName(numbers, v.tabId)} · ${formatDateTime(v.at)} · ${v.requests} requests · ${sizeText(v.bytes)}`}</title>
                         <rect x={x} y={10 + plotH - h} width={barW} height={h} fill={v.actor === 'vendor' ? VENDOR : ADMIN} rx={2} />
-                        {i % step === 0 && <text x={x + barW / 2} y={H - 22} textAnchor="middle" fontSize={10} fill="#475569">{i + 1}</text>}
+                        {i % step === 0 && <text x={x + barW / 2} y={H - 22} textAnchor="middle" fontSize={10} fill="#475569">{first + i + 1}</text>}
                       </g>
                     );
                   })}
-                  <text x={left} y={H - 6} fontSize={11} fill="#475569">Page opened number (1 is the oldest shown)</text>
+                  <text x={left} y={H - 6} fontSize={11} fill="#475569">Page opened number ({first + 1} is the oldest shown)</text>
                 </svg>
               </div>
             )}
