@@ -85,11 +85,11 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
       return n;
     });
 
-  async function setPeople(assignmentId: string, userIds: string[]) {
+  async function setPeople({ assignmentId, vendorName }: Assigned, userIds: string[]) {
     setError(null);
     try {
-      await adminApi.setAssignmentUsers(assignmentId, userIds);
-      setFlash('Access updated');
+      const r = await adminApi.setAssignmentUsers(assignmentId, userIds);
+      setFlash(r.assignmentStatus === 'REVOKED' ? `${vendorName} is no longer assigned. The workbook and its entries are kept; choose a person below to assign it again.` : 'Access updated');
       await load();
     } catch (e) {
       setError(errorMessage(e));
@@ -122,7 +122,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
         <div className="flex items-center justify-between border-b border-navy-100 px-3 py-1.5">
           <div>
             <h2 className="text-base font-semibold text-navy-900">Assign vendors</h2>
-            {data && <p className="text-xs text-navy-500">Pick the people (e-mails) who get this workbook; use Remove next to an e-mail to take their access away. Each vendor has one workbook, named {data.categoryCode}_&lt;vendor code&gt;, and only the people you allot can open it.</p>}
+            {data && <p className="text-xs text-navy-500">Pick the people (e-mails) who get this workbook; use Remove next to an e-mail to take their access away; removing the last person un-assigns the vendor. Each vendor has one workbook, named {data.categoryCode}_&lt;vendor code&gt;, and only the people you allot can open it.</p>}
           </div>
           <button type="button" aria-label="Close" className="rounded px-2 py-0.5 text-xl leading-none text-navy-600 hover:bg-orange-100" onClick={onClose}>
             ×
@@ -135,6 +135,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
             <>
               <section aria-label="Assigned vendors">
                 <h3 className="mb-2 text-sm font-semibold text-navy-900">Assigned vendors ({data.assignments.length})</h3>
+                {flash && <p role="status" className="mb-2 text-xs text-emerald-700">{flash}</p>}
                 {data.assignments.length === 0 ? (
                   <p className="text-sm text-navy-500">No vendor has this workbook yet.</p>
                 ) : (
@@ -160,7 +161,7 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
                                 row={a}
                                 vendorUsers={(data.vendors.find((v) => v.id === a.vendorId)?.users ?? []).filter((u) => u.isActive)}
                                 disabled={readOnly}
-                                onChange={(ids) => void setPeople(a.assignmentId, ids)}
+                                onChange={(ids) => void setPeople(a, ids)}
                               />
                             </td>
                             <td className="px-3 py-2">
@@ -213,7 +214,6 @@ export function AssignVendorsDialog({ workbookId, readOnly, onClose, onAssigned 
                       className="h-8 w-72 rounded-md border border-navy-200 px-2 text-sm"
                     />
                   </div>
-                  {flash && <p role="status" className="mb-2 text-xs text-emerald-700">{flash}</p>}
                   {groups.length === 0 ? (
                     <p className="text-sm text-navy-500">{filter ? 'No vendor or e-mail matches.' : 'There are no active vendors in this department yet.'}</p>
                   ) : (

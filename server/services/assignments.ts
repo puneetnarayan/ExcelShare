@@ -109,7 +109,8 @@ export async function getAssignments(db: Database, masterId: string): Promise<As
     .from(vendorAssignments)
     .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
     .innerJoin(vendorWorkbooks, eq(vendorWorkbooks.assignmentId, vendorAssignments.id))
-    .where(eq(vendorAssignments.masterWorkbookId, masterId))
+    // A vendor that was un-assigned is not listed; it is offered again in the list of people to choose.
+    .where(and(eq(vendorAssignments.masterWorkbookId, masterId), eq(vendorAssignments.status, 'ACTIVE')))
     .orderBy(asc(vendors.code));
   const rows = await orUntilMigrated(
     () => rowsWith(vendorAssignments.ccEmails, vendorAssignments.changeColour),
@@ -249,6 +250,8 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
             .returning();
         }
         const grants = members.filter((m) => m.vendorId === vendor.id);
+        // Assigned again after a removal: only the people picked now get access, not those who had it before.
+        if (outcome === 'reactivated' && grants.length) await tx.delete(vendorWorkbookUsers).where(eq(vendorWorkbookUsers.vendorWorkbookId, wb!.id));
         let granted = 0;
         if (grants.length) {
           const added = await tx
@@ -398,8 +401,12 @@ export async function setAssignmentCc(db: Database, assignmentId: string, ccEmai
   return { ccEmails: unique };
 }
 
-/** Replaces who may open one vendor workbook (by assignment). Only active accounts of that vendor can be listed; an empty list locks every vendor user out. Audited. */
-export async function setAssignmentUsers(db: Database, assignmentId: string, userIds: string[], actor: SessionUser, meta: AuditMeta): Promise<{ users: AssignableUser[] }> {
+/**
+ * Replaces who may open one vendor workbook (by assignment). Only active accounts of that vendor can be listed. Audited.
+ * Removing the last person un-assigns the vendor (as revokeAssignment does: the workbook and its data are kept); adding a person to an
+ * un-assigned vendor assigns it again.
+ */
+export async function setAssignmentUsers(db: Database, assignmentId: string, userIds: string[], actor: SessionUser, meta: AuditMeta): Promise<{ users: AssignableUser[]; assignmentStatus: 'ACTIVE' | 'REVOKED' }> {
   const wanted = [...new Set(userIds)];
   const [wb] = await db
     .select({ id: vendorWorkbooks.id, code: vendorWorkbooks.code, vendorId: vendorWorkbooks.vendorId, masterWorkbookId: vendorWorkbooks.masterWorkbookId })
@@ -420,8 +427,16 @@ export async function setAssignmentUsers(db: Database, assignmentId: string, use
   const before = new Set((await db.select({ u: vendorWorkbookUsers.userId }).from(vendorWorkbookUsers).where(eq(vendorWorkbookUsers.vendorWorkbookId, wb.id))).map((r) => r.u));
   const disabled = members.filter((m) => !m.isActive && !before.has(m.userId));
   if (disabled.length) throw validationFailed([{ path: 'userIds', message: `These users are deactivated: ${disabled.map((m) => m.email).join(', ')}` }]);
+  const wasRevoked = (await assignmentFlags(db, assignmentId)).revoked;
   await db.transaction(async (tx) => {
     await tx.delete(vendorWorkbookUsers).where(eq(vendorWorkbookUsers.vendorWorkbookId, wb.id));
+    if (!wanted.length) await revokeAssignment(tx, assignmentId, actor, meta);
+    else if (wasRevoked) {
+      await tx
+        .update(vendorAssignments)
+        .set({ status: 'ACTIVE', revokedAt: null, revokedBy: null, assignedBy: actor.id, assignedAt: new Date(), updatedAt: new Date() })
+        .where(eq(vendorAssignments.id, assignmentId));
+    }
     if (wanted.length) await tx.insert(vendorWorkbookUsers).values(wanted.map((userId) => ({ vendorWorkbookId: wb.id, userId, assignedBy: actor.id })));
   });
   const now = new Set(wanted);
@@ -441,7 +456,7 @@ export async function setAssignmentUsers(db: Database, assignmentId: string, use
       ...meta,
     });
   }
-  return { users: (await usersOfWorkbooks(db, [wb.id])).get(wb.id) ?? [] };
+  return { users: (await usersOfWorkbooks(db, [wb.id])).get(wb.id) ?? [], assignmentStatus: wanted.length ? 'ACTIVE' : 'REVOKED' };
 }
 
 async function loadAssignmentForChange(db: Database, assignmentId: string) {

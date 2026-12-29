@@ -127,6 +127,32 @@ describe('workbooks are allotted to individual e-mails', () => {
     expect((await call('GET', `/api/vendor/workbooks/${wbId}`, neha.cookie)).status).toBe(404);
   });
 
+  it('removing the last person un-assigns the vendor: gone from the list and from Flow, data kept, and it can be assigned again', async () => {
+    const list = async () => (await call('GET', `/api/admin/master-workbooks/${masterId}/assignments`, adminCookie)).body;
+    const flow = async () => (await call('GET', '/api/admin/reports/flow', adminCookie)).body.files.find((f: any) => f.assignmentId === assignmentId);
+    const put = (userIds: string[]) => call('PUT', `/api/admin/assignments/${assignmentId}/users`, adminCookie, { userIds });
+
+    expect((await put([neha.id])).body.assignmentStatus).toBe('ACTIVE');
+    expect((await list()).assignments.map((a: any) => a.assignmentId)).toContain(assignmentId);
+    expect((await flow()).assignmentStatus).toBe('ACTIVE');
+
+    expect((await put([])).body.assignmentStatus).toBe('REVOKED');
+    const off = await list();
+    expect(off.assignments.map((a: any) => a.assignmentId)).not.toContain(assignmentId);
+    expect(off.vendors.find((v: any) => v.code === 'ABB').assigned).toBe(false);
+    expect((await flow()).assignmentStatus).toBe('REVOKED'); // the Flow page shows ACTIVE ones only
+    expect(await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.id, wbId))).toHaveLength(1);
+
+    // Removed with the vendor's bin while Ravi still had access, then assigned to Neha only: Ravi does not come back.
+    await put([ravi.id]);
+    expect((await call('DELETE', `/api/admin/assignments/${assignmentId}`, adminCookie, {})).status).toBe(200);
+    const again = await call('POST', `/api/admin/master-workbooks/${masterId}/assignments`, adminCookie, { vendorIds: [basics.abb.id], userIds: [neha.id] });
+    expect(again.body.results[0].outcome).toBe('reactivated');
+    expect(again.body.assignments.find((a: any) => a.assignmentId === assignmentId).users.map((u: any) => u.email)).toEqual(['neha@abb.example.test']);
+    expect((await call('GET', `/api/vendor/workbooks/${wbId}`, neha.cookie)).status).toBe(200);
+    expect((await call('GET', `/api/vendor/workbooks/${wbId}`, ravi.cookie)).status).toBe(404);
+  });
+
   it('only an Admin can change access, only for the vendor’s own users, and it is audited', async () => {
     expect((await call('PUT', `/api/admin/assignments/${assignmentId}/users`, ravi.cookie, { userIds: [ravi.id] })).status).toBe(403);
     expect((await call('PUT', `/api/admin/assignments/${assignmentId}/users`, adminCookie, { userIds: [basics.siemensUser.id] })).status).toBe(422);

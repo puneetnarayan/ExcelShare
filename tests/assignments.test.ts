@@ -406,8 +406,8 @@ describe('Admin freezes or removes one vendor of a master workbook', () => {
     expect((await admin(`/api/admin/assignments/${a.assignmentId}`, 'DELETE', {})).status).toBe(200);
     expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).status).toBe(404);
     expect(((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).some((w) => w.code === 'BHQ_RMV_ABB')).toBe(false);
-    const after = (await ok(admin(`/api/admin/master-workbooks/${m.id}/assignments`))).assignments[0];
-    expect(after.assignmentStatus).toBe('REVOKED');
+    expect((await ok(admin(`/api/admin/master-workbooks/${m.id}/assignments`))).assignments).toEqual([]); // no longer listed as assigned
+    expect((await db.select().from(s.vendorAssignments).where(eq(s.vendorAssignments.id, a.assignmentId)))[0]!.status).toBe('REVOKED');
     expect((await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.id, wb.id))).length).toBe(1); // kept
 
     await ok(assign(m.id, [abbId]));
