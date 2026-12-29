@@ -6,6 +6,7 @@ import { RequireRole, homePathFor } from '@/auth/RequireRole';
 import { LiveShell } from '@/live/LiveShell';
 import { Spinner } from '@/components/ui/Spinner';
 import { LoginPage } from '@/pages/LoginPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { ADMIN_PAGES, VENDOR_PAGES, type PageRoute } from '@/live/pages';
 import { ChangePasswordPage } from '@/live/ChangePasswordPage';
@@ -32,6 +33,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       {SetupPage && (
         <Route
           path="/setup"

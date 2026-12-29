@@ -34,6 +34,7 @@ async function login(email: string, password: string) {
 }
 
 beforeAll(async () => {
+  process.env.VENDOR_MAIL = 'on'; // mail to vendors is off by default (tests/password-reset.test.ts); here it is tested
   t = await createTestDb();
   db = t.db;
   openDb = t.openDb;
@@ -44,6 +45,7 @@ beforeAll(async () => {
   abbCookie = await login('user@abb.example.test', VENDOR_PASSWORD);
 });
 afterAll(async () => {
+  delete process.env.VENDOR_MAIL;
   setEmailTransportForTests(undefined);
   await t.close();
 });

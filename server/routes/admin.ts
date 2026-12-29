@@ -1,4 +1,5 @@
-import { setPasswordSchema } from '../../shared/schemas/auth.js';
+import { forgotPasswordSchema, resetPasswordSchema, setPasswordSchema } from '../../shared/schemas/auth.js';
+import { requestPasswordReset, resetPasswordWithToken } from '../services/password-reset.js';
 import { emailConfigured, sendPasswordEmail } from '../services/notifications.js';
 import { forbidden } from '../http/errors.js';
 import { isSuperAdmin } from '../../shared/schemas/auth.js';
@@ -277,7 +278,7 @@ const userSetPassword = defineRoute({
     body: setPasswordSchema,
     handler: async (c) => {
       const r = await resetVendorUserPassword(c.db, idParam(c.params), c.auth.user, meta(c), c.body.password);
-      const mail = c.body.sendEmail ? await sendPasswordEmail({ to: r.user.email, name: r.user.displayName, password: r.temporaryPassword }) : null;
+      const mail = c.body.sendEmail ? await sendPasswordEmail(c.db, { to: r.user.email, name: r.user.displayName, password: r.temporaryPassword }) : null;
       return secretResponse(200, { user: r.user, password: r.temporaryPassword, email: mail });
     },
   }),
@@ -411,6 +412,29 @@ const cronRoute = defineRoute({
       const want = Buffer.from(`Bearer ${secret}`);
       if (given.length !== want.length || !timingSafeEqual(given, want)) return json(401, { error: { code: 'unauthorized', message: 'Unauthorized' } });
       return { ok: true, ...(await runScheduledJob(db)) };
+    },
+  }),
+});
+
+/**
+ * "Forgot password?" for Admin accounts. Public (nobody is signed in yet); it lives in this function because the plan limits the
+ * number of functions. POST asks for the link, PUT sets the new password with it.
+ */
+const passwordResetRoute = defineRoute({
+  POST: endpoint({
+    policy: 'public',
+    body: forgotPasswordSchema,
+    handler: async ({ db, body, ipAddress, userAgent, requestId }) => {
+      await requestPasswordReset(db, body.email, { ipAddress, userAgent, requestId });
+      return { ok: true };
+    },
+  }),
+  PUT: endpoint({
+    policy: 'public',
+    body: resetPasswordSchema,
+    handler: async ({ db, body, ipAddress, userAgent, requestId }) => {
+      await resetPasswordWithToken(db, body.token, body.newPassword, { ipAddress, userAgent, requestId });
+      return { ok: true };
     },
   }),
 });
@@ -868,7 +892,7 @@ const departmentAdminSetPassword = defineRoute({
     body: setPasswordSchema,
     handler: async (c) => {
       const r = await resetDepartmentAdminPassword(c.db, idParam(c.params), c.auth.user, meta(c), c.body.password);
-      const mail = c.body.sendEmail ? await sendPasswordEmail({ to: r.user.email, name: r.user.displayName, password: r.temporaryPassword }) : null;
+      const mail = c.body.sendEmail ? await sendPasswordEmail(c.db, { to: r.user.email, name: r.user.displayName, password: r.temporaryPassword }) : null;
       return secretResponse(200, { user: r.user, password: r.temporaryPassword, email: mail });
     },
   }),
@@ -913,6 +937,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/vendor-workbooks/:id/reminder', route: reminderRoute },
   { pattern: '/api/admin/notifications/test', route: testEmailRoute },
   { pattern: '/api/admin/cron/notifications', route: cronRoute },
+  { pattern: '/api/admin/password-reset', route: passwordResetRoute },
   { pattern: '/api/admin/comparison', route: comparisonOverviewRoute },
   { pattern: '/api/admin/comparison/:id', route: comparisonRoute },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },

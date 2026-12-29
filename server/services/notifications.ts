@@ -13,10 +13,11 @@ import { notificationLog, users, vendorWorkbooks, vendors } from '../db/schema/i
  *    the same event can never produce two e-mails, even with concurrent requests or retried cron runs.
  *  - Sending NEVER throws into the caller: a vendor's save/submit/heartbeat must not fail because an
  *    e-mail could not be sent. Failures are logged and retried by the scheduled job.
- *  - Recipients are only the Admin account(s) (or NOTIFICATION_ADMIN_EMAIL when set); never vendors.
+ *  - Recipients are only the Admin account(s) (or NOTIFICATION_ADMIN_EMAIL when set). Mail to anyone else (vendors) is switched off
+ *    until VENDOR_MAIL=on is set in the environment: see `vendorMailOn`.
  */
 
-export const SENDER = 'BHQ Vendor Portal <onboarding@resend.dev>';
+export const SENDER = 'BHQ Vendor Portal <no-reply@pnapp.in>';
 const RESEND_URL = 'https://api.resend.com/emails';
 export const MAX_ATTEMPTS = 5;
 /** A PENDING row older than this means the function died between "claimed" and "sent". */
@@ -90,6 +91,17 @@ export async function resolveRecipients(db: Database, env: NodeJS.ProcessEnv = p
     ? override.split(/[,;]/).map((s) => s.trim()).filter(Boolean)
     : (await db.select({ email: users.email }).from(users).where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true), departmentId ? or(isNull(users.departmentId), eq(users.departmentId, departmentId)) : undefined))).map((r) => r.email);
   return [...new Set(list.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e));
+}
+
+/** Mail to vendors is off for now (the user's decision). Setting VENDOR_MAIL=on in the hosting environment switches it on. */
+export const vendorMailOn = (env: NodeJS.ProcessEnv = process.env): boolean => env.VENDOR_MAIL?.trim().toLowerCase() === 'on';
+export const VENDOR_MAIL_OFF = 'E-mail to vendors is switched off, so nothing was sent. Only administrators receive mail.';
+/** While mail to vendors is off: only the addresses that belong to an active Admin account (or the configured Admin address). */
+async function permitted(db: Database, addresses: string[], env: NodeJS.ProcessEnv): Promise<string[]> {
+  if (!addresses.length || vendorMailOn(env)) return addresses;
+  const admins = (await db.select({ email: users.email }).from(users).where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true)))).map((r) => r.email.toLowerCase());
+  const extra = (env.NOTIFICATION_ADMIN_EMAIL ?? '').split(/[,;]/).map((x) => x.trim().toLowerCase());
+  return addresses.filter((a) => admins.includes(a) || extra.includes(a));
 }
 
 export const escapeHtml = (s: string) =>
@@ -262,10 +274,13 @@ export async function sendDirect(
   m: { dedupeKey: string; type: string; subject: string; heading: string; facts: [string, string][]; note?: string; to: string[]; cc: string[]; attachments?: { filename: string; content: Buffer }[]; vendorWorkbookId: string; href?: string; hrefLabel?: string },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ result: NotifyResult; to: string[]; cc: string[]; error?: string }> {
-  const to = [...new Set(m.to.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e));
-  const cc = [...new Set(m.cc.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e) && !to.includes(e));
+  const wanted = [...new Set(m.to.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e));
+  let to = wanted;
+  let cc = [...new Set(m.cc.map((e) => e.toLowerCase()))].filter((e) => !UNDELIVERABLE.test(e) && !to.includes(e));
   const msg = render({ ...m, type: 'TEST' }, env);
   try {
+    to = await permitted(db, wanted, env);
+    cc = await permitted(db, cc, env);
     const [claimed] = await db
       .insert(notificationLog)
       .values({ dedupeKey: m.dedupeKey, type: m.type, vendorWorkbookId: m.vendorWorkbookId, subject: msg.subject, html: msg.html, text: msg.text })
@@ -278,6 +293,10 @@ export async function sendDirect(
     if (!transport) {
       await finish('SKIPPED', 'RESEND_API_KEY is not configured');
       return { result: 'skipped', to, cc, error: 'E-mail is not configured on the server' };
+    }
+    if (!to.length && wanted.length) {
+      await finish('SKIPPED', VENDOR_MAIL_OFF);
+      return { result: 'skipped', to, cc, error: VENDOR_MAIL_OFF };
     }
     if (!to.length) {
       await finish('SKIPPED', 'No deliverable To address');
@@ -310,6 +329,7 @@ export const emailConfigured = (env: NodeJS.ProcessEnv = process.env): boolean =
  * mail itself. Never throws; the outcome is returned so the Admin can see whether it went out.
  */
 export async function sendPasswordEmail(
+  db: Database,
   m: { to: string; name: string; password: string },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ result: 'sent' | 'skipped' | 'failed'; note?: string }> {
@@ -317,6 +337,7 @@ export async function sendPasswordEmail(
   if (!transport) return { result: 'skipped', note: 'E-mail is not configured on the server.' };
   const to = m.to.toLowerCase();
   if (UNDELIVERABLE.test(to)) return { result: 'skipped', note: 'That is a test / reserved address, so nothing was sent.' };
+  if (!(await permitted(db, [to], env)).length) return { result: 'skipped', note: VENDOR_MAIL_OFF };
   const base = appBaseUrl(env);
   const text = `Hello ${m.name},\n\nThe administrator has set a password for your BHQ Vendor Portal account.\n\nPassword: ${m.password}\n${base ? `Sign in: ${base}/login\n` : ''}\nAfter you sign in you can keep this password or choose your own.`;
   const html = `<p>Hello ${escapeHtml(m.name)},</p><p>The administrator has set a password for your BHQ Vendor Portal account.</p><p>Password: <strong style="font-family:monospace">${escapeHtml(m.password)}</strong></p>${base ? `<p><a href="${escapeHtml(base)}/login">Sign in</a></p>` : ''}<p>After you sign in you can keep this password or choose your own.</p>`;
@@ -329,4 +350,28 @@ export async function sendPasswordEmail(
     log('error', 'password e-mail failed', { error: message });
     return { result: 'failed', note: message };
   }
+}
+
+/**
+ * Mails the link for choosing a new password. Like the password mail it is NOT written to `notification_log`, because the
+ * link itself is a secret. Throws when the provider refuses it (the caller records that).
+ */
+export async function sendPasswordResetLink(m: { to: string; name: string; link: string; minutes: number }, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const to = m.to.toLowerCase();
+  const transport = getTransport(env);
+  if (!transport || UNDELIVERABLE.test(to)) return;
+  const msg = render(
+    {
+      dedupeKey: '',
+      type: 'TEST',
+      subject: 'Reset your BHQ Vendor Portal password',
+      heading: 'Reset your password',
+      facts: [['Account', to], ['Link works for', `${m.minutes} minutes, once`]],
+      note: `Hello ${m.name}, press the button to choose a new password. If you did not ask for this, ignore this mail: your password stays as it is.`,
+      href: m.link,
+      hrefLabel: 'Choose a new password',
+    },
+    env,
+  );
+  await transport.send({ to: [to], ...msg, idempotencyKey: `reset-${randomUUID()}` });
 }

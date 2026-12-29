@@ -13,6 +13,7 @@ interface Identity {
 /** First match wins, so the specific paths come before the general ones. */
 const ROUTES: [RegExp, Identity][] = [
   [/^\/login/, { title: 'Sign in', icon: '🔑' }],
+  [/^\/reset-password/, { title: 'Reset password', icon: '🔒' }],
   [/^\/setup/, { title: 'Setup', icon: '🛠️' }],
   [/^\/change-password/, { title: 'Change password', icon: '🔒' }],
   [/^\/admin\/?$/, { title: 'Dashboard', icon: '🏠' }],

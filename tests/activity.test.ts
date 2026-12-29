@@ -312,7 +312,7 @@ describe('Phase 9 - e-mail delivery, errors and dedupe', () => {
     expect(headers.Authorization).toBe('Bearer re_test_SECRET');
     expect(headers['Idempotency-Key']).toBe('k1');
     const body = JSON.parse(String(calls[0]!.init.body));
-    expect(body.from).toContain('onboarding@resend.dev');
+    expect(body.from).toContain('no-reply@pnapp.in');
     expect(body.to).toEqual(['a@b.co']);
     expect(String(calls[0]!.init.body)).not.toContain('SECRET');
     const bad = resendTransport('re_test_SECRET', (async () => new Response(JSON.stringify({ name: 'validation_error', message: 'Invalid `to` field' }), { status: 422 })) as unknown as typeof fetch);

@@ -6,6 +6,8 @@ import { useAuth } from '@/auth/AuthContext';
 import { homePathFor } from '@/auth/RequireRole';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
+import { PasswordField } from '@/components/ui/PasswordField';
+import { ForgotPasswordForm } from './ForgotPasswordForm';
 import { Spinner } from '@/components/ui/Spinner';
 import { DEMO_ENABLED } from '@/demo/availability';
 
@@ -27,6 +29,7 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
 
   if (state.status === 'loading') return <Spinner label="Checking session" fullScreen />;
   if (state.status === 'authenticated') return <Navigate to={homePathFor(state.user.role)} replace />;
@@ -62,18 +65,21 @@ export function LoginPage() {
           <h1 className="text-xl font-semibold tracking-tight text-white">BHQ Vendor Management</h1>
           <p className="mt-1 text-sm text-navy-200">JSW Steel · Sign in to continue</p>
         </div>
-        <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-xl border border-white/20 bg-white p-6 shadow-2xl">
+        {forgot ? <ForgotPasswordForm initialEmail={email} onBack={() => setForgot(false)} /> : <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-xl border border-white/20 bg-white p-6 shadow-2xl">
           {formError && (
             <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
               {formError}
             </p>
           )}
           <Field label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} error={fieldErrors.email} disabled={busy} />
-          <Field label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fieldErrors.password} disabled={busy} />
+          <PasswordField label="Password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fieldErrors.password} disabled={busy} />
           <Button type="submit" className="w-full" disabled={busy}>
             {busy ? 'Signing in…' : 'Sign in'}
           </Button>
-        </form>
+          <Button type="button" variant="secondary" icon={false} className="w-full" data-testid="forgot-password" disabled={busy} onClick={() => setForgot(true)}>
+            Forgot password?
+          </Button>
+        </form>}
         {DEMO_ENABLED && (
           <div className="mt-4 rounded-xl border border-dashed border-white/30 bg-white/95 p-4 text-center">
             <Link

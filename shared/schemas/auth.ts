@@ -51,3 +51,8 @@ export const setPasswordSchema = z.object({
   sendEmail: z.boolean().optional(),
 });
 export type SetPasswordInput = z.infer<typeof setPasswordSchema>;
+
+/** "Forgot password?": asks for a reset link. */
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+/** Sets a new password with the link that was mailed. */
+export const resetPasswordSchema = z.object({ token: z.string().min(1).max(300), newPassword: newPasswordSchema });

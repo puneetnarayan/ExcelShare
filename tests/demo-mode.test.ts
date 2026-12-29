@@ -140,7 +140,7 @@ describe('demo frontend code cannot reach the network, storage or auth', () => {
   it('keeps the API client confined to the auth provider and the live (Neon-backed) modules', () => {
     const importers = walk('src').filter((f) => /\.(ts|tsx)$/.test(f) && /from ['"]@\/lib\/api['"]/.test(read(f)));
     expect(importers).toContain('src/auth/AuthContext.tsx');
-    expect(importers.every((f) => f === 'src/auth/AuthContext.tsx' || f === 'src/pages/LoginPage.tsx' || LIVE_API_IMPORTERS.test(f))).toBe(true);
+    expect(importers.every((f) => f === 'src/auth/AuthContext.tsx' || ['src/pages/LoginPage.tsx', 'src/pages/ForgotPasswordForm.tsx', 'src/pages/ResetPasswordPage.tsx'].includes(f) || LIVE_API_IMPORTERS.test(f))).toBe(true);
   });
 
   it('demo files never import auth state or create a user/session', () => {

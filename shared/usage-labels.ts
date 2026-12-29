@@ -75,6 +75,7 @@ const LABELS: ReadonlyArray<readonly [string, RegExp, string]> = [
   ['GET', /^\/api\/vendor\/settings$/, 'App settings'],
   ['GET', /^\/api\/vendor\/images\//, 'Picture download'],
   ['GET', /^\/api\/health\/db$/, 'Database status (status bar)'],
+  ['*', /^\/api\/admin\/password-reset$/, 'Forgot password'],
   ['*', /^\/api\/auth\//, 'Sign-in / session'],
 ];
 export const usageLabel = (method: string, route: string): string => LABELS.find(([m, re]) => (m === '*' || m === method) && re.test(route))?.[2] ?? route;
