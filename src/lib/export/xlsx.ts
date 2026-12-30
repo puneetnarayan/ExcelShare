@@ -181,6 +181,13 @@ export const columnLetters = (n: number): string => {
   return s;
 };
 
+/** What Excel stores for a password (ExcelJS works it out on a worksheet that is not part of the file). */
+async function passwordHash(ws: ExcelJSType.Worksheet, password: string): Promise<ExcelProtection> {
+  await ws.protect(password, {});
+  const { algorithmName, saltValue, spinCount, hashValue } = (ws as unknown as { sheetProtection: ExcelProtection }).sheetProtection;
+  return { algorithmName, saltValue, spinCount, hashValue };
+}
+
 export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOptions): Promise<ArrayBuffer> {
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
@@ -191,14 +198,16 @@ export async function buildWorkbookXlsx(data: WorkbookExport, options: ExportOpt
   const allNames = excelSheetNames([...(options.index ? [INDEX_SHEET] : []), ...data.sheets.map((s) => s.name), ...info, ...(options.embedIds ? [BHQ_SHEET] : [])]);
   const indexName = options.index ? allNames[0]! : null;
   const names = options.index ? allNames.slice(1) : allNames;
-  if (indexName) writeIndexSheet(wb.addWorksheet(indexName), data.sheets, names, options.protect?.hash, options.protect?.password);
+  // Working out the hash of a password takes a moment, so it is done once per file and not again for every worksheet.
+  const hash = options.protect?.hash ?? (options.protect?.password ? await passwordHash(new ExcelJS.Workbook().addWorksheet('x'), options.protect.password) : undefined);
+  if (indexName) writeIndexSheet(wb.addWorksheet(indexName), data.sheets, names, hash);
   const pictureIds = new Map<string, number>();
   for (const [i, sh] of data.sheets.entries()) {
     const ws = wb.addWorksheet(names[i]!);
     writeSheet(ws, sh);
     if (sh.images?.length) await addWorksheetPictures(wb, ws, sh.images, pictureIds);
     polishSheet(ws, !!(options.protect || options.embedIds)); // the widths of the view are kept; a vendor workbook file is widened to fit its text
-    if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, options.protect.hash, options.protect.password);
+    if (options.protect) await protectSheet(ws, sh, options.protect.canEdit, hash);
   }
   if (options.infoSheet) {
     const ws = wb.addWorksheet(names[data.sheets.length]!);
@@ -220,7 +229,7 @@ const sheetLink = (name: string): string => `#'${name.replace(/'/g, "''")}'!A1`;
 /** What kind of worksheet it is: one of the master's, or an extra one that was added for this vendor only. */
 const sheetKind = (sh: ExportSheet): string => (sh.extra ? 'Extra sheet (added for this vendor)' : 'Master sheet');
 
-function writeIndexSheet(ws: ExcelJSType.Worksheet, sheets: ExportSheet[], names: string[], hash?: ExcelProtection, password?: string): void {
+function writeIndexSheet(ws: ExcelJSType.Worksheet, sheets: ExportSheet[], names: string[], hash?: ExcelProtection): void {
   ws.addRow(['No.', 'Worksheet', 'Type']).eachCell((cell) => {
     cell.font = HEAD_FONT;
     cell.fill = HEAD_FILL;
@@ -237,7 +246,7 @@ function writeIndexSheet(ws: ExcelJSType.Worksheet, sheets: ExportSheet[], names
   ws.views = [{ state: 'frozen', ySplit: 1 }];
   polishSheet(ws, false);
   // Nothing in the Index can be changed (the links stay clickable): it is protected without selecting being blocked.
-  void ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: true, selectUnlockedCells: true });
+  void ws.protect('', { selectLockedCells: true, selectUnlockedCells: true });
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
   if (hash && prot) Object.assign(prot, hash);
 }
@@ -269,7 +278,7 @@ const OPEN_FORMAT = '@" \u{1F513}"';
  * against accidental edits (anyone can use Review > Unprotect Sheet); with `hash` Excel asks for the Admin's password.
  * Locked cells cannot be selected at all, so the viewer cannot copy them (nor use Select All to copy the sheet).
  */
-async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean, hash?: ExcelProtection, password?: string): Promise<void> {
+async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit: boolean, hash?: ExcelProtection): Promise<void> {
   const byPos = new Map(sh.cells.map((c) => [`${c.r}|${c.c}`, c]));
   const nCols = Math.max(sh.columns.length, ...sh.cells.map((c) => c.c + 1), 0);
   const nRows = Math.max(sh.rows.length, ...sh.cells.map((c) => c.r + 1), 0);
@@ -305,7 +314,7 @@ async function protectSheet(ws: ExcelJSType.Worksheet, sh: ExportSheet, canEdit:
     const head = ws.getCell(1, c + 1);
     if (typeof head.value === 'string' && head.value !== '' && (!head.numFmt || head.numFmt === 'General' || head.numFmt === '@')) head.numFmt = open.has(c) ? OPEN_FORMAT : LOCK_FORMAT;
   }
-  await ws.protect(hash ? '' : (password ?? ''), { selectLockedCells: false, selectUnlockedCells: true, formatColumns: true, formatRows: true }); // column widths and row heights stay adjustable on a locked sheet // locked cells cannot even be selected, so they cannot be copied out
+  await ws.protect('', { selectLockedCells: false, selectUnlockedCells: true, formatColumns: true, formatRows: true }); // column widths and row heights stay adjustable on a locked sheet // locked cells cannot even be selected, so they cannot be copied out
   const prot = (ws as unknown as { sheetProtection?: object | null }).sheetProtection;
   if (hash && prot) Object.assign(prot, hash); // the same password hash as Excel would write
 }

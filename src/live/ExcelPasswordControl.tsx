@@ -6,8 +6,8 @@ import { errorMessage } from '@/lib/use-load';
 import { EXCEL_PASSWORD_MAX } from '@shared/schemas/excel-password';
 
 /**
- * Admin only. A shield icon beside a vendor's workbook: opens the "Excel password" box. The check box is off by default; when it is
- * ticked the Admin gives the password, which then protects the vendor's Excel file and stays visible here (and nowhere else).
+ * Admin only. A shield icon beside a vendor's workbook: opens the "Excel password" box. Every new vendor
+ * workbook gets its own password by itself; here the Admin reads, changes or removes it (it is visible nowhere else).
  */
 export function ExcelPasswordButton({ vendorWorkbookId, vendorLabel, has, onChanged, text }: { vendorWorkbookId: string; vendorLabel: string; has?: boolean | undefined; onChanged?: () => void; /** Show a text button with this wording instead of the shield icon. */ text?: string }) {
   const [open, setOpen] = useState(false);
@@ -146,7 +146,7 @@ function ExcelPasswordDialog({ vendorWorkbookId, vendorLabel, onClose, onSaved }
                   <CopyIcon />
                 </IconButton>
               </div>
-              <p className="mt-1 text-xs text-navy-500">Only Admins can see this password. Share it yourself with the people who need to unprotect the file.</p>
+              <p className="mt-1 text-xs text-navy-500">Every vendor workbook gets its own password automatically; you can change it here. Only Admins can see it. Share it yourself with the people who need to unprotect the file.</p>
             </div>
           )}
           <p className="text-xs text-navy-500">

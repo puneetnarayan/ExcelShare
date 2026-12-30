@@ -16,6 +16,7 @@ import {
   vendorSheets,
   users,
   vendorMembers,
+  vendorWorkbookExcelPasswords,
   vendorWorkbookUsers,
   vendorWorkbooks,
   vendors,
@@ -24,6 +25,7 @@ import { assignmentFlags } from '../authz/vendor-access.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { recordActivity } from './audit.js';
+import { newExcelPassword } from './excel-password-default.js';
 import { isUniqueViolation } from './vendors.js';
 
 /*
@@ -248,6 +250,8 @@ export async function assignVendors(db: Database, masterId: string, input: Assig
             .insert(vendorWorkbooks)
             .values({ assignmentId: assignment!.id, masterWorkbookId: masterId, vendorId: vendor.id, code, name: code, syncedVersion: master.currentVersion })
             .returning();
+          // The vendor's Excel file is password-protected from the start; the Admin can read, change or remove the password.
+          await tx.insert(vendorWorkbookExcelPasswords).values({ vendorWorkbookId: wb!.id, password: newExcelPassword(), setBy: actor.id }).onConflictDoNothing();
         }
         const grants = members.filter((m) => m.vendorId === vendor.id);
         // Assigned again after a removal: only the people picked now get access, not those who had it before.

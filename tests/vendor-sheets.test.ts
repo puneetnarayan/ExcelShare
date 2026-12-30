@@ -185,7 +185,7 @@ async function fixture() {
         assignmentId: assignment!.id,
         masterWorkbookId,
         vendorId,
-        code: `BHQ_PLC_${vendorCode}_${randomUUID().slice(0, 4).toUpperCase()}`,
+        code: `BHQ_PLC_${vendorCode}_${randomUUID().slice(0, 8).toUpperCase()}`,
         name: `BHQ PLC ${vendorCode}`,
       })
       .returning();

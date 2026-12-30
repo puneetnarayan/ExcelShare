@@ -358,7 +358,7 @@ export function VendorWorkbookPage({ admin = false }: { admin?: boolean }) {
         <ExportDialog
           kind="workbook"
           title="Excel for the vendor"
-          hint="The file as the vendor sees it: locked cells cannot be selected or edited, and it carries your Excel password (if you set one) and hidden ids so the returned copy can be checked. E-mail this file to the vendor."
+          hint="The file as the vendor sees it: locked cells cannot be selected or edited, and it carries this workbook's Excel password and hidden ids so the returned copy can be checked. E-mail this file to the vendor."
           onRun={(format, options) => exportVendorWorkbook(id, format, options, 'send')}
           onClose={() => setExportingForVendor(false)}
         />

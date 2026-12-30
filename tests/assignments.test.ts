@@ -416,15 +416,19 @@ describe('Admin freezes or removes one vendor of a master workbook', () => {
 });
 
 describe('Admin sets an Excel password for a vendor workbook', () => {
-  it('the Admin reads it back; the vendor only ever gets a salted hash; none by default; removable', async () => {
+  it('the Admin reads it back; the vendor only ever gets a salted hash; set by default; removable', async () => {
     const m = await master(await category('BHQ_XPW'), 'Excel password master');
     await db.update(s.vendors).set({ departmentId: (await db.select().from(s.procurementCategories).where(eq(s.procurementCategories.code, 'BHQ_XPW')))[0]!.departmentId });
     await ok(assign(m.id, [abbId]));
     const wb = ((await as(vendorCookie, '/api/vendor/workbooks')).body.workbooks as any[]).find((w) => w.code === 'BHQ_XPW_ABB');
     const url = `/api/admin/vendor-workbooks/${wb.id}/excel-password`;
 
-    expect((await ok(admin(url))).password).toBeNull();
-    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.excelProtection).toBeNull();
+    // every new vendor workbook has its own password from the start; assigning again does not change it
+    const first = (await ok(admin(url))).password as string;
+    expect(first).toMatch(/^[A-HJKMNP-Za-hjkmnp-z2-9]{10}$/);
+    expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.excelProtection).toMatchObject({ algorithmName: 'SHA-512' });
+    await ok(assign(m.id, [abbId]));
+    expect((await ok(admin(url))).password).toBe(first);
 
     await ok(admin(url, 'PUT', { password: 'Secret#123' }));
     expect((await ok(admin(url))).password).toBe('Secret#123');
@@ -443,8 +447,28 @@ describe('Admin sets an Excel password for a vendor workbook', () => {
     expect((await admin(url, 'PUT', { password: '' })).status).toBe(422);
 
     await ok(admin(url, 'PUT', { password: null }));
+    await ok(assign(m.id, [abbId])); // removed on purpose: it stays off
     expect((await ok(admin(url))).password).toBeNull();
     expect((await as(vendorCookie, `/api/vendor/workbooks/${wb.id}`)).body.workbook.excelProtection).toBeNull();
+  });
+
+  it('a file built with the password asks for it on every worksheet, the Index too, with locked cells locked', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const { buildWorkbookXlsx } = await import('../src/lib/export/xlsx.js');
+    const { excelProtectionHash } = await import('../server/services/excel-password.js');
+    const col = (id: string, owner: string) => ({ id, position: 1, width: 100, hidden: false, header: id, dataType: 'TEXT', owner, isRequired: false, visibleToVendors: true, choices: [], locked: null });
+    const sheet = (name: string) => ({ name, columns: [col('Spec', 'MASTER'), col('Answer', 'VENDOR')], rows: [{ id: 'r0', position: 1 }, { id: 'r1', position: 2 }], cells: [{ r: 0, c: 0, v: 'Spec' }, { r: 0, c: 1, v: 'Answer' }, { r: 1, c: 0, v: 'fixed' }], styles: {}, config: { merges: [], freezeRows: 1, freezeColumns: 0 } });
+    const bytes = await buildWorkbookXlsx({ info: { title: 't', facts: [] }, sheets: [sheet('One'), sheet('Two')] as never }, { infoSheet: false, index: true, protect: { canEdit: true, password: 'Secret#123' } });
+    const file = new ExcelJS.Workbook();
+    await file.xlsx.load(bytes);
+    expect(file.worksheets.map((w) => w.name)).toEqual(['Index', 'One', 'Two']);
+    for (const w of file.worksheets) {
+      const p = (w as unknown as { sheetProtection: { sheet: boolean; saltValue: string; hashValue: string } }).sheetProtection;
+      expect(p.sheet).toBe(true);
+      expect(p.hashValue).toBe(excelProtectionHash('Secret#123', p.saltValue).hashValue);
+    }
+    expect(file.getWorksheet('One')!.getCell('B2').protection?.locked).toBe(false);
+    expect(file.getWorksheet('One')!.getCell('A2').protection?.locked).not.toBe(false);
   });
 
   it('the hash is exactly what Excel / ExcelJS writes for the same password and salt', async () => {
