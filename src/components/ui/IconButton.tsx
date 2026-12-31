@@ -5,7 +5,7 @@ export function TipAbove({ label, children }: { label: string; children: ReactNo
   return (
     <span className="group relative inline-flex">
       {children}
-      <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1 max-w-64 -translate-x-1/2 whitespace-nowrap rounded bg-navy-900 px-2 py-1 text-xs text-white opacity-0 shadow transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+      <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1 max-w-64 -translate-x-1/2 whitespace-nowrap rounded border border-lav-300 bg-lav-50 px-2 py-1 text-xs font-normal normal-case text-lav-900 opacity-0 shadow transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         {label}
       </span>
     </span>

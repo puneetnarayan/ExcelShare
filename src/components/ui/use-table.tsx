@@ -39,6 +39,8 @@ export function useTable<T>(table: string, all: T[], fields: ReadonlyArray<Table
     return n;
   };
   return {
+    /** The headings that can be sorted, grouped and filtered. */
+    heads: byHead,
     rows: sorted,
     items: grp.items,
     sort,
@@ -63,8 +65,8 @@ export function useTable<T>(table: string, all: T[], fields: ReadonlyArray<Table
         </tr>
       ) : null,
     /** `below` is shown under the heading, outside the part that sorts (e.g. a link). */
-    th: (head: string, className = '', label: ReactNode = head, more: { style?: CSSProperties; colSpan?: number; plain?: boolean; below?: ReactNode } = {}) => (
-      <SortTh key={head} label={label} onSort={() => toggle(head)} ariaSort={ariaSort(head)} drag={grp.drag(head)} className={className} style={more.style} colSpan={more.colSpan} plain={more.plain}>
+    th: (head: string, className = '', label: ReactNode = head, more: { style?: CSSProperties; colSpan?: number; plain?: boolean; below?: ReactNode; as?: 'th' | 'span' } = {}) => (
+      <SortTh key={head} label={label} onSort={() => toggle(head)} ariaSort={ariaSort(head)} drag={grp.drag(head)} className={className} style={more.style} colSpan={more.colSpan} plain={more.plain} as={more.as}>
         <ColumnFilter name={head} values={() => valuesOf(head)} filter={active[head]} onChange={(f) => setFilters((all) => (f ? { ...all, [head]: f } : Object.fromEntries(Object.entries(all).filter(([h]) => h !== head))))} />
         {more.below}
       </SortTh>

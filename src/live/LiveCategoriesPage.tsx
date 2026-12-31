@@ -8,7 +8,13 @@ import { Field } from '@/components/ui/Field';
 import { TrashButton } from '@/components/ui/TrashButton';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { ExcelPasswordButton } from '@/live/ExcelPasswordControl';
-import { ActivateIcon, AssignIcon, DeactivateIcon, EditIcon, IconButton, LockIcon } from '@/components/ui/IconButton';
+import { ActivateIcon, AssignIcon, DeactivateIcon, EditIcon, IconButton, LockIcon, OpenIcon } from '@/components/ui/IconButton';
+import { useFlowView } from './use-flow-view';
+import { statusFlowTone } from '@/components/ui/flow-tones';
+import type { FlowLayout, FlowNode } from '@/components/ui/FlowTable';
+import { formatDateOnly } from '@shared/format-datetime';
+import type { AdminCategory, AdminMasterWorkbook } from '@shared/schemas/admin';
+import type { ConnectionAssignment } from '@shared/schemas/reports';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { AssignVendorsDialog } from './editor/AssignVendorsDialog';
@@ -17,9 +23,13 @@ import { AssignmentEmails, useConnections } from './AllottedEmails';
 import { PackageImportExport } from './PackageImportExport';
 import { ErrorNote, FormRow } from './ui';
 
+/** "IN_PROGRESS" -> "In progress". */
+const statusText = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ');
+
 export function LiveCategoriesPage() {
   const { data, error, loading, reload } = useLoad(() => adminApi.listCategories(), []);
   const workbooks = useLoad(() => adminApi.listMasterWorkbooks(), []);
+  const view = useFlowView('packages');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -53,6 +63,111 @@ export function LiveCategoriesPage() {
     }
   }
 
+  const workbooksOf = (c: AdminCategory) => (workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id);
+  const allottedTo = (w: AdminMasterWorkbook) => (connections?.assignments ?? []).filter((a) => a.packageId === w.id && a.status === 'ACTIVE');
+  const editForm = (c: AdminCategory) => (
+    <CategoryForm
+      inline
+      submitLabel="Save"
+      codeEditable
+      initial={{ code: c.code, name: c.name, description: c.description ?? '' }}
+      onCancel={() => setEditing(null)}
+      onSubmit={async (v) => {
+        await adminApi.updateCategory(c.id, { code: v.code, name: v.name, description: v.description });
+        setEditing(null);
+        reload();
+      }}
+    />
+  );
+  const assignButton = (w: AdminMasterWorkbook) => (
+    <IconButton label={`Assign vendors to ${w.name}`} testId={`assign-${w.code}`} onClick={() => setAssigning(w.id)}>
+      <AssignIcon />
+    </IconButton>
+  );
+  const frozenMark = (a: ConnectionAssignment) => a.frozen && <span className="ml-1 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">Frozen</span>;
+  const vendorActions = (a: ConnectionAssignment, w: AdminMasterWorkbook) => (
+    <>
+      {a.vendorWorkbookId && <ExcelPasswordButton vendorWorkbookId={a.vendorWorkbookId} vendorLabel={`${a.vendorName} ${a.vendorWorkbookCode ?? ''}`.trim()} has={!!a.hasExcelPassword} onChanged={() => setConnKey((k) => k + 1)} />}
+      <IconButton
+        label={a.frozen ? `Unfreeze ${a.vendorName}: the vendor can edit again` : `Freeze ${a.vendorName}: the vendor can see but not edit`}
+        testId={`freeze-${a.vendorCode}`}
+        active={!!a.frozen}
+        onClick={() => void vendorAction(() => adminApi.setAssignmentFrozen(a.assignmentId, !a.frozen), a.frozen ? `${a.vendorName} can edit again.` : `${a.vendorName} is frozen: view only.`)}
+      >
+        <LockIcon closed={!!a.frozen} />
+      </IconButton>
+      <TrashButton tipAbove label={`Remove ${a.vendorName} from ${w.name}`} onClick={() => setToRemove({ assignmentId: a.assignmentId, vendor: a.vendorName, workbook: w.name })} />
+    </>
+  );
+  /** Package -> its master workbooks -> the allotted vendors -> where each vendor's workbook stands. */
+  const vendorNode = (a: ConnectionAssignment, w: AdminMasterWorkbook): FlowNode => ({
+    key: a.assignmentId,
+    tone: 'blue',
+    body: (
+      <>
+        <p className="flow-title">{a.vendorName}{frozenMark(a)}</p>
+        <p className="font-mono">{a.vendorCode}</p>
+        {a.assignedAt && <p>Allotted {formatDateOnly(a.assignedAt)}</p>}
+        <AssignmentEmails assignment={a} inline />
+        <div className="mt-1 flex items-center gap-1">
+          {a.vendorWorkbookId && (
+            <Link to={`/admin/vendor-workbooks/${a.vendorWorkbookId}`} data-plain>
+              <IconButton label={`Open the workbook of ${a.vendorName}`} onClick={() => undefined}><OpenIcon /></IconButton>
+            </Link>
+          )}
+          {vendorActions(a, w)}
+        </div>
+      </>
+    ),
+    next: a.vendorWorkbookStatus
+      ? [{
+          tone: statusFlowTone(a.vendorWorkbookStatus),
+          none: a.vendorWorkbookStatus === 'NOT_STARTED',
+          body: <><p className="flow-title">{statusText(a.vendorWorkbookStatus)}</p><p>{a.lastActivityAt ? `last activity ${formatDateOnly(a.lastActivityAt)}` : 'no activity yet'}</p></>,
+        }]
+      : [],
+  });
+  const workbookNode = (w: AdminMasterWorkbook): FlowNode => {
+    const allotted = allottedTo(w);
+    return {
+      key: w.id,
+      tone: statusFlowTone(w.status),
+      testId: `allotted-${w.code}`,
+      body: (
+        <>
+          <Link to={`/admin/workbooks/${w.id}`} data-testid={`package-workbook-${w.code}`} className="flow-title">{w.name}</Link>
+          <p>{w.currentVersion ? `v${w.currentVersion} · ` : ''}{w.status} · {w.sheetCount} {w.sheetCount === 1 ? 'sheet' : 'sheets'}</p>
+          <div className="mt-1">{assignButton(w)}</div>
+        </>
+      ),
+      next: allotted.length ? allotted.map((a) => vendorNode(a, w)) : [{ tone: 'grey', none: true, body: connections ? 'Not assigned' : '…' }],
+    };
+  };
+  const flow: FlowLayout<AdminCategory> = {
+    cols: [
+      { heads: ['Code', 'Package', 'Status', 'Actions'], w: 21 },
+      { heads: ['Master workbooks'], w: 24 },
+      { heads: ['Allotted vendors'], w: 28 },
+      { heads: ['Vendor status'], w: 19 },
+    ],
+    above: (c) => (editing === c.id ? <div className="mb-2 rounded-lg border border-lav-300 bg-white p-3">{editForm(c)}</div> : null),
+    node: (c, cell) => {
+      const list = workbooksOf(c);
+      return {
+        tone: 'lav',
+        body: (
+          <>
+            <p className="flow-title">{c.name}</p>
+            <p>Code: {cell('Code')}</p>
+            {c.description && <p>{c.description}</p>}
+            <div className="mt-1 space-y-1">{cell('Status')}{cell('Actions')}</div>
+          </>
+        ),
+        next: list.length ? list.map(workbookNode) : [{ tone: 'grey', none: true, body: c.workbookCount ? `${c.workbookCount} …` : 'No master workbook' }],
+      };
+    },
+  };
+
   return (
     <>
       <PageHeader
@@ -62,6 +177,7 @@ export function LiveCategoriesPage() {
           <>
             <PackageImportExport packages={data?.categories ?? []} onChanged={reload} />
             <Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add package'}</Button>
+            {view.toggle}
           </>
         }
       />
@@ -81,6 +197,7 @@ export function LiveCategoriesPage() {
       {notice && <p role="status" data-testid="packages-notice" className="mb-2 text-sm text-emerald-700">{notice}</p>}
       <Card>
         <DataTable
+          flow={view.flow ? flow : null}
           rows={data?.categories ?? []}
           rowKey={(c) => c.id}
           empty={loading ? 'Loading…' : 'No packages yet. Use “Add package” to create the first one.'}
@@ -90,18 +207,7 @@ export function LiveCategoriesPage() {
               header: 'Package', sort: (c) => c.name,
               cell: (c) =>
                 editing === c.id ? (
-                  <CategoryForm
-                    inline
-                    submitLabel="Save"
-                    codeEditable
-                    initial={{ code: c.code, name: c.name, description: c.description ?? '' }}
-                    onCancel={() => setEditing(null)}
-                    onSubmit={async (v) => {
-                      await adminApi.updateCategory(c.id, { code: v.code, name: v.name, description: v.description });
-                      setEditing(null);
-                      reload();
-                    }}
-                  />
+                  editForm(c)
                 ) : (
                   <div>
                     <p className="font-medium">{c.name}</p>
@@ -112,7 +218,7 @@ export function LiveCategoriesPage() {
             {
               header: 'Master workbooks', sort: (c) => c.workbookCount,
               cell: (c) => {
-                const list = (workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id);
+                const list = workbooksOf(c);
                 return (
                   <div>
                     <span className="text-xs text-navy-500">{c.workbookCount}</span>
@@ -138,19 +244,17 @@ export function LiveCategoriesPage() {
                 return [...new Set((connections?.assignments ?? []).filter((a) => a.status === 'ACTIVE' && ids.has(a.packageId)).map((a) => a.vendorName))].join(', ') || 'Not assigned';
               },
               cell: (c) => {
-                const list = (workbooks.data?.workbooks ?? []).filter((w) => w.categoryId === c.id);
+                const list = workbooksOf(c);
                 if (list.length === 0) return <span className="text-xs text-navy-500">—</span>;
                 return (
                   <div className="space-y-1.5">
                     {list.map((w) => {
-                      const allotted = (connections?.assignments ?? []).filter((a) => a.packageId === w.id && a.status === 'ACTIVE');
+                      const allotted = allottedTo(w);
                       return (
                         <div key={w.id} data-testid={`allotted-${w.code}`}>
                           <div className="flex items-center gap-1.5">
                             {list.length > 1 && <span className="min-w-0 truncate text-xs text-navy-500">{w.name}</span>}
-                            <IconButton label={`Assign vendors to ${w.name}`} testId={`assign-${w.code}`} onClick={() => setAssigning(w.id)}>
-                              <AssignIcon />
-                            </IconButton>
+                            {assignButton(w)}
                             {!connections && <span className="text-xs text-navy-500">…</span>}
                             {connections && allotted.length === 0 && <span className="text-xs text-navy-500">Not assigned</span>}
                           </div>
@@ -162,21 +266,12 @@ export function LiveCategoriesPage() {
                                     <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
                                       <p>
                                       <span className="font-medium">{a.vendorName}</span> <span className="font-mono text-xs text-navy-500">{a.vendorCode}</span>
-                                      {a.frozen && <span className="ml-1 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">Frozen</span>}
+                                      {frozenMark(a)}
                                       </p>
                                       <AssignmentEmails assignment={a} inline />
                                     </div>
                                   </div>
-                                  {a.vendorWorkbookId && <ExcelPasswordButton vendorWorkbookId={a.vendorWorkbookId} vendorLabel={`${a.vendorName} ${a.vendorWorkbookCode ?? ''}`.trim()} has={!!a.hasExcelPassword} onChanged={() => setConnKey((k) => k + 1)} />}
-                                  <IconButton
-                                    label={a.frozen ? `Unfreeze ${a.vendorName}: the vendor can edit again` : `Freeze ${a.vendorName}: the vendor can see but not edit`}
-                                    testId={`freeze-${a.vendorCode}`}
-                                    active={!!a.frozen}
-                                    onClick={() => void vendorAction(() => adminApi.setAssignmentFrozen(a.assignmentId, !a.frozen), a.frozen ? `${a.vendorName} can edit again.` : `${a.vendorName} is frozen: view only.`)}
-                                  >
-                                    <LockIcon closed={!!a.frozen} />
-                                  </IconButton>
-                                  <TrashButton tipAbove label={`Remove ${a.vendorName} from ${w.name}`} onClick={() => setToRemove({ assignmentId: a.assignmentId, vendor: a.vendorName, workbook: w.name })} />
+                                  {vendorActions(a, w)}
                                 </li>
                               ))}
                             </ul>

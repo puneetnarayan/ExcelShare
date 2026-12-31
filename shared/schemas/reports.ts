@@ -17,6 +17,10 @@ export interface ConnectionAssignment {
   /** Admin lists: the vendor workbook behind this allotment, and whether its Excel file has a password (never the password). */
   vendorWorkbookId?: string | null;
   hasExcelPassword?: boolean;
+  /** Where the vendor's workbook stands, when it was allotted, and the last time something happened in it. */
+  vendorWorkbookStatus?: string | null;
+  assignedAt?: string;
+  lastActivityAt?: string | null;
 }
 export interface ConnectionUser {
   email: string;

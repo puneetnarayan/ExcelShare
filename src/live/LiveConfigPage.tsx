@@ -147,7 +147,7 @@ export function LiveConfigPage() {
         </Card>
         <Card title="Pages (tabs)">
           <div className="space-y-2 p-3 text-sm">
-            <p className="text-xs text-navy-500">Tick a page to let it open (in a new tab, as now). Untick it and the page will not open: a message shows for 2 seconds instead. The Dashboard and Config always stay open.</p>
+            <p className="text-xs text-navy-500">Tick a page to show it in the sidebar (it opens in a new tab, as now). Untick it and it disappears from the sidebar and the menus, and the page does not open. The Dashboard and Config always stay.</p>
             <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
               {ADMIN_NAV.map((item) => {
                 const fixed = ALWAYS_OPEN_TABS.includes(item.to);

@@ -5,8 +5,9 @@ import { setPageFilterText } from './page-filter-store';
 const HIDDEN = 'data-page-filtered';
 
 /** Rows of the tables shown on the page (not the "nothing here" rows, which span all columns). */
-function rowsOf(root: ParentNode): HTMLTableRowElement[] {
-  return [...root.querySelectorAll<HTMLTableRowElement>('table > tbody > tr')].filter((tr) => !tr.querySelector(':scope > td[colspan]'));
+function rowsOf(root: ParentNode): HTMLElement[] {
+  // A diagram band that holds several rows (the entries of one day) is filtered row by row, through its [data-filter-row] parts.
+  return [...root.querySelectorAll<HTMLElement>('table > tbody > tr, [data-filter-row]')].filter((tr) => !tr.querySelector(':scope > td[colspan], [data-filter-row]'));
 }
 
 /**

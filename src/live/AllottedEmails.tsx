@@ -47,7 +47,7 @@ export function PackageEmails({ report, packageId }: { report: ConnectionsReport
     <ul className="space-y-1">
       {rows.map((a) => (
         <li key={a.assignmentId}>
-          <span className="font-mono text-xs">{a.vendorCode}</span>
+          <span className="font-mono text-xs">{a.vendorCode}</span>{' '}
           <AssignmentEmails assignment={a} />
         </li>
       ))}

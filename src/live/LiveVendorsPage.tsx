@@ -10,6 +10,10 @@ import { TrashButton } from '@/components/ui/TrashButton';
 import { ExcelPasswordButton } from '@/live/ExcelPasswordControl';
 import { IconButton, KeyIcon, LockIcon, OpenIcon } from '@/components/ui/IconButton';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useFlowView } from './use-flow-view';
+import { statusFlowTone } from '@/components/ui/flow-tones';
+import type { FlowLayout } from '@/components/ui/FlowTable';
+import type { AdminVendor } from '@shared/schemas/admin';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
@@ -18,6 +22,7 @@ import { VendorEmails, vendorEmailText, useConnections } from './AllottedEmails'
 import { ErrorNote, FormRow, SelectField, TemporaryPasswordNotice, TextAreaField } from './ui';
 
 export function LiveVendorsPage() {
+  const view = useFlowView('vendors');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [applied, setApplied] = useState({ q: '', status: '' });
@@ -37,6 +42,61 @@ export function LiveVendorsPage() {
   const [resetFor, setResetFor] = useState<{ id: string; name: string } | null>(null);
   const [toRemoveWb, setToRemoveWb] = useState<{ assignmentId: string; vendor: string; code: string } | null>(null);
 
+  /** One workbook of a vendor: its code, status and actions. In the diagram it is a box of its own. */
+  const workbookItem = (v: AdminVendor, w: NonNullable<AdminVendor['workbooks']>[number], boxed: boolean) => {
+    const a = connections?.assignments.find((x) => x.vendorId === v.id && x.vendorWorkbookCode === w.code && x.status === 'ACTIVE');
+    return (
+      <>
+        <span className={boxed ? 'flow-title block' : 'font-mono text-xs'}>{w.code}</span>
+        <Badge tone={statusTone(w.status)}>{w.status.replace('_', ' ')}</Badge>
+        {a?.frozen && <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">Frozen</span>}
+        <span className={boxed ? 'mt-1 flex items-center gap-1' : 'ml-auto flex items-center gap-1'}>
+          <Link to={`/admin/vendor-workbooks/${w.id}`} data-plain>
+            <IconButton label={`Open ${w.code}`} onClick={() => undefined}>
+              <OpenIcon />
+            </IconButton>
+          </Link>
+          {a && (
+            <>
+              <ExcelPasswordButton vendorWorkbookId={w.id} vendorLabel={`${v.name} ${w.code}`} has={!!a.hasExcelPassword} onChanged={() => setConnKey((k) => k + 1)} />
+              <IconButton
+                label={a.frozen ? `Unfreeze ${w.code}: the vendor can edit again` : `Freeze ${w.code}: the vendor can see but not edit`}
+                testId={`freeze-${w.code}`}
+                active={!!a.frozen}
+                onClick={() => void adminApi.setAssignmentFrozen(a.assignmentId, !a.frozen).then(() => setConnKey((k) => k + 1), (e) => setDelError(errorMessage(e)))}
+              >
+                <LockIcon closed={!!a.frozen} />
+              </IconButton>
+              <TrashButton tipAbove label={`Remove ${v.name} from ${w.code}`} onClick={() => setToRemoveWb({ assignmentId: a.assignmentId, vendor: v.name, code: w.code })} />
+            </>
+          )}
+        </span>
+      </>
+    );
+  };
+  const flow: FlowLayout<AdminVendor> = {
+    cols: [
+      { heads: ['Code', 'Vendor'], w: 20 },
+      { heads: ['Contact', 'Allotted e-mails'], w: 24 },
+      { heads: ['Users', 'Reset pwd'], w: 15 },
+      { heads: ['Vendor workbooks'], w: 24 },
+      { heads: ['Status'], w: 11 },
+    ],
+    node: (v, cell) => ({
+      tone: 'blue', body: <><p className="flow-title">{cell('Vendor')}</p><p>Code: {cell('Code')}</p><div className="mt-1">{cell('')}</div></>,
+      next: [{
+        tone: 'sky', body: <><p className="flow-title">{cell('Contact')}</p>{cell('Allotted e-mails')}</>,
+        next: [{
+          tone: v.activeUserCount ? 'mint' : 'grey', none: !v.activeUserCount, body: <><p className="flow-title">{cell('Users')}</p><div className="mt-1">{cell('Reset pwd')}</div></>,
+          next: v.workbooks?.length
+            ? v.workbooks.map((w) => ({ key: w.id, tone: statusFlowTone(w.status), body: workbookItem(v, w, true) }))
+            : [{ tone: 'grey', none: true, body: 'None assigned' }],
+        }],
+      }],
+    }),
+    end: (v, cell) => ({ tone: statusFlowTone(v.status), body: cell('Status') }),
+  };
+
   return (
     <>
       <PageHeader
@@ -46,6 +106,7 @@ export function LiveVendorsPage() {
           <>
             <VendorImportExport onChanged={reload} />
             <Button onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close' : 'Add vendor'}</Button>
+            {view.toggle}
           </>
         }
       />
@@ -77,6 +138,7 @@ export function LiveVendorsPage() {
       <ErrorNote message={error ?? delError} />
       <Card>
         <DataTable
+          flow={view.flow ? flow : null}
           rows={data?.vendors ?? []}
           rowKey={(v) => v.id}
           empty={loading ? 'Loading…' : applied.q || applied.status ? 'No vendors match your filters.' : 'No vendors yet. Use “Add vendor” to create the first one.'}
@@ -99,37 +161,7 @@ export function LiveVendorsPage() {
               cell: (v) =>
                 v.workbooks && v.workbooks.length > 0 ? (
                   <ul className="space-y-1">
-                    {v.workbooks.map((w) => {
-                      const a = connections?.assignments.find((x) => x.vendorId === v.id && x.vendorWorkbookCode === w.code && x.status === 'ACTIVE');
-                      return (
-                        <li key={w.id} className="flex items-center gap-2">
-                          <span className="font-mono text-xs">{w.code}</span>
-                          <Badge tone={statusTone(w.status)}>{w.status.replace('_', ' ')}</Badge>
-                          {a?.frozen && <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">Frozen</span>}
-                          <span className="ml-auto flex items-center gap-1">
-                            <Link to={`/admin/vendor-workbooks/${w.id}`} data-plain>
-                              <IconButton label={`Open ${w.code}`} onClick={() => undefined}>
-                                <OpenIcon />
-                              </IconButton>
-                            </Link>
-                            {a && (
-                              <>
-                                <ExcelPasswordButton vendorWorkbookId={w.id} vendorLabel={`${v.name} ${w.code}`} has={!!a.hasExcelPassword} onChanged={() => setConnKey((k) => k + 1)} />
-                                <IconButton
-                                  label={a.frozen ? `Unfreeze ${w.code}: the vendor can edit again` : `Freeze ${w.code}: the vendor can see but not edit`}
-                                  testId={`freeze-${w.code}`}
-                                  active={!!a.frozen}
-                                  onClick={() => void adminApi.setAssignmentFrozen(a.assignmentId, !a.frozen).then(() => setConnKey((k) => k + 1), (e) => setDelError(errorMessage(e)))}
-                                >
-                                  <LockIcon closed={!!a.frozen} />
-                                </IconButton>
-                                <TrashButton tipAbove label={`Remove ${v.name} from ${w.code}`} onClick={() => setToRemoveWb({ assignmentId: a.assignmentId, vendor: v.name, code: w.code })} />
-                              </>
-                            )}
-                          </span>
-                        </li>
-                      );
-                    })}
+                    {v.workbooks.map((w) => <li key={w.id} className="flex items-center gap-2">{workbookItem(v, w, false)}</li>)}
                   </ul>
                 ) : (
                   <span className="text-navy-500">None assigned</span>

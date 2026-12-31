@@ -25,6 +25,9 @@ export async function connectionsReport(db: Database, departmentId: string | nul
       packageName: masterWorkbooks.name,
       vendorWorkbookCode: vendorWorkbooks.code,
       vendorWorkbookId: vendorWorkbooks.id,
+      vendorWorkbookStatus: vendorWorkbooks.status,
+      assignedAt: vendorAssignments.assignedAt,
+      lastActivityAt: vendorWorkbooks.lastActivityAt,
     })
     .from(vendorAssignments)
     .innerJoin(vendors, eq(vendors.id, vendorAssignments.vendorId))
@@ -35,7 +38,7 @@ export async function connectionsReport(db: Database, departmentId: string | nul
     () => rowsWith(sql<string[]>`'{}'::text[]`, sql<boolean>`false`),
   );
   const withPassword = await excelPasswordFlags(db);
-  const flag = <T extends { vendorWorkbookId: string | null }>(r: T) => ({ ...r, hasExcelPassword: !!r.vendorWorkbookId && withPassword.has(r.vendorWorkbookId) });
+  const flag = <T extends { vendorWorkbookId: string | null; assignedAt: Date; lastActivityAt: Date | null }>(r: T) => ({ ...r, assignedAt: r.assignedAt.toISOString(), lastActivityAt: r.lastActivityAt?.toISOString() ?? null, hasExcelPassword: !!r.vendorWorkbookId && withPassword.has(r.vendorWorkbookId) });
   const members = await db
     .select({ email: users.email, name: users.displayName, active: users.isActive, vendorId: vendors.id, vendorName: vendors.name })
     .from(vendorMembers)

@@ -439,6 +439,10 @@ describe('Admin sets an Excel password for a vendor workbook', () => {
     expect(JSON.stringify(vendorView.body)).not.toContain('Secret#123');
     const report = (await ok(admin('/api/admin/reports/connections'))).assignments.find((x: any) => x.vendorWorkbookId === wb.id);
     expect(report.hasExcelPassword).toBe(true);
+    // the Packages page shows where the workbook stands and since when it is allotted
+    expect(report.vendorWorkbookStatus).toBe('NOT_STARTED');
+    expect(Number.isNaN(Date.parse(report.assignedAt))).toBe(false);
+    expect(report.lastActivityAt === null || !Number.isNaN(Date.parse(report.lastActivityAt))).toBe(true);
     expect(JSON.stringify(report)).not.toContain('Secret#123');
 
     // vendors may neither read nor set it

@@ -8,6 +8,9 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useFlowView } from './use-flow-view';
+import { statusFlowTone } from '@/components/ui/flow-tones';
+import type { FlowLayout } from '@/components/ui/FlowTable';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ConfirmDialog } from './editor/ConfirmDialog';
@@ -20,9 +23,38 @@ import { ErrorNote, SelectField, formatDate } from './ui';
 import { Field } from '@/components/ui/Field';
 import type { AdminMasterWorkbook } from '@shared/schemas/admin';
 
+/** Package -> workbook -> who has it -> dates -> status and actions. */
+const WORKBOOK_FLOW: FlowLayout<AdminMasterWorkbook> = {
+  cols: [
+    { heads: ['Package'], w: 17 },
+    { heads: ['Workbook', 'Sheets', 'Version'], w: 24 },
+    { heads: ['Allotted e-mails'], w: 22 },
+    { heads: ['Created'], w: 12 },
+    { heads: ['Last modified'], w: 12 },
+    { heads: ['Status', 'Actions'], w: 16 },
+  ],
+  node: (w, cell) => ({
+    tone: 'lav', body: <p className="flow-title">{cell('Package')}</p>,
+    next: [{
+      tone: 'green', body: <><div className="font-semibold">{cell('Workbook')}</div><p>{cell('Sheets')} {w.sheetCount === 1 ? 'sheet' : 'sheets'} · {cell('Version')}</p></>,
+      next: [{
+        tone: 'sky', body: cell('Allotted e-mails'),
+        next: [{
+          tone: 'amber', body: <><p className="flow-title">Created</p>{cell('Created')}</>,
+          next: [{
+            tone: 'peach', body: <><p className="flow-title">Last modified</p>{cell('Last modified')}</>,
+            next: [{ tone: statusFlowTone(w.status), body: <div className="space-y-1">{cell('Status')}{cell('Actions')}</div> }],
+          }],
+        }],
+      }],
+    }],
+  }),
+};
+
 /** Master workbook list: search, filter, create, open, archive and restore. */
 export function LiveMasterWorkbooksPage() {
   const navigate = useNavigate();
+  const view = useFlowView('workbooks');
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -85,11 +117,12 @@ export function LiveMasterWorkbooksPage() {
         title="Master workbooks"
         description="Master workbooks are the Excel-style templates that vendor workbooks will be created from."
         actions={
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={() => setImporting(true)}>
               Upload .xlsx
             </Button>
             <Button onClick={() => setCreating(true)}>New workbook</Button>
+            {view.toggle}
           </div>
         }
       />
@@ -114,6 +147,7 @@ export function LiveMasterWorkbooksPage() {
       <ErrorNote message={error ?? categories.error} />
       <Card>
         <DataTable
+          flow={view.flow ? WORKBOOK_FLOW : null}
           rows={data?.workbooks ?? []}
           rowKey={(w) => w.id}
           empty={
@@ -160,7 +194,7 @@ export function LiveMasterWorkbooksPage() {
             {
               header: 'Actions',
               cell: (w) => (
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1">
                   <Link to={`/admin/workbooks/${w.id}`} data-plain>
                     <IconButton label={w.status === 'ARCHIVED' ? `View ${w.name}` : `Open ${w.name}`} onClick={() => undefined}>
                       <OpenIcon />

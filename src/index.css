@@ -13,6 +13,14 @@
   --color-navy-800: #172a4b;
   --color-navy-900: #0b1f3a;
   --color-navy-950: #071428;
+  /* Pastel lavender: the sidebar and the main buttons. */
+  --color-lav-50: #f3f0fb;
+  --color-lav-100: #ebe6f9;
+  --color-lav-200: #e2dcf3;
+  --color-lav-300: #b9acdf;
+  --color-lav-700: #6a6590;
+  --color-lav-800: #4a3f7a;
+  --color-lav-900: #3b3563;
 }
 
 @layer base {
@@ -91,7 +99,7 @@ html[data-blink='fast'] .busy-blink { animation-duration: 0.6s; }
   display: none !important;
 }
 
-/* ---------- Buttons: clean, professional - solid navy primary, white secondary, subtle hover and pressed states ---------- */
+/* ---------- Buttons: clean, professional - pastel lavender primary, white secondary, subtle hover and pressed states ---------- */
 @layer components {
   .btn {
     display: inline-flex;
@@ -106,17 +114,31 @@ html[data-blink='fast'] .busy-blink { animation-duration: 0.6s; }
     color: var(--color-navy-900);
     box-shadow: 0 1px 1px rgb(15 23 42 / 0.04);
   }
-  .btn-primary { background: var(--color-navy-800); border-color: var(--color-navy-800); color: #fff; }
+  .btn-primary { background: var(--color-lav-100); border-color: var(--color-lav-300); color: var(--color-lav-800); }
   .btn-secondary { background: #fff; border-color: #cfd8e6; color: var(--color-navy-800); }
   .btn-ghost { background: #f4f6fa; border-color: #e3e9f2; color: var(--color-navy-700); }
   .btn-danger { background: #fff; border-color: #f2b8c0; color: #b42318; }
-  .btn-primary:hover:not(:disabled) { background: var(--color-navy-700); border-color: var(--color-navy-700); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #d9d0f3; border-color: #9f8fd0; color: var(--color-lav-900); }
   .btn-secondary:hover:not(:disabled) { background: var(--color-navy-50); border-color: var(--color-navy-300); color: var(--color-navy-900); }
   .btn-ghost:hover:not(:disabled) { background: var(--color-navy-100); border-color: var(--color-navy-200); color: var(--color-navy-900); }
   .btn-danger:hover:not(:disabled) { background: #fef1f2; border-color: #e58a97; color: #912018; }
-  .btn-primary:active:not(:disabled) { background: var(--color-navy-900); border-color: var(--color-navy-900); color: #fff; }
+  .btn-primary:active:not(:disabled) { background: #c6b9ec; border-color: #8a78c4; color: var(--color-lav-900); }
   .btn-secondary:active:not(:disabled), .btn-ghost:active:not(:disabled) { background: var(--color-navy-100); border-color: var(--color-navy-300); }
   .btn-danger:active:not(:disabled) { background: #fde4e7; border-color: #d96b7b; }
+  /* Diagram / Table switch in the heading of a page. */
+  .view-toggle { display: inline-flex; padding: 2px; border-radius: 0.5rem; border: 1px solid #dbe2f0; background: #eef1f8; }
+  .view-toggle-part { display: inline-flex; align-items: center; gap: 0.35rem; height: 1.75rem; padding: 0 0.7rem; border-radius: 0.375rem; font-size: 0.8rem; font-weight: 600; color: #64748b; cursor: pointer; }
+  .view-toggle-part:hover { color: var(--color-lav-900); }
+  .view-toggle-part[aria-pressed='true'] { background: #fff; color: var(--color-lav-800); box-shadow: 0 1px 3px rgb(74 63 122 / 0.2); }
+  /* Diagrams (FlowTable): a band per row, boxes inside it. */
+  .flow-band { position: relative; border: 1px solid; border-radius: 0.9rem; padding: 0.55rem 18px; }
+  .flow-band::before { content: ''; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 6px; border-radius: 3px; background: var(--flow-bar); }
+  .flow-table tr:has([data-filter-row]):not(:has([data-filter-row]:not([hidden]))) { display: none; }
+  .flow-box { flex: none; min-width: 0; border-width: 1.5px; border-radius: 0.65rem; padding: 0.4rem 0.6rem; font-size: 0.8rem; line-height: 1.35; overflow-wrap: anywhere; }
+  .flow-box .flow-title { font-weight: 700; font-size: 0.875rem; }
+  .flow-box .btn:is(.h-7) { border-radius: 999px; }
+  .flow-box form { flex-wrap: wrap; }
+  .flow-box input:not([type='checkbox']) { max-width: 100%; }
   .btn:disabled { background: #f1f4f8; border-color: #e1e6ee; color: #9aa5b8; cursor: not-allowed; box-shadow: none; }
   /* Clickable dashboard cards. */
   .card-link { background: #fff; border-color: var(--color-navy-100); color: var(--color-navy-900); text-decoration: none; cursor: pointer; box-shadow: 0 1px 2px rgb(15 23 42 / 0.04); transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s; }

@@ -12,6 +12,7 @@ import { GlobalSearch } from './GlobalSearch';
 import { PageFilter } from './PageFilter';
 import { HeaderSlotContext } from './header-slot';
 import { SEARCH_SHORTCUT_LABEL, useSearchShortcut } from './search-shortcut';
+import { FLOW_TONES, type FlowTone } from '@/components/ui/flow-tones';
 import type { UserRole } from '@shared/constants';
 
 export interface NavItem {
@@ -72,13 +73,29 @@ const ICON_PATHS: Record<string, string> = {
   '⚙️': 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
   '📡': 'M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 12v8M9 20h6',
   '🧾': 'M7 3h10v18l-2-1.5-2 1.5-2-1.5L9 21l-2-1.5zM9.5 8h5M9.5 12h5',
+  '📈': 'M4 19V5M4 19h16M7 15l4-5 3 3 5-7',
+  '🗔': 'M3 5h18v14H3zM3 9h18M8 5v4',
+  '⏳': 'M7 3h10M7 21h10M8 3v3.5L12 12l4-5.5V3M8 21v-3.5L12 12l4 5.5V21',
   '💾': 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
 };
+/** The pastel tile behind each icon. */
+const ICON_TONES: Record<string, FlowTone> = { '🧭': 'lav', '🏠': 'sky', '🔍': 'mint', '🏛️': 'peach', '🏢': 'blue', '🗂️': 'amber', '📊': 'green', '🗄️': 'grey', '⚖️': 'lav', '⏱️': 'sky', '🕒': 'mint', '🔗': 'peach', '💾': 'blue', '📡': 'sky', '🧾': 'amber', '📈': 'mint', '🗔': 'peach', '⏳': 'green', '⚙️': 'grey' };
+export function NavTile({ icon }: { icon: string }) {
+  const c = FLOW_TONES[ICON_TONES[icon] ?? 'grey'];
+  return (
+    <span className="grid size-[26px] shrink-0 place-items-center rounded-lg border" style={{ background: c.fill, borderColor: c.stroke, color: c.text }}>
+      <NavIcon icon={icon} />
+    </span>
+  );
+}
+/** Pages switched off in Config are not listed in any menu; the Dashboard and Config always are. */
+export const isTabHidden = (blockedTabs: readonly string[], to: string) => blockedTabs.includes(to) && !ALWAYS_OPEN_TABS.includes(to);
+
 function NavIcon({ icon }: { icon: string }) {
   const d = ICON_PATHS[icon];
   if (!d) return <span aria-hidden="true">{icon}</span>;
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[15px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d={d} />
     </svg>
   );
@@ -115,20 +132,13 @@ export function AppShell() {
   const dept = useDepartment();
   useSearchShortcut();
   const settings = useAppSettings();
-  const [blockedNote, setBlockedNote] = useState<string | null>(null);
-  useAutoClose(blockedNote !== null, () => setBlockedNote(null));
-  const isBlocked = (to: string) => settings.blockedTabs.includes(to) && !ALWAYS_OPEN_TABS.includes(to);
+  const isBlocked = (to: string) => isTabHidden(settings.blockedTabs, to);
   const blockedHere = ADMIN_NAV.find((i) => !i.end && isBlocked(i.to) && (pathname === i.to || pathname.startsWith(`${i.to}/`)));
-  const blockedMessage = (label: string) => `The “${label}” page is switched off in Config.`;
-  const guardClick = (item: NavItem) => (e: { preventDefault: () => void }) => {
-    if (!isBlocked(item.to)) return;
-    e.preventDefault();
-    setBlockedNote(blockedMessage(item.label));
-  };
   const editorPage = /^\/(admin\/workbooks|admin\/vendor-workbooks|vendor\/workbooks)\/[^/]+/.test(pathname) || pathname === '/admin/compare/view';
   if (state.status !== 'authenticated') return null;
   const { user } = state;
   const nav = (user.role === 'ADMIN' ? ADMIN_NAV : VENDOR_NAV).filter((i) => dept.isSuper || user.role !== 'ADMIN' || (i.to !== '/admin/storage' && i.to !== '/admin/network' && i.to !== '/admin/network-usage' && i.to !== '/admin/network-graph' && i.to !== '/admin/network-tabs' && i.to !== '/admin/config')) // the shared storage report is for the super admin
+    .filter((i) => user.role !== 'ADMIN' || !isBlocked(i.to))
     .map((i) => (i.to === '/admin/departments' && !dept.isSuper ? { ...i, label: 'Administrators' } : i));
   const deptName = user.role === 'ADMIN' ? (dept.current?.name ?? 'BHQ') : (user.department?.name ?? 'BHQ');
   if (editorPage) {
@@ -158,8 +168,8 @@ export function AppShell() {
   const overlay = rail && open;
 
   return (
-    <div className="flex min-h-screen bg-[#f6f8fb]">
-      <div className={`hidden shrink-0 md:block ${rail ? 'w-11' : 'w-56'}`} aria-hidden="true" />
+    <div className="flex min-h-screen bg-[#f8f9fd]">
+      <div className={`hidden shrink-0 md:block ${rail ? 'w-12' : 'w-[232px]'}`} aria-hidden="true" />
       <aside
         id="main-menu"
         data-testid="sidebar"
@@ -167,9 +177,9 @@ export function AppShell() {
         data-pinned={prefs.pinned}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
-        className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-navy-900 bg-navy-900 text-white transition-[width] duration-150 md:flex ${open ? 'w-56' : 'w-11'} ${overlay ? 'shadow-xl' : ''}`}
+        className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-lav-200 bg-lav-50 text-navy-700 transition-[width] duration-150 md:flex ${open ? 'w-[232px]' : 'w-12'} ${overlay ? 'shadow-xl' : ''}`}
       >
-        <div className="flex h-12 items-center gap-1 border-b border-white/10 px-1.5">
+        <div className="flex h-12 items-center gap-1 border-b border-lav-200 px-2">
           <button
             type="button"
             data-testid="menu-toggle"
@@ -178,15 +188,15 @@ export function AppShell() {
             aria-label={prefs.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={prefs.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onClick={() => update({ collapsed: !prefs.collapsed, pinned: true })}
-            className="btn btn-ghost size-8 text-base !border-white/15 !bg-white/10 !text-white hover:!bg-white/20"
+            className="btn btn-ghost size-8 text-base !border-lav-200 !bg-white !text-lav-800 hover:!bg-lav-100"
           >
             <span aria-hidden="true">☰</span>
           </button>
           {open && (
             <>
               <div className="min-w-0 flex-1 leading-tight">
-                <p className="truncate text-[13px] font-semibold tracking-tight text-white">{deptName}</p>
-                <p className="truncate text-[10px] uppercase tracking-wider text-navy-300">Vendors · JSW Steel</p>
+                <p className="truncate text-[13px] font-semibold tracking-tight text-lav-900">{deptName}</p>
+                <p className="truncate text-[10px] uppercase tracking-wider text-lav-700">Vendors · JSW Steel</p>
               </div>
               <button
                 type="button"
@@ -195,7 +205,7 @@ export function AppShell() {
                 aria-label={prefs.pinned ? 'Unpin sidebar (collapse to icons, open on hover)' : 'Pin sidebar open'}
                 title={prefs.pinned ? 'Unpin sidebar (collapse to icons, open on hover)' : 'Pin sidebar open'}
                 onClick={() => update({ pinned: !prefs.pinned, collapsed: false })}
-                className={`btn size-8 text-sm !border-white/15 !text-white hover:!bg-white/20 ${prefs.pinned ? '!bg-white/20' : '!bg-white/5'}`}
+                className={`btn size-8 text-sm !border-lav-200 !text-lav-800 hover:!bg-lav-100 ${prefs.pinned ? '!bg-lav-100' : '!bg-white'}`}
               >
                 <span aria-hidden="true" className={prefs.pinned ? '' : 'rotate-45'}>📌</span>
               </button>
@@ -203,21 +213,21 @@ export function AppShell() {
           )}
         </div>
         {open && user.role === 'ADMIN' && dept.departments.length > 0 && (
-          <div className="border-b border-white/10 px-2 py-2" data-testid="department-switcher">
-            <label htmlFor="dept-select" className="mb-1 block text-[10px] uppercase tracking-wider text-navy-300">Department</label>
+          <div className="border-b border-lav-200 px-2 py-2" data-testid="department-switcher">
+            <label htmlFor="dept-select" className="mb-1 block text-[10px] uppercase tracking-wider text-lav-700">Department</label>
             {dept.isSuper ? (
               <select
                 id="dept-select"
                 value={dept.current?.id ?? ''}
                 onChange={(e) => dept.select(e.target.value)}
-                className="h-8 w-full rounded-md border border-white/20 bg-white/10 px-2 text-[13px] text-white"
+                className="h-8 w-full rounded-md border border-lav-200 bg-white px-2 text-[13px] text-navy-800"
               >
                 {dept.departments.filter((d) => d.status === 'ACTIVE').map((d) => (
                   <option key={d.id} value={d.id} className="text-navy-900">{d.name}</option>
                 ))}
               </select>
             ) : (
-              <p className="truncate text-[13px] font-medium text-white">{dept.current?.name}</p>
+              <p className="truncate text-[13px] font-medium text-lav-900">{dept.current?.name}</p>
             )}
           </div>
         )}
@@ -230,19 +240,18 @@ export function AppShell() {
                 to={item.to}
                 title={item.to.endsWith('/search') ? `${item.label} (${SEARCH_SHORTCUT_LABEL})` : item.label}
                 data-plain
-                onClick={guardClick(item)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium ${active ? 'bg-white/10 text-white shadow-[inset_3px_0_0_#f59e0b]' : 'text-navy-200 hover:bg-white/5 hover:text-white'}`}
+                className={`flex items-center gap-2 rounded-lg px-1.5 py-1 text-[13px] ${active ? 'bg-white font-semibold text-lav-900 shadow-[inset_4px_0_0_#b9acdf,0_1px_3px_rgb(74_63_122/0.15)]' : 'font-medium text-navy-600 hover:bg-white/70 hover:text-lav-900'}`}
               >
-                <span className="grid w-5 shrink-0 place-items-center"><NavIcon icon={item.icon} /></span>
-                {open && <span className="truncate">{item.label}</span>}
+                <NavTile icon={item.icon} />
+                {open && <span className="leading-tight">{item.label}</span>}
               </AppLink>
               {open && item.to === '/admin/archived' && pathname.startsWith('/admin/archived') && (
-                <div className="ml-7 mt-0.5 space-y-0.5 border-l border-white/15 pl-2" data-testid="archived-sub">
+                <div className="ml-7 mt-0.5 space-y-0.5 border-l border-lav-300 pl-2" data-testid="archived-sub">
                   {ARCHIVED_SUB.map((sub) => {
                     const on = (new URLSearchParams(search).get('type') ?? 'all') === sub.type;
                     return (
-                      <AppLink key={sub.type} to={sub.type === 'all' ? '/admin/archived' : `/admin/archived?type=${sub.type}`} data-plain data-testid={`archived-sub-${sub.type}`} aria-current={on ? 'true' : undefined} className={`block rounded px-2 py-1 text-xs ${on ? 'bg-white/15 text-white' : 'text-navy-300 hover:bg-white/5 hover:text-white'}`}>
+                      <AppLink key={sub.type} to={sub.type === 'all' ? '/admin/archived' : `/admin/archived?type=${sub.type}`} data-plain data-testid={`archived-sub-${sub.type}`} aria-current={on ? 'true' : undefined} className={`block rounded px-2 py-1 text-xs ${on ? 'bg-white font-semibold text-lav-900' : 'text-lav-700 hover:bg-white/70 hover:text-lav-900'}`}>
                         {sub.label}
                       </AppLink>
                     );
@@ -278,7 +287,7 @@ export function AppShell() {
         </header>
         <nav aria-label="Main (mobile)" className="flex gap-1 overflow-x-auto border-b border-navy-100 bg-white px-2 py-1 md:hidden">
           {nav.map((item) => (
-            <AppLink key={item.to} to={item.to} onClick={guardClick(item)} className="whitespace-nowrap rounded-md px-2 py-1 text-sm">
+            <AppLink key={item.to} to={item.to} className="whitespace-nowrap rounded-md px-2 py-1 text-sm">
               {item.label}
             </AppLink>
           ))}
@@ -289,7 +298,6 @@ export function AppShell() {
           </HeaderSlotContext.Provider>
         </main>
       </div>
-      {blockedNote && <p role="alert" data-testid="blocked-tab-note" className="fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-md bg-navy-900 px-4 py-2 text-sm font-medium text-white shadow-lg">{blockedNote}</p>}
     </div>
   );
 }
@@ -301,7 +309,7 @@ function BlockedPage({ label }: { label: string }) {
   return (
     <div data-testid="blocked-page" className="p-6 text-sm text-navy-700">
       <p className="font-medium text-navy-900">The “{label}” page is switched off in Config.</p>
-      {shown && <p role="alert" className="mt-2 inline-block rounded-md bg-navy-900 px-3 py-1.5 text-white">This page is not available.</p>}
+      {shown && <p role="alert" className="mt-2 inline-block rounded-md border border-lav-300 bg-lav-100 px-3 py-1.5 text-lav-900">This page is not available.</p>}
     </div>
   );
 }

@@ -8,28 +8,61 @@ import { ErrorNote, formatDate } from './ui';
 import { useState } from 'react';
 import { formatDateOnly } from '@shared/format-datetime';
 import { useTable } from '@/components/ui/use-table';
+import { FlowTable, type FlowLayout } from '@/components/ui/FlowTable';
+import { FLOW_TONES } from '@/components/ui/flow-tones';
+import { useFlowView } from './use-flow-view';
+
+type AdminLogEntry = Awaited<ReturnType<typeof adminApi.logs>>['entries'][number];
+
+const loadText = (a: AdminLogEntry) => (a.loadSeconds !== null ? `loaded in ${a.loadSeconds.toFixed(1)} s${a.loadTints ? ` · ${a.loadView === 'vendor' ? 'Vendor' : 'Admin'} view, tints ${a.loadTints.toUpperCase()}` : ''}` : '');
+const isVendorRole = (r: string | null) => r === 'VENDOR_ADMIN' || r === 'VENDOR_MEMBER';
+
+/** Day -> who -> what -> vendor -> file. */
+const LOG_FLOW: FlowLayout<AdminLogEntry> = {
+  cols: [
+    { heads: ['When'], w: 15 },
+    { heads: ['By', 'Login id'], w: 20 },
+    { heads: ['Action'], w: 20 },
+    { heads: ['Vendor'], w: 17 },
+    { heads: ['File / load time'], w: 26 },
+  ],
+  share: (a) => ({ key: formatDateOnly(a.createdAt), node: (n) => ({ tone: 'lav', body: <><p className="flow-title">{formatDateOnly(a.createdAt)}</p><p>{n} {n === 1 ? 'entry' : 'entries'}</p></> }) }),
+  node: (a) => ({
+    tone: a.actorRole === 'ADMIN' ? 'lav' : isVendorRole(a.actorRole) ? 'mint' : 'grey',
+    body: <><p className="flow-title">{a.actor ?? 'system'}</p>{a.loginId && <p>{a.loginId}</p>}</>,
+    next: [{
+      tone: 'sky',
+      body: <><p className="flow-title">{a.action}</p><p>{formatDate(a.createdAt)}</p></>,
+      next: [{
+        ...(a.vendor ? { tone: 'blue' as const, body: <p className="flow-title">{a.vendor}</p> } : { tone: 'grey' as const, none: true, body: 'No vendor' }),
+        next: [a.fileName ? { tone: 'green', body: <><p className="flow-title">{a.fileName}</p>{loadText(a) && <p>{loadText(a)}</p>}</> } : { tone: 'grey', none: true, body: 'No file' }],
+      }],
+    }],
+  }),
+};
 
 export function LiveAdminDashboard() {
   const { data, error, loading } = useLoad(() => adminApi.dashboard(), []);
+  const view = useFlowView('dashboard');
   return (
     <>
-      <PageHeader title="Admin dashboard" description="Live figures from the BHQ database." />
+      <PageHeader title="Admin dashboard" description="Live figures from the BHQ database." actions={view.toggle} />
       <ErrorNote message={error} />
       {loading && !data && <Spinner label="Loading dashboard" />}
       {data && (
         <>
           <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <LinkCard testId="card-vendors" to="/admin/vendors" label="Vendors" value={data.vendors.total} hint={`${data.vendors.active} active`} />
-            <LinkCard testId="card-users" to="/admin/connections" label="Users" value={data.users.total} hint={`${data.users.vendorUsers} vendor users · ${data.users.active} active`} />
-            <LinkCard testId="card-packages" to="/admin/categories" label="Packages" value={data.categories.total} hint={`${data.categories.active} active`} />
-            <LinkCard testId="card-workbooks" to="/admin/workbooks" label="Master workbooks" value={data.masterWorkbooks.total} />
+            <LinkCard testId="card-vendors" tone={FLOW_TONES.blue} to="/admin/vendors" label="Vendors" value={data.vendors.total} hint={`${data.vendors.active} active`} />
+            <LinkCard testId="card-users" tone={FLOW_TONES.mint} to="/admin/connections" label="Users" value={data.users.total} hint={`${data.users.vendorUsers} vendor users · ${data.users.active} active`} />
+            <LinkCard testId="card-packages" tone={FLOW_TONES.amber} to="/admin/categories" label="Packages" value={data.categories.total} hint={`${data.categories.active} active`} />
+            <LinkCard testId="card-workbooks" tone={FLOW_TONES.green} to="/admin/workbooks" label="Master workbooks" value={data.masterWorkbooks.total} />
           </div>
           <div className="mb-3">
-            <LinkCard testId="dashboard-compare" to="/admin/compare" label="Compare vendors">
+            <LinkCard testId="dashboard-compare" tone={FLOW_TONES.lav} to="/admin/compare" label="Compare vendors">
               <p className="mt-1.5 text-sm">See every vendor's answers for the same master workbook side by side: status, completion, pending fields and differences.</p>
             </LinkCard>
           </div>
-          <LogCard />
+          <LogCard flow={view.flow} />
         </>
       )}
     </>
@@ -37,7 +70,7 @@ export function LiveAdminDashboard() {
 }
 
 /** Last 100 audit entries. By default only what vendor users did; the toggle shows everything. Only 1000 entries are kept. */
-function LogCard() {
+function LogCard({ flow }: { flow: boolean }) {
   const [all, setAll] = useState(true);
   const [loadsOnly, setLoadsOnly] = useState(true);
   const { data, error, loading } = useLoad(() => adminApi.logs(all ? 'all' : 'vendor', loadsOnly), [all, loadsOnly]);
@@ -68,7 +101,12 @@ function LogCard() {
       <ErrorNote message={error} />
       {loading && !data && <Spinner label="Loading log" />}
       {data && data.entries.length === 0 && <p className="px-3 py-4 text-center text-sm text-navy-500">{loadsOnly ? 'No workbook loads recorded yet.' : all ? 'No activity recorded yet.' : 'No vendor activity recorded yet. Use "Show all" to see everything.'}</p>}
-      {data && data.entries.length > 0 && (
+      {flow && data && data.entries.length > 0 && (
+        <div className="max-h-[75vh] overflow-y-auto">
+          <FlowTable testId="log-flow" t={t} layout={LOG_FLOW} rowKey={(a) => a.id} cell={() => null} empty="No activity recorded yet." />
+        </div>
+      )}
+      {!flow && data && data.entries.length > 0 && (
         <div className="max-h-96 overflow-y-auto">
           {t.bar}
           <table className="w-full text-left text-xs" data-testid="log-table">

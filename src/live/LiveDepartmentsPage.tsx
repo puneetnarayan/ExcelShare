@@ -8,12 +8,46 @@ import { DataTable } from '@/components/ui/DataTable';
 import { Field } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
+import { useFlowView } from './use-flow-view';
+import { statusFlowTone, type FlowTone } from '@/components/ui/flow-tones';
+import type { FlowLayout, FlowNode } from '@/components/ui/FlowTable';
 import { useDepartment } from '@/live/department';
 import { Link } from '@/components/ui/AppLink';
 import { useSearchParams } from 'react-router-dom';
 import { ArchiveIcon, CheckIcon, IconButton, OpenIcon, RestoreIcon, UsersIcon } from '@/components/ui/IconButton';
 import { errorMessage, useLoad } from '@/lib/use-load';
 import { ErrorNote, TemporaryPasswordNotice, formatDate } from './ui';
+
+/** Department -> its counts (each opens the list) -> status and actions. */
+const DEPT_FLOW: FlowLayout<DepartmentRow> = {
+  cols: [
+    { heads: ['Code', 'Department'], w: 20 },
+    { heads: ['Vendors'], w: 15 },
+    { heads: ['Packages'], w: 15 },
+    { heads: ['Workbooks'], w: 15 },
+    { heads: ['Admins'], w: 15 },
+    { heads: ['Status', 'Actions'], w: 18 },
+  ],
+  node: (d, cell) => {
+    const count = (head: string, n: number, one: string, tone: FlowTone, next?: FlowNode[]): FlowNode => ({
+      tone: n ? tone : 'grey', none: !n, next,
+      body: <><p className="flow-title">{cell(head)} {n === 1 ? one : `${one}s`}</p><p>open the list</p></>,
+    });
+    return {
+      tone: 'lav', body: <><div className="flow-title">{cell('Department')}</div>{cell('Code')}</>,
+      next: [count('Vendors', d.vendorCount, 'vendor', 'blue', [count('Packages', d.categoryCount, 'package', 'amber', [count('Workbooks', d.workbookCount, 'workbook', 'green', [count('Admins', d.adminCount, 'admin', 'mint', [
+        { tone: statusFlowTone(d.status), body: <div className="space-y-1">{cell('Status')}{cell('Actions')}</div> },
+      ])])])])],
+    };
+  },
+};
+const ADMINS_FLOW: FlowLayout<DepartmentAdminRow> = {
+  cols: [{ heads: ['Name'], w: 30 }, { heads: ['Last sign-in'], w: 24 }, { heads: ['Status'], w: 16 }, { heads: ['Actions'], w: 26 }],
+  node: (a, cell) => ({
+    tone: 'mint', body: cell('Name'),
+    next: [{ tone: a.lastLoginAt ? 'sky' : 'grey', none: !a.lastLoginAt, body: cell('Last sign-in'), next: [{ tone: a.isActive ? 'green' : 'grey', body: cell('Status'), next: [{ tone: 'lav', body: cell('Actions') }] }] }],
+  }),
+};
 
 interface Secret {
   email: string;
@@ -23,6 +57,7 @@ interface Secret {
 /** Super admin: all departments (add, rename, archive) and their administrators. Department administrator: the administrators of their own department. */
 export function LiveDepartmentsPage() {
   const dept = useDepartment();
+  const view = useFlowView('departments');
   const [adding, setAdding] = useState(false);
   // "?admins=1" (the Admins number on the department list) opens the administrators of the department the tab shows.
   const [params] = useSearchParams();
@@ -50,7 +85,7 @@ export function LiveDepartmentsPage() {
             ? 'Each department has its own vendors, packages, workbooks and administrators. You can see and manage all of them; use the Department box in the menu to switch.'
             : `Administrators of the ${dept.current?.name ?? ''} department. They can do everything in this department and nothing in others.`
         }
-        actions={dept.isSuper ? <Button onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'Add department'}</Button> : undefined}
+        actions={<>{dept.isSuper && <Button onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'Add department'}</Button>}{view.toggle}</>}
       />
       <ErrorNote message={error} />
       {secret && <TemporaryPasswordNotice email={secret.email} password={secret.password} onDismiss={() => setSecret(null)} />}
@@ -67,6 +102,7 @@ export function LiveDepartmentsPage() {
       {dept.isSuper && (
         <Card>
           <DataTable
+            flow={view.flow ? DEPT_FLOW : null}
             rows={dept.departments}
             rowKey={(d) => d.id}
             empty="No departments yet."
@@ -107,7 +143,7 @@ export function LiveDepartmentsPage() {
           />
         </Card>
       )}
-      {target && <AdminsCard key={target} departmentId={target} name={dept.departments.find((d) => d.id === target)?.name ?? ''} onSecret={setSecret} onError={setError} />}
+      {target && <AdminsCard key={target} flow={view.flow} departmentId={target} name={dept.departments.find((d) => d.id === target)?.name ?? ''} onSecret={setSecret} onError={setError} />}
     </>
   );
 }
@@ -186,7 +222,7 @@ function NewDepartmentForm({ onCreated, onCancel }: { onCreated: (secret: Secret
   );
 }
 
-function AdminsCard({ departmentId, name, onSecret, onError }: { departmentId: string; name: string; onSecret: (s: Secret) => void; onError: (m: string | null) => void }) {
+function AdminsCard({ departmentId, name, flow, onSecret, onError }: { flow: boolean; departmentId: string; name: string; onSecret: (s: Secret) => void; onError: (m: string | null) => void }) {
   const { data, loading, reload } = useLoad(() => adminApi.listDepartmentAdmins(departmentId), [departmentId]);
   const [adding, setAdding] = useState(false);
   const [email, setEmail] = useState('');
@@ -230,6 +266,7 @@ function AdminsCard({ departmentId, name, onSecret, onError }: { departmentId: s
         </form>
       )}
       <DataTable
+        flow={flow ? ADMINS_FLOW : null}
         rows={data?.admins ?? []}
         rowKey={(a) => a.id}
         empty={loading ? 'Loading…' : 'No administrators yet. Use “Add administrator”.'}

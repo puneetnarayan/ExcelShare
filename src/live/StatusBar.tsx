@@ -34,9 +34,9 @@ function Allowance({ label, used, limit, text, testId }: { label: string; used: 
   const tone = pct == null ? '' : pct >= 90 ? 'bg-red-400' : pct >= 70 ? 'bg-amber-400' : 'bg-emerald-400';
   return (
     <div data-testid={testId}>
-      <p>{label}: <span className="font-semibold text-white">{text}</span></p>
+      <p>{label}: <span className="font-semibold text-lav-900">{text}</span></p>
       {pct != null && (
-        <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-white/15" role="img" aria-label={`${label}: ${pct.toFixed(1)}% of the allowance used`}>
+        <div className="mt-0.5 h-2 overflow-hidden rounded border border-lav-200 bg-white" role="img" aria-label={`${label}: ${pct.toFixed(1)}% of the allowance used`}>
           <div className={`h-full ${tone}`} style={{ width: `${pct}%` }} />
         </div>
       )}
@@ -48,10 +48,10 @@ function Allowance({ label, used, limit, text, testId }: { label: string; used: 
 function AllowanceRows({ neon }: { neon: NeonCapacity }) {
   const none = 'not available';
   if (!neon.configured) {
-    return <p data-testid="status-neon-unavailable" className="text-navy-300">Neon allowances: {none} (needs NEON_API_KEY)</p>;
+    return <p data-testid="status-neon-unavailable" className="text-lav-700">Neon allowances: {none} (needs NEON_API_KEY)</p>;
   }
   if (neon.error) {
-    return <p data-testid="status-neon-unavailable" className="text-navy-300">Neon allowances: {none}. Neon said: <span className="text-white">{neon.error}</span></p>;
+    return <p data-testid="status-neon-unavailable" className="text-lav-700">Neon allowances: {none}. Neon said: <span className="text-lav-900">{neon.error}</span></p>;
   }
   const own = neon.projects.find((p) => p.current) ?? null;
   const transfer = own?.transferBytes ?? null;
@@ -59,14 +59,14 @@ function AllowanceRows({ neon }: { neon: NeonCapacity }) {
   const used = own?.usedBytes ?? null;
   const cuh = (s: number) => `${(s / 3600).toFixed(1)} CU-hrs`;
   return (
-    <div className="space-y-1 border-t border-white/10 pt-1" data-testid="status-allowances">
-      <p className="font-medium text-white">Neon allowances</p>
+    <div className="space-y-1 border-t border-lav-200 pt-1" data-testid="status-allowances">
+      <p className="font-medium text-lav-900">Neon allowances</p>
       <Allowance testId="allow-storage" label="Storage per project" used={used} limit={neon.perProjectLimitBytes} text={used == null ? none : `${formatBytes(used)} of ${formatBytes(neon.perProjectLimitBytes)}`} />
       <Allowance testId="allow-total" label="Total storage (account)" used={neon.usedBytes} limit={neon.totalLimitBytes} text={`${formatBytes(neon.usedBytes)} of ${formatBytes(neon.totalLimitBytes)}`} />
       <Allowance testId="allow-transfer" label="Network transfer" used={transfer} limit={neon.transferLimitBytes} text={transfer == null ? none : `${(transfer / GB).toFixed(2)} GB of ${(neon.transferLimitBytes / GB).toFixed(0)} GB · ${(Math.max(0, neon.transferLimitBytes - transfer) / GB).toFixed(2)} GB left`} />
       <Allowance testId="allow-projects" label="Projects" used={neon.projects.length} limit={neon.projectsLimit} text={`${neon.projects.length} of ${neon.projectsLimit}`} />
       <Allowance testId="allow-compute" label="Compute" used={computeSec} limit={neon.computeLimitSeconds} text={computeSec == null ? none : `${cuh(computeSec)} of ${(neon.computeLimitSeconds / 3600).toFixed(0)} CU-hrs`} />
-      {own?.resetsAt && <p data-testid="allow-resets" className="text-navy-300">Transfer and compute reset on <span className="font-semibold text-white">{formatDateOnly(own.resetsAt)}</span></p>}
+      {own?.resetsAt && <p data-testid="allow-resets" className="text-lav-700">Transfer and compute reset on <span className="font-semibold text-lav-900">{formatDateOnly(own.resetsAt)}</span></p>}
     </div>
   );
 }
@@ -117,8 +117,8 @@ export function StatusBar({ open = true }: { open?: boolean }) {
   const pct = used != null && planBytes ? Math.min(100, (used / planBytes) * 100) : null;
 
   return (
-    <section role="contentinfo" aria-label="System status" data-testid="status-bar" data-state={state} className="shrink-0 border-t border-white/10 px-2 py-2 text-[11px] leading-tight text-navy-200">
-      <p className="flex items-center gap-1.5 font-medium text-white" role="status" title={label}>
+    <section role="contentinfo" aria-label="System status" data-testid="status-bar" data-state={state} className="shrink-0 border-t border-lav-200 px-2 py-2 text-[11px] leading-tight text-navy-600">
+      <p className="flex items-center gap-1.5 font-medium text-lav-900" role="status" title={label}>
         <span className={`inline-block size-2.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
         {open && label}
       </p>
@@ -132,11 +132,11 @@ export function StatusBar({ open = true }: { open?: boolean }) {
           )}
           {used != null && (
             <div data-testid="status-storage">
-              <p>Storage used: <span className="font-semibold text-white">{formatBytes(used)}</span></p>
+              <p>Storage used: <span className="font-semibold text-lav-900">{formatBytes(used)}</span></p>
               {planBytes != null && (
                 <>
-                  <p data-testid="status-total">Total storage: <span className="font-semibold text-white">{formatBytes(planBytes)}</span></p>
-                  <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-white/15" role="img" aria-label={`${pct?.toFixed(1)}% of total storage used`}>
+                  <p data-testid="status-total">Total storage: <span className="font-semibold text-lav-900">{formatBytes(planBytes)}</span></p>
+                  <div className="mt-0.5 h-2 overflow-hidden rounded border border-lav-200 bg-white" role="img" aria-label={`${pct?.toFixed(1)}% of total storage used`}>
                     <div className="h-full bg-emerald-400" style={{ width: `${pct}%` }} />
                   </div>
                 </>
@@ -145,7 +145,7 @@ export function StatusBar({ open = true }: { open?: boolean }) {
           )}
           {data && data.storageUsedBytes === null && <p>Storage: not available</p>}
           {neon && <AllowanceRows neon={neon} />}
-          <p className="text-navy-400" data-testid="status-checked">
+          <p className="text-lav-700" data-testid="status-checked">
             {when ? `Checked ${formatDateTime(when)}` : state === 'unavailable' ? 'No successful check yet' : ''}
           </p>
           {state === 'unavailable' && (

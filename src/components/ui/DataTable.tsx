@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { SortKey } from '@/lib/use-sort';
 import { fieldText } from '@/lib/table-filter';
 import { useTable, type TableField } from './use-table';
+import { FlowTable, type FlowLayout } from './FlowTable';
 
 export interface Column<T> {
   header: string;
@@ -26,7 +27,7 @@ function accessorOf<T>(c: Column<T>, probe: T | undefined): ((row: T) => SortKey
   };
 }
 
-export function DataTable<T>({ columns, rows, rowKey, empty = 'No records', tableKey }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; empty?: string; tableKey?: string }) {
+export function DataTable<T>({ columns, rows, rowKey, empty = 'No records', tableKey, flow }: { /** Show the rows as a diagram of connected boxes in place of the table. Sorting, filters and groups are shared by both. */ flow?: FlowLayout<T> | null; columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; empty?: string; tableKey?: string }) {
   const fields = columns.flatMap((c): TableField<T>[] => {
     const sort = accessorOf(c, rows[0]);
     if (!sort) return [];
@@ -42,6 +43,7 @@ export function DataTable<T>({ columns, rows, rowKey, empty = 'No records', tabl
   });
   const usable = new Set(fields.map((f) => f.head));
   const t = useTable(tableKey ?? columns.map((c) => c.header).join('|'), rows, fields);
+  if (flow) return <FlowTable t={t} layout={flow} rowKey={rowKey} empty={empty} cell={(head, row) => columns.find((c) => c.header === head)?.cell(row)} />;
   return (
     <div className="overflow-x-auto">
       {t.bar}

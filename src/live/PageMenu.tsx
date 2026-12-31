@@ -3,6 +3,8 @@ import { useClickAway } from '@/lib/use-click-away';
 import { Link } from '@/components/ui/AppLink';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/AuthContext';
+import { useAppSettings } from '@/lib/app-settings';
+import { isTabHidden } from './AppShell';
 import { GlobalSearch } from './GlobalSearch';
 
 /**
@@ -12,6 +14,7 @@ import { GlobalSearch } from './GlobalSearch';
 export function PageMenu({ title, badge, children }: { title: string; badge?: ReactNode; children?: ReactNode }) {
   const { state, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const { blockedTabs } = useAppSettings();
   const box = useRef<HTMLDivElement>(null);
   useClickAway(open, (t) => !!box.current?.contains(t), () => setOpen(false));
   if (state.status !== 'authenticated') return null;
@@ -34,7 +37,7 @@ export function PageMenu({ title, badge, children }: { title: string; badge?: Re
           {__PREVIEW_BUILD__ && <p className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Preview deployment · shared live database · change only TEST_ records</p>}
           {children && <div className="space-y-2 border-t border-navy-100 pt-3">{children}</div>}
           <nav aria-label="Main" className="grid gap-0.5 border-t border-navy-100 pt-3">
-            {links.map(([to, label]) => (
+            {links.filter(([to]) => !isTabHidden(blockedTabs, to)).map(([to, label]) => (
               <Link key={to} to={to} className="rounded px-2 py-1.5 text-sm hover:bg-orange-100">
                 {label}
               </Link>
