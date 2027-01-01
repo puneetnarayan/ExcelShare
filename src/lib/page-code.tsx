@@ -17,6 +17,9 @@ export function pageCode<P extends object>(load: () => Promise<ComponentType<P>>
       (c) => (loaded = c),
       (e: unknown) => {
         running = null; // the next attempt asks again
+        // The browser may have kept a "not found" answer from the moment a new version went online: ask once more past its memory.
+        const url = /https?:\/\/\S+\/assets\/\S+/.exec(e instanceof Error ? e.message : '')?.[0];
+        if (url) void fetch(url, { cache: 'reload' }).catch(() => undefined);
         throw e;
       },
     ));
