@@ -248,7 +248,7 @@ function VendorsStep({ master, onSecret, onBack, onClose, onAssigned, onSkip }: 
       {adding && <CreateVendorForm onCreated={(login) => { setAdding(false); if (login) onSecret(login); load.reload(); }} />}
       <Card title={`Step 4: who gets ${master.name}?`} action={<Button size="sm" icon={false} data-testid="setup-new-vendor" onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'New vendor with login'}</Button>}>
         <div className="space-y-2 p-3">
-          <p className="text-sm text-navy-700">Tick the people. Each vendor gets its own workbook, named package + vendor.{!master.published && ' This master workbook is not published yet: it is better to publish it first (step 3).'}</p>
+          <p className="text-sm text-navy-700">Tick the people. Each vendor gets its own workbook, named package + vendor. The app adds a Vendor comment column for each vendor to type in; your own columns stay locked.{!master.published && ' This master workbook is not published yet: it is better to publish it first (step 3).'}</p>
           <ErrorNote message={error ?? load.error} />
           {!data && !load.error && <Spinner label="Loading vendors" />}
           {data && data.vendors.length === 0 && <p className="text-sm text-navy-600">This department has no vendors yet. Press “New vendor with login”.</p>}

@@ -41,7 +41,7 @@ const STEPS: Step[] = [
   {
     name: 'Assign', short: 'joins vendor and master', tone: 'lav', icon: '🔗', page: { to: '/admin/categories', label: 'Packages' },
     todo: [<>Press the <B>Assign vendors</B> icon beside the package.</>, <>Tick the people who get the workbook.</>, <>Press <B>Assign to … people</B>.</>],
-    result: 'Each vendor gets its own workbook, named package + vendor, for example UPS_ABB.',
+    result: 'Each vendor gets its own workbook, for example UPS_ABB, with a "Vendor comment" column on every worksheet.',
   },
   {
     name: 'Check', short: 'see the connection', tone: 'mint', icon: '🧭', page: { to: '/admin/flow', label: 'Flow' },
@@ -56,6 +56,7 @@ const NOTES: [string, string][] = [
   ['A vendor belongs to one department', 'ABB of one department cannot be assigned to a package of another. Add ABB again in that department.'],
   ['Add a vendor only once per department', 'Then assign it to as many packages as needed.'],
   ['You tick people, not companies', 'A vendor without a login cannot be ticked. Open the vendor and press "Add user" first.'],
+  ['Where do vendors type?', 'In the "Vendor comment" column, which the app adds when you assign. Your own columns stay locked for them.'],
   ['Publish before you assign', 'The app does not force this order, so check the master workbook first.'],
   ['Vendors get no e-mail from the app', 'Send the link and the login yourself.'],
   ['One master workbook per package is simplest', 'A package can have more, but each one is assigned separately.'],
@@ -90,6 +91,7 @@ const LATER: [string, ReactNode][] = [
   ['Stop a vendor from editing', <>On <B>Packages</B>, press the freeze icon beside the vendor. The vendor can still read.</>],
   ['Add a worksheet for all vendors', <>On <B>Flow</B>, drop the Excel file on the package box.</>],
   ['Add a worksheet for one vendor', <>On <B>Flow</B>, drop the Excel file on that vendor&apos;s box.</>],
+  ['Let vendors fill in one of your own columns', <>Open the master workbook, click the column letter, press <B>⚙ Settings</B>, tick <B>Vendors can edit this column</B> and save.</>],
   ['Delete a department', <>On <B>Departments</B>, press the bin icon. The app asks whether to keep its packages and vendors under &quot;No department&quot; or to delete everything.</>],
   ['See all connections in one table', <>Open <B>Package connections</B>.</>],
 ];

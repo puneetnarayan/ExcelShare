@@ -24,6 +24,9 @@ describe('Help page', () => {
     ['Add user', 'LiveVendorDetailPage.tsx'],
     ['No department', 'DepartmentDelete.tsx'],
     ['Setup guide', 'LiveSetupPage.tsx'],
+    ['Vendors can edit this column', 'sheet/ConfigPanel.tsx'],
+    ['Settings', 'sheet/SheetEngine.tsx'],
+    ['Vendor comment', '../../server/services/review-columns.ts'],
   ])('"%s" is still on the page it describes', (text, file) => {
     expect(help).toContain(text);
     expect(read(file)).toContain(text);
