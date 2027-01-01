@@ -37,18 +37,18 @@ export async function addReviewColumn(db: Database, admin: SessionUser, masterWo
 }
 
 /** Adds the column only when the workbook has none of that kind yet (used by the automatic "on submit" / "on send back" steps). */
-export async function ensureReviewColumn(db: Database, actor: SessionUser, masterWorkbookId: string, meta: AuditMeta, kind: ReviewKind, rule: 'missing' | 'after-other' = 'missing', vendorId?: string): Promise<{ added: number }> {
-  return addColumns(db, actor, masterWorkbookId, undefined, meta, kind, 'new', rule, vendorId ? [vendorId] : undefined);
+export async function ensureReviewColumn(db: Database, actor: SessionUser, masterWorkbookId: string, meta: AuditMeta, kind: ReviewKind, rule: 'missing' | 'after-other' = 'missing', vendorId?: string, /** Only on these worksheets. */ sheetIds?: string[]): Promise<{ added: number }> {
+  return addColumns(db, actor, masterWorkbookId, undefined, meta, kind, 'new', rule, vendorId ? [vendorId] : undefined, sheetIds);
 }
 
-async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind, mode: 'new' | 'copy', rule: false | 'missing' | 'after-other', vendorIds?: string[]): Promise<{ added: number }> {
+async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: string, header: string | undefined, meta: AuditMeta, kind: ReviewKind, mode: 'new' | 'copy', rule: false | 'missing' | 'after-other', vendorIds?: string[], sheetIds?: string[]): Promise<{ added: number }> {
   const onlyIfMissing = rule !== false;
   const settings = await getSettings(db);
   const has = kind === 'admin' ? isReviewColumn : isVendorCommentColumn;
   return db.transaction(async (tx) => {
     const [wb] = await tx.select({ id: masterWorkbooks.id }).from(masterWorkbooks).where(eq(masterWorkbooks.id, masterWorkbookId)).limit(1);
     if (!wb) throw notFound('Workbook not found');
-    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId))).orderBy(asc(masterSheets.position));
+    const sheets = await tx.select().from(masterSheets).where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId), ...(sheetIds ? [inArray(masterSheets.id, sheetIds)] : []))).orderBy(asc(masterSheets.position));
     if (!sheets.length) throw conflict('This workbook has no worksheets.');
     let added = 0;
     for (const sh of sheets) {
@@ -73,36 +73,73 @@ async function addColumns(db: Database, admin: SessionUser, masterWorkbookId: st
       // {{date}} stays in the heading: each vendor's file shows the date of that vendor's own event (Admin column: the day the Admin
       // approved / asked for changes; vendor column: the day the vendor submitted).
       const name = typed;
-      // The new column goes right after the last column that holds anything (a heading or any cell text), not after the empty
-      // columns that follow it; the empty ones move one place to the right.
-      const filled = new Set((await tx.select({ id: masterCells.columnId }).from(masterCells).where(and(eq(masterCells.sheetId, sh.id), sql`${masterCells.value}->>'v' is not null and ${masterCells.value}->>'v' <> ''`)).groupBy(masterCells.columnId)).map((r) => r.id));
-      const populated = cols.filter((c) => filled.has(c.id) || c.header.trim() !== '').sort((x, y) => y.position - x.position);
-      const lead = populated[0];
-      const position = lead ? lead.position + 1 : cols.reduce((m, c) => Math.max(m, c.position), -1) + 1;
-      if (cols.some((c) => c.position >= position)) await tx.update(masterColumns).set({ position: sql`${masterColumns.position} + 1` }).where(and(eq(masterColumns.sheetId, sh.id), isNull(masterColumns.archivedAt), gte(masterColumns.position, position)));
-      const [col] = await tx
-        .insert(masterColumns)
-        .values({ sheetId: sh.id, header: name, position, dataType: 'TEXT', owner: kind === 'admin' ? 'MASTER' : 'VENDOR', isRequired: false, width: fittedWidth(name), visibleToVendors: true, options: { [flagOf(kind)]: true, ...(vendorIds?.length ? { forVendors: vendorIds } : {}) }, introducedVersion: workingVersion(locked) })
-        .returning({ id: masterColumns.id });
-      // The same table structure as the master: every row of the new column takes the borders and font of the column before it.
-      if (lead) {
-        const refCells = await tx.select({ rowId: masterCells.rowId, style: masterCells.style }).from(masterCells).where(and(eq(masterCells.sheetId, sh.id), eq(masterCells.columnId, lead.id)));
-        const styled = refCells.map((r) => ({ sheetId: sh.id, rowId: r.rowId, columnId: col!.id, value: null, style: Object.fromEntries(Object.entries(r.style ?? {}).filter(([k]) => !['bg', 'n', 'cl'].includes(k))) })).filter((r) => Object.keys(r.style).length);
-        for (let i = 0; i < styled.length; i += 500) await tx.insert(masterCells).values(styled.slice(i, i + 500)).onConflictDoNothing();
-      }
+      const col = await insertAddedColumn(asDb(tx), sh.id, cols, { header: name, owner: kind === 'admin' ? 'MASTER' : 'VENDOR', width: fittedWidth(name), options: { [flagOf(kind)]: true, ...(vendorIds?.length ? { forVendors: vendorIds } : {}) }, introducedVersion: workingVersion(locked) });
       if (copying) {
         const old = await tx.select().from(vendorResponses).where(and(eq(vendorResponses.masterSheetId, sh.id), eq(vendorResponses.masterColumnId, prev!.id)));
         if (old.length) {
-          await tx.insert(vendorResponses).values(old.map((r) => ({ vendorSheetId: r.vendorSheetId, masterSheetId: r.masterSheetId, masterRowId: r.masterRowId, masterColumnId: col!.id, value: r.value, formula: r.formula, version: 1, updatedBy: r.updatedBy })));
+          await tx.insert(vendorResponses).values(old.map((r) => ({ vendorSheetId: r.vendorSheetId, masterSheetId: r.masterSheetId, masterRowId: r.masterRowId, masterColumnId: col.id, value: r.value, formula: r.formula, version: 1, updatedBy: r.updatedBy })));
         }
       }
       await tx.update(masterSheets).set({ revision: sheet.revision + 1, updatedAt: new Date() }).where(eq(masterSheets.id, sh.id));
-      await audit(asDb(tx), admin, meta, { action: kind === 'admin' ? 'master_column.review_added' : 'master_column.vendor_comment_added', entityType: 'master_column', entityId: col!.id, masterWorkbookId, metadata: { sheetId: sh.id, header: name, ...(vendorIds?.length ? { vendorIds } : {}), ...(copying ? { copiedFrom: prev!.id } : {}), ...(onlyIfMissing ? { automatic: true } : {}) } });
+      await audit(asDb(tx), admin, meta, { action: kind === 'admin' ? 'master_column.review_added' : 'master_column.vendor_comment_added', entityType: 'master_column', entityId: col.id, masterWorkbookId, metadata: { sheetId: sh.id, header: name, ...(vendorIds?.length ? { vendorIds } : {}), ...(copying ? { copiedFrom: prev!.id } : {}), ...(onlyIfMissing ? { automatic: true } : {}) } });
       added++;
     }
     if (added) await touchWorkbook(asDb(tx), masterWorkbookId);
     return { added };
   });
+}
+
+/** Puts one added column in a worksheet: right after the last column that holds anything, with the borders and font of that column. */
+async function insertAddedColumn(tx: Database, sheetId: string, cols: (typeof masterColumns.$inferSelect)[], values: { header: string; owner: 'MASTER' | 'VENDOR'; width: number; options: Record<string, unknown>; introducedVersion: number; createdAt?: Date }): Promise<{ id: string }> {
+  // The new column goes right after the last column that holds anything (a heading or any cell text), not after the empty
+  // columns that follow it; the empty ones move one place to the right.
+  const filled = new Set((await tx.select({ id: masterCells.columnId }).from(masterCells).where(and(eq(masterCells.sheetId, sheetId), sql`${masterCells.value}->>'v' is not null and ${masterCells.value}->>'v' <> ''`)).groupBy(masterCells.columnId)).map((r) => r.id));
+  const populated = cols.filter((c) => filled.has(c.id) || c.header.trim() !== '').sort((x, y) => y.position - x.position);
+  const lead = populated[0];
+  const position = lead ? lead.position + 1 : cols.reduce((m, c) => Math.max(m, c.position), -1) + 1;
+  if (cols.some((c) => c.position >= position)) await tx.update(masterColumns).set({ position: sql`${masterColumns.position} + 1` }).where(and(eq(masterColumns.sheetId, sheetId), isNull(masterColumns.archivedAt), gte(masterColumns.position, position)));
+  const [col] = await tx
+    .insert(masterColumns)
+    .values({ sheetId, position, dataType: 'TEXT', isRequired: false, visibleToVendors: true, ...values })
+    .returning({ id: masterColumns.id });
+  // The same table structure as the master: every row of the new column takes the borders and font of the column before it.
+  if (lead) {
+    const refCells = await tx.select({ rowId: masterCells.rowId, style: masterCells.style }).from(masterCells).where(and(eq(masterCells.sheetId, sheetId), eq(masterCells.columnId, lead.id)));
+    const styled = refCells.map((r) => ({ sheetId, rowId: r.rowId, columnId: col!.id, value: null, style: Object.fromEntries(Object.entries(r.style ?? {}).filter(([k]) => !['bg', 'n', 'cl'].includes(k))) })).filter((r) => Object.keys(r.style).length);
+    for (let i = 0; i < styled.length; i += 500) await tx.insert(masterCells).values(styled.slice(i, i + 500)).onConflictDoNothing();
+  }
+  return col!;
+}
+
+/**
+ * New worksheets of a master that is already in use get the same added (Admin / vendor comment) columns as its other worksheets, in the
+ * same order and for the same vendors. They keep the time the originals were added: "undo", "delete the n-th added column" and the
+ * rounds of a review count the added columns of every worksheet in that order.
+ */
+export async function copyAddedColumns(tx: Database, masterWorkbookId: string, sheetIds: string[], actor: SessionUser, meta: AuditMeta): Promise<void> {
+  const isAdded = (c: { options: unknown }) => isReviewColumn(c.options) || isVendorCommentColumn(c.options);
+  const all = (
+    await tx
+      .select({ col: masterColumns })
+      .from(masterColumns)
+      .innerJoin(masterSheets, eq(masterSheets.id, masterColumns.sheetId))
+      .where(and(eq(masterSheets.masterWorkbookId, masterWorkbookId), isNull(masterSheets.archivedAt), isNull(masterSheets.extraForVendorWorkbookId), isNull(masterColumns.archivedAt)))
+  ).map((r) => r.col);
+  const bySheet = new Map<string, typeof all>();
+  for (const c of all) if (!sheetIds.includes(c.sheetId) && isAdded(c)) bySheet.set(c.sheetId, [...(bySheet.get(c.sheetId) ?? []), c]);
+  // The worksheet with the most added columns is the pattern (one added later by hand may have fewer).
+  const pattern = [...bySheet.values()].sort((a, b) => b.length - a.length)[0]?.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.position - b.position) ?? [];
+  if (!pattern.length) return;
+  for (const sheetId of sheetIds) {
+    const { wb, sheet } = await lockSheet(tx, sheetId);
+    if (all.some((c) => c.sheetId === sheetId && isAdded(c))) continue;
+    for (const p of pattern) {
+      const cols = await tx.select().from(masterColumns).where(and(eq(masterColumns.sheetId, sheetId), isNull(masterColumns.archivedAt)));
+      await insertAddedColumn(tx, sheetId, cols, { header: p.header, owner: p.owner, width: p.width, options: p.options as Record<string, unknown>, introducedVersion: workingVersion(wb), createdAt: p.createdAt });
+    }
+    await tx.update(masterSheets).set({ revision: sheet.revision + 1, updatedAt: new Date() }).where(eq(masterSheets.id, sheetId));
+    await audit(tx, actor, meta, { action: 'master_column.added_columns_copied', entityType: 'master_sheet', entityId: sheetId, masterWorkbookId, metadata: { columns: pattern.length } });
+  }
 }
 
 /** Which kinds of added column exist, and which one "Undo" would remove (the one added last). */

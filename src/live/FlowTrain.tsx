@@ -106,8 +106,8 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
 }
 
 /** Horizontal "train" diagram: package -> allotted vendors -> working -> submitted -> Admin approval -> final closure, one line per vendor. */
-export function FlowTrain({ sel, focus = null, onFocus, onDropFile }: { sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void; /** An Excel file dropped on a vendor's row: its worksheets can be added to that vendor's workbook. */ onDropFile?: (target: { vendorWorkbookId: string; label: string }, file: File) => void }) {
-  const [drop, setDrop] = useState<{ id: string; vendor: string; at: TipPlace } | null>(null);
+export function FlowTrain({ sel, focus = null, onFocus, onDropFile, onDropPackage }: { /** Excel files dropped on a package box: for every vendor of that package. */ onDropPackage?: (pkg: FlowPackage, files: File[]) => void; sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void; /** An Excel file dropped on a vendor's row: its worksheets can be added to that vendor's workbook. */ onDropFile?: (target: { vendorWorkbookId: string; label: string }, files: File[]) => void }) {
+  const [drop, setDrop] = useState<{ id: string; all?: boolean; vendor: string; at: TipPlace } | null>(null);
   const dropOver = drop?.id ?? null;
   const pick = (kind: Focus['kind'], id: string) => onFocus?.(focus?.kind === kind && focus.id === id ? null : { kind, id });
   // Every button of the diagram opens in a new browser tab, so the Flow page stays where it is.
@@ -144,7 +144,7 @@ export function FlowTrain({ sel, focus = null, onFocus, onDropFile }: { sel: Flo
   return (
     <div className="p-2">
       {/* the diagram scales down to the width of the page, so all of it is in view without scrolling */}
-      {drop && <DropTip at={drop.at} vendor={drop.vendor} />}
+      {drop && <DropTip at={drop.at} vendor={drop.vendor} all={!!drop.all} />}
       <div className="relative" style={{ maxWidth: WIDTH }} data-testid="flow-train">
         <svg viewBox={`0 0 ${WIDTH} ${height}`} width="100%" fontFamily="inherit" role="img" aria-label="Package to vendors to closure">
           {COLS.map((c, i) => (
@@ -160,8 +160,28 @@ export function FlowTrain({ sel, focus = null, onFocus, onDropFile }: { sel: Flo
                   <rect x={4} y={top - 7} width={6} height={h + 14} rx={3} fill={pt.stroke} />
                 </g>
                 {/* package node: the full code, wrapped inside the box */}
-                <g data-testid={`train-package-${pkg.code}`} role="button" tabIndex={0} aria-label={`Show statistics for package ${pkg.code}`} aria-pressed={focus?.kind === 'package' && focus.id === pkg.id} style={{ cursor: 'pointer' }} onClick={() => pick('package', pkg.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('package', pkg.id)}>
-                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 43) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 43} rx={10} fill={pt.fill} stroke={pt.stroke} strokeWidth={focus?.kind === 'package' && focus.id === pkg.id ? 3.5 : 1.8} />
+                <g data-testid={`train-package-${pkg.code}`} role="button" tabIndex={0} aria-label={`Show statistics for package ${pkg.code}`} aria-pressed={focus?.kind === 'package' && focus.id === pkg.id} style={{ cursor: 'pointer' }} onClick={() => pick('package', pkg.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('package', pkg.id)}
+                  {...(onDropPackage && pkg.status !== 'ARCHIVED'
+                    ? {
+                        'data-droppable': 'true',
+                        onDragOver: (e: DragEvent<SVGGElement>) => {
+                          if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
+                          e.preventDefault();
+                          if (dropOver !== pkg.id) setDrop({ id: pkg.id, all: true, vendor: pkg.code, at: tipPlace(e.currentTarget) });
+                        },
+                        onDragLeave: (e: DragEvent<SVGGElement>) => {
+                          if (!stillInside(e)) setDrop((o) => (o?.id === pkg.id ? null : o));
+                        },
+                        onDrop: (e: DragEvent<SVGGElement>) => {
+                          if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
+                          e.preventDefault();
+                          setDrop(null);
+                          onDropPackage(pkg, [...(e.dataTransfer?.files ?? [])]);
+                        },
+                      }
+                    : {})}
+                >
+                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 43) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 43} rx={10} fill={pt.fill} stroke={dropOver === pkg.id ? '#1d4ed8' : pt.stroke} strokeWidth={dropOver === pkg.id ? 4 : focus?.kind === 'package' && focus.id === pkg.id ? 3.5 : 1.8} />
                   {lines.map((l, i) => (
                     <text key={i} x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + i * 15} fontSize={12} fontWeight={800} fill={pt.text}>{l}</text>
                   ))}
@@ -206,8 +226,7 @@ export function FlowTrain({ sel, focus = null, onFocus, onDropFile }: { sel: Flo
                               if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
                               e.preventDefault();
                               setDrop(null);
-                              const file = e.dataTransfer?.files?.[0];
-                              if (file) onDropFile({ vendorWorkbookId: f.vendorWorkbookId!, label: `${f.vendorCode} · ${pkg.code}` }, file);
+                              onDropFile({ vendorWorkbookId: f.vendorWorkbookId!, label: `${f.vendorCode} · ${pkg.code}` }, [...(e.dataTransfer?.files ?? [])]);
                             },
                           }
                         : {})}

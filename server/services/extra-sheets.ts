@@ -1,5 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { SessionUser } from '../../shared/schemas/auth.js';
+import { uniqueSheetName } from '../../shared/sheet-names.js';
 import type { Database } from '../db/client.js';
 import { masterSheets, vendorSheets, vendorWorkbooks } from '../db/schema/index.js';
 import { notFound } from '../http/errors.js';
@@ -16,19 +17,6 @@ import { asDb, audit, lockWorkbook } from './master-workbooks.js';
  * of the master (its sheet list, versions, comparison, change history) and away from the other vendors. No locks and no Admin /
  * vendor comment columns are ever added; the browser sends every column as a vendor column, so both sides can write in it.
  */
-
-/** "Price" -> "Price (2)" when the master workbook already has an active worksheet of that name (extras of other vendors count too). */
-export function uniqueSheetName(wanted: string, taken: Iterable<string>): string {
-  const used = new Set([...taken].map((n) => n.toLowerCase()));
-  const base = wanted.trim().slice(0, 100) || 'Sheet';
-  if (!used.has(base.toLowerCase())) return base;
-  for (let n = 2; n < 1000; n++) {
-    const suffix = ` (${n})`;
-    const name = `${base.slice(0, 100 - suffix.length)}${suffix}`;
-    if (!used.has(name.toLowerCase())) return name;
-  }
-  return `${base.slice(0, 90)} (${Date.now() % 100000})`;
-}
 
 export async function createExtraSheet(db: Database, vendorWorkbookId: string, input: { name: string }, actor: SessionUser, meta: AuditMeta): Promise<{ sheetId: string; name: string }> {
   const [vw] = await db.select().from(vendorWorkbooks).where(eq(vendorWorkbooks.id, vendorWorkbookId)).limit(1);

@@ -164,3 +164,15 @@ export interface SheetGrid {
   rows: MasterRow[];
   limits: { columns: number; rows: number };
 }
+
+/** Flow: worksheets dropped on a package, given to every vendor it is allotted to. */
+export const deliverSharedSheetsSchema = z.object({ sheetIds: z.array(z.uuid()).min(1).max(100) });
+export interface DeliverSharedSheetsResult {
+  /** Names of the vendors that have the worksheets now. */
+  vendors: string[];
+  /** Was submitted or approved; open for the vendor again. */
+  reopened: string[];
+  notReopened: string[];
+  /** Frozen workbooks: the vendor sees the worksheets but cannot write until the Admin unfreezes. */
+  frozen: string[];
+}

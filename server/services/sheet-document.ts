@@ -18,7 +18,7 @@ import { orUntilMigrated } from '../db/tolerant.js';
 import { keepMasterDocument, keptMasterDocument } from './master-doc-cache.js';
 import { FIRST_PUBLISHED, netChangesSince, type CellChange } from './master-changes.js';
 import { resolveImages } from '../../shared/sheet-images.js';
-import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets } from '../db/schema/index.js';
+import { cellChangeHistory, masterCells, masterColumns, masterRows, masterSheets, vendorWorkbooks } from '../db/schema/index.js';
 import { conflict, notFound, validationFailed } from '../http/errors.js';
 import type { AuditMeta } from './admin.js';
 import { asDb, audit, applyOrder, lockSheet, touchWorkbook, workingVersion } from './master-workbooks.js';
@@ -316,6 +316,9 @@ export async function saveSheetDocument(
       });
     }
     const version = workingVersion(wb);
+    // A whole worksheet imported into a package that vendors already have (Flow): all of it is new, so its cells are not marked one by
+    // one as "changed after the allotment" and are not listed one by one in the next version. Later edits are recorded as always.
+    const firstFill = source === 'IMPORT' && sheet.revision === 0 && (await tx.select({ id: vendorWorkbooks.id }).from(vendorWorkbooks).where(eq(vendorWorkbooks.masterWorkbookId, wb.id)).limit(1)).length > 0;
     const now = new Date();
 
     // ---- ids must not belong to another sheet --------------------------------------------
@@ -517,7 +520,7 @@ export async function saveSheetDocument(
         updatedBy: actor.id,
       });
       // An extra worksheet (one vendor's own) never counts as a change of the master: no history, so no "changed" marks or change e-mails.
-      if (!sheet.extraForVendorWorkbookId && ((old?.value ?? null) !== value || (old?.formula ?? null) !== formula)) {
+      if (!sheet.extraForVendorWorkbookId && !firstFill && ((old?.value ?? null) !== value || (old?.formula ?? null) !== formula)) {
         history.push({
           scope: 'MASTER',
           masterWorkbookId: wb.id,

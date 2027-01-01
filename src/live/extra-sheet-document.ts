@@ -13,6 +13,19 @@ export function asExtraSheetDocument(s: ImportedSheet) {
   };
 }
 
+/** One worksheet of a file dropped on a package: a master worksheet. Everything is the Admin's and locked; vendors get their own comment column. */
+export function asSharedSheetDocument(s: ImportedSheet) {
+  const d = s.doc;
+  return {
+    baseRevision: 0,
+    columns: d.columns.map((c) => ({ ...c, owner: 'MASTER' as const, isRequired: false, visibleToVendors: true })),
+    rows: d.rows.map((r) => ({ ...r, isLocked: false, vendorEditable: null, isRequired: false, allowVendorDelete: false })),
+    cells: d.cells,
+    styles: d.styles as never,
+    config: d.config,
+  };
+}
+
 /**
  * Which worksheets of a dropped file are new for a vendor workbook: their places in the file. Names are compared without letter case or
  * spaces around them; the Index made by the app is never offered.

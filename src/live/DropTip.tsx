@@ -17,11 +17,11 @@ export function tipPlace(el: Element): TipPlace {
 export const stillInside = (e: { currentTarget: EventTarget & Element; relatedTarget: EventTarget | null }): boolean => !!e.relatedTarget && e.currentTarget.contains(e.relatedTarget as Node);
 
 /** The large hint shown while an Excel file is held over a vendor; it goes away when the file is dropped or moved off. */
-export function DropTip({ at, vendor }: { at: TipPlace; vendor: string }) {
+export function DropTip({ at, vendor, all = false }: { at: TipPlace; vendor: string; /** Over a package: every vendor of it gets the worksheets. */ all?: boolean }) {
   return createPortal(
     <div role="tooltip" data-testid="drop-tip" style={{ left: at.x, top: at.y, transform: `translate(-50%, ${at.below ? '0' : '-100%'})` }} className="pointer-events-none fixed z-[90] w-[400px] max-w-[95vw] rounded-xl border-2 border-white bg-navy-900 px-5 py-3 text-center text-white shadow-2xl">
-      <p className="text-lg font-bold leading-tight">Drop here for {vendor}</p>
-      <p className="mt-0.5 text-sm text-navy-100">New worksheets in the file are listed for your approval, then added.</p>
+      <p className="text-lg font-bold leading-tight [overflow-wrap:anywhere]">Drop here for {all ? <>ALL vendors of {vendor}</> : vendor}</p>
+      <p className="mt-0.5 text-sm text-navy-100">{all ? 'The worksheets are listed for your approval, then added to the master and to every vendor.' : 'New worksheets in the file are listed for your approval, then added.'}</p>
       <span aria-hidden="true" className={`absolute left-1/2 size-4 -translate-x-1/2 rotate-45 bg-navy-900 ${at.below ? '-top-2' : '-bottom-2'}`} />
     </div>,
     document.body,

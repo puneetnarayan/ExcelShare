@@ -12,7 +12,8 @@ import { InHeader } from './header-slot';
 import { FlowStats } from './FlowStats';
 import { DropTip, stillInside, tipPlace, type TipPlace } from './DropTip';
 import { FlowTrain } from './FlowTrain';
-import { ExtraSheetsDialog } from './ExtraSheetsDialog';
+import { ExtraSheetsDialog, type DropTarget } from './ExtraSheetsDialog';
+import type { FlowPackage } from '@shared/schemas/reports';
 import { ErrorNote } from './ui';
 
 const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
@@ -22,7 +23,7 @@ const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
 };
 
 /* ------------------------------------------------------------------ 3. status board */
-function StatusBoard({ sel, onDropFile }: { sel: FlowSelection; onDropFile: (target: { vendorWorkbookId: string; label: string }, file: File) => void }) {
+function StatusBoard({ sel, onDropFile, onDropPackage }: { onDropPackage: (pkg: FlowPackage, files: File[]) => void; sel: FlowSelection; onDropFile: (target: { vendorWorkbookId: string; label: string }, files: File[]) => void }) {
   // One column per package state, then one per stage of the vendor files.
   const lanes: { key: string; title: string; items: ReactNode[]; fill: string }[] = [
     ...(['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const).map((status) => ({
@@ -32,7 +33,7 @@ function StatusBoard({ sel, onDropFile }: { sel: FlowSelection; onDropFile: (tar
       items: sel.packages
         .filter((p) => p.status === status)
         .map((p) => (
-          <Card2 key={p.id} href={`/admin/workbooks/${p.id}`} title={p.code} sub={`${p.status} · ${sel.files.filter((f) => f.packageId === p.id).length} vendors`} since={inStateText(p.stateSince)} {...(PKG_COLOUR[p.status] ?? PKG_COLOUR.ARCHIVED!)} />
+          <Card2 key={p.id} href={`/admin/workbooks/${p.id}`} title={p.code} sub={`${p.status} · ${sel.files.filter((f) => f.packageId === p.id).length} vendors`} since={inStateText(p.stateSince)} all onFiles={p.status === 'ARCHIVED' ? undefined : (files) => onDropPackage(p, files)} {...(PKG_COLOUR[p.status] ?? PKG_COLOUR.ARCHIVED!)} />
         )),
     })),
     ...STAGES.map((s) => ({
@@ -41,7 +42,7 @@ function StatusBoard({ sel, onDropFile }: { sel: FlowSelection; onDropFile: (tar
       fill: '#eef2f7',
       items: sel.files
         .filter((f) => stageOf(f, pointsOf(sel, f)) === s.key)
-        .map((f) => <Card2 key={f.assignmentId} href={f.vendorWorkbookId ? `/admin/vendor-workbooks/${f.vendorWorkbookId}` : undefined} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} since={inStateText(stageStart(f, s.key))} {...STAGE_COLOUR[s.key]} {...(f.vendorWorkbookId ? { onFile: (file: File) => onDropFile({ vendorWorkbookId: f.vendorWorkbookId!, label: `${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}` }, file) } : {})} />),
+        .map((f) => <Card2 key={f.assignmentId} href={f.vendorWorkbookId ? `/admin/vendor-workbooks/${f.vendorWorkbookId}` : undefined} title={`${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}`} sub={`${f.answered} answers${f.round ? ` · round ${f.round}` : ''}${pointsOf(sel, f) ? ` · ${f.closed}/${pointsOf(sel, f)} closed` : ''}`} since={inStateText(stageStart(f, s.key))} {...STAGE_COLOUR[s.key]} {...(f.vendorWorkbookId ? { onFiles: (files: File[]) => onDropFile({ vendorWorkbookId: f.vendorWorkbookId!, label: `${f.vendorCode} · ${sel.packages.find((p) => p.id === f.packageId)?.categoryCode ?? ''}` }, files) } : {})} />),
     })),
   ];
   return (
@@ -57,10 +58,10 @@ function StatusBoard({ sel, onDropFile }: { sel: FlowSelection; onDropFile: (tar
     </div>
   );
 }
-function Card2({ title, sub, since, fill, stroke, href, onFile }: { title: string; sub: string; since?: string; fill: string; stroke: string; href?: string; /** Vendor files: an Excel file dropped on the card (its worksheets can be added to that vendor's workbook). */ onFile?: (file: File) => void }) {
+function Card2({ title, sub, since, fill, stroke, href, onFiles, all = false }: { /** A package: the file is for every vendor of it. */ all?: boolean; title: string; sub: string; since?: string; fill: string; stroke: string; href?: string; /** Vendor files: an Excel file dropped on the card (its worksheets can be added to that vendor's workbook). */ onFiles?: ((files: File[]) => void) | undefined }) {
   const [over, setOver] = useState<TipPlace | null>(null);
-  const isFiles = (e: DragEvent) => !!onFile && [...e.dataTransfer.types].includes('Files');
-  const dropProps = onFile
+  const isFiles = (e: DragEvent) => !!onFiles && [...e.dataTransfer.types].includes('Files');
+  const dropProps = onFiles
     ? {
         onDragOver: (e: DragEvent) => {
           if (!isFiles(e)) return;
@@ -74,15 +75,14 @@ function Card2({ title, sub, since, fill, stroke, href, onFile }: { title: strin
           if (!isFiles(e)) return;
           e.preventDefault();
           setOver(null);
-          const f = e.dataTransfer.files?.[0];
-          if (f) onFile(f);
+          onFiles([...(e.dataTransfer.files ?? [])]);
         },
       }
     : {};
   const dropCls = over ? ' outline outline-2 outline-offset-1 outline-navy-700' : '';
   const body = (
     <>
-      {over && <DropTip at={over} vendor={title} />}
+      {over && <DropTip at={over} vendor={title} all={all} />}
       <p className="break-words text-xs font-extrabold text-navy-900 [overflow-wrap:anywhere]">{title}</p>
       <p className="break-words text-[11px] text-navy-600 [overflow-wrap:anywhere]">{sub}</p>
       {since && <p className="break-words text-[11px] font-semibold text-navy-700 [overflow-wrap:anywhere]" data-testid="card-since">{since}</p>}
@@ -91,7 +91,7 @@ function Card2({ title, sub, since, fill, stroke, href, onFile }: { title: strin
   const cls = 'block min-w-0 rounded-lg border-2 px-2 py-1.5';
   // Opens the underlying workbook in a new tab, so the board stays where it is.
   return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" title={onFile ? 'Open in a new tab. Drop an Excel file here to add its worksheets to this vendor’s workbook.' : 'Open in a new tab'} className={`${cls} hover:brightness-95${dropCls}`} style={{ background: fill, borderColor: stroke }} {...dropProps} data-droppable={onFile ? 'true' : undefined} draggable={false}>
+    <a href={href} target="_blank" rel="noopener noreferrer" title={onFiles ? (all ? 'Open in a new tab. Drop an Excel file here to add its worksheets to the master and to all vendors of this package.' : 'Open in a new tab. Drop an Excel file here to add its worksheets to this vendor’s workbook.') : 'Open in a new tab'} className={`${cls} hover:brightness-95${dropCls}`} style={{ background: fill, borderColor: stroke }} {...dropProps} data-droppable={onFiles ? 'true' : undefined} draggable={false}>
       {body}
     </a>
   ) : (
@@ -129,7 +129,22 @@ export function LiveFlowPage() {
     return () => window.clearTimeout(t);
   }, [strayDrop]);
   // An Excel file dropped on a vendor's card: its worksheets can be added at the end of that vendor's workbook.
-  const [extra, setExtra] = useState<{ vendorWorkbookId: string; label: string; file: File } | null>(null);
+  // Dropped on a package: they are added to the master and reach every vendor of the package.
+  const [extra, setExtra] = useState<{ target: DropTarget; file: File } | null>(null);
+  const [manyDropped, setManyDropped] = useState(0);
+  useEffect(() => {
+    if (!manyDropped) return;
+    const t = window.setTimeout(() => setManyDropped(0), 6000);
+    return () => window.clearTimeout(t);
+  }, [manyDropped]);
+  const dropped = (target: DropTarget, files: File[]) => {
+    setStrayDrop(false);
+    if (files.length > 1) return setManyDropped(files.length);
+    setManyDropped(0);
+    if (files[0]) setExtra({ target, file: files[0] });
+  };
+  const onVendor = (t: { vendorWorkbookId: string; label: string }, files: File[]) => dropped({ kind: 'vendor', ...t }, files);
+  const onPackage = (p: FlowPackage, files: File[]) => dropped({ kind: 'package', masterWorkbookId: p.id, label: p.code, vendorCount: data?.files.filter((f) => f.packageId === p.id && f.vendorWorkbookId).length ?? 0 }, files);
   // The statistics panel starts closed so the whole diagram is in view; clicking a package or vendor opens it.
   const [statsOpen, setStatsOpen] = useState(false);
   // The header's "Filter this page" box narrows the flow as well (the flow is not made of table rows).
@@ -160,24 +175,25 @@ export function LiveFlowPage() {
         </InHeader>
       )}
       <ErrorNote message={error} />
-      {strayDrop && <p role="status" data-testid="flow-stray-drop" className="mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">That file was not dropped on a vendor. Drop it on the vendor&apos;s name in the diagram, or on its card in the Status board.</p>}
+      {strayDrop && <p role="status" data-testid="flow-stray-drop" className="mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">That file was not dropped on a package or a vendor. Drop it on the package box to give it to all its vendors, or on one vendor&apos;s name for that vendor only (in the diagram or on the cards of the Status board).</p>}
+      {manyDropped > 0 && <p role="status" data-testid="flow-many-dropped" className="mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">You dropped {manyDropped} files together. Please drop one file at a time; nothing was added.</p>}
       {loading && !data && <Spinner label="Loading flow" />}
       {data && sel && (
         <div className="space-y-2">
           <Card>
             <div className="flex flex-col gap-2 p-1 min-[1800px]:flex-row" data-testid="flow-train-section">
-              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} onDropFile={(t, file) => setExtra({ ...t, file })} /></div>
+              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} onDropFile={onVendor} onDropPackage={onPackage} /></div>
               {statsOpen && <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />}
             </div>
           </Card>
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
-            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint">Extra worksheets from a vendor: drag their Excel file onto that vendor&apos;s name in the diagram above, or onto its card below, then tick the new worksheets (those that workbook does not have yet) to add at the end of that vendor&apos;s workbook.</p>
-            <div data-testid="flow-board"><StatusBoard sel={sel} onDropFile={(t, file) => setExtra({ ...t, file })} /></div>
+            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint"><strong>For all vendors of a package:</strong> drag an Excel file onto the package box in the diagram above, or onto the package&apos;s card below. <strong>For one vendor only:</strong> drag the Excel file onto that vendor&apos;s name in the diagram above, or onto its card below, then tick the new worksheets (those that workbook does not have yet) to add at the end of that vendor&apos;s workbook.</p>
+            <div data-testid="flow-board"><StatusBoard sel={sel} onDropFile={onVendor} onDropPackage={onPackage} /></div>
           </Card>
         </div>
       )}
-      {extra && <ExtraSheetsDialog vendorWorkbookId={extra.vendorWorkbookId} label={extra.label} file={extra.file} onClose={() => setExtra(null)} onAdded={() => undefined} />}
+      {extra && <ExtraSheetsDialog target={extra.target} file={extra.file} onClose={() => setExtra(null)} onAdded={() => { if (extra.target.kind === 'package') reload(); }} />}
     </>
   );
 }

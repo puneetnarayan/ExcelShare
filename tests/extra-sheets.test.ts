@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { uniqueSheetName } from '../server/services/extra-sheets.js';
+import { namesAfterAdding, uniqueSheetName } from '../shared/sheet-names.js';
 import { asExtraSheetDocument, blankSheetDocument, newSheetIndexes } from '../src/live/extra-sheet-document.js';
 
 describe('extra worksheet helpers', () => {
@@ -10,6 +10,10 @@ describe('extra worksheet helpers', () => {
     expect(uniqueSheetName('  ', [])).toBe('Sheet');
     expect(uniqueSheetName('x'.repeat(120), []).length).toBe(100);
     expect(uniqueSheetName('x'.repeat(100), ['x'.repeat(100)])).toBe(`${'x'.repeat(96)} (2)`);
+  });
+
+  it('names the worksheets of a file dropped on a package: a taken name gets a number, also within the file', () => {
+    expect(namesAfterAdding(['Prices', 'New', 'new', 'PRICES'], ['prices', 'Prices (2)'])).toEqual(['Prices (3)', 'New', 'new (2)', 'PRICES (4)']);
   });
 
   it('sends every column as a vendor column and unlocks every row', () => {

@@ -24,6 +24,7 @@ import { returnedExcelSchema, submissionDateSchema } from '../../shared/schemas/
 import { checkReturnedExcel } from '../services/returned-excel.js';
 import { getVendorSheetDocument } from '../services/vendor-sheets.js';
 import { createExtraSheet } from '../services/extra-sheets.js';
+import { createSharedSheet, deliverSharedSheets } from '../services/shared-sheets.js';
 import { addToVendorWorkbook, addToWorkbookSchema, removeFromVendorWorkbook, removeFromWorkbookSchema, removeVendorSheet, renameVendorSheet, vendorSheetNameSchema } from '../services/vendor-structure.js';
 import { setExcelPasswordSchema } from '../../shared/schemas/excel-password.js';
 import { getExcelPassword, setExcelPassword } from '../services/excel-password.js';
@@ -52,6 +53,7 @@ import {
   createColumnSchema,
   createRowsSchema,
   createSheetSchema,
+  deliverSharedSheetsSchema,
   createWorkbookSchema,
   reorderSchema,
   setCellSchema,
@@ -723,6 +725,19 @@ const workbookSheets = defineRoute({
     handler: async (c) => json(201, { ...(await createSheet(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
 }, { resources: { id: 'workbook' } });
+/** Flow, a file dropped on a package: POST makes an empty master worksheet with a free name, PUT gives the filled ones to every vendor. */
+const workbookSharedSheets = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: createSheetSchema,
+    handler: async (c) => json(201, await createSharedSheet(c.db, idParam(c.params), c.body, c.auth.user, meta(c))),
+  }),
+  PUT: endpoint({
+    policy: { permission: 'masterWorkbooks:write' },
+    body: deliverSharedSheetsSchema,
+    handler: async (c) => ({ ...(await deliverSharedSheets(c.db, idParam(c.params), c.body.sheetIds, c.auth.user, meta(c))) }),
+  }),
+}, { resources: { id: 'workbook' } });
 const workbookSheetsReorder = defineRoute({
   POST: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
@@ -942,6 +957,7 @@ export const adminRouter = createRouter([
   { pattern: '/api/admin/comparison/:id', route: comparisonRoute },
   { pattern: '/api/admin/master-workbooks/:id/assignments', route: workbookAssignments },
   { pattern: '/api/admin/master-workbooks/:id/review-column', route: reviewColumnRoute },
+  { pattern: '/api/admin/master-workbooks/:id/shared-sheets', route: workbookSharedSheets },
   { pattern: '/api/admin/assignments/:id/cc', route: assignmentCc },
   { pattern: '/api/admin/assignments/:id/users', route: assignmentUsersRoute },
   { pattern: '/api/admin/assignments/:id/freeze', route: assignmentFreezeRoute },

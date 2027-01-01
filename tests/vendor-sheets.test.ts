@@ -632,3 +632,105 @@ describe('extra worksheets (one vendor only)', () => {
     expect((await call(`/api/admin/vendor-workbooks/${f.abbWb}/extra-sheets`, { method: 'POST', body: { name: 'x' } })).status).toBe(401);
   });
 });
+
+describe('worksheets dropped on a package (every vendor of it)', () => {
+  const drop = (name: string) => {
+    const a = col({ header: '' });
+    const b = col({ header: '' });
+    const r1 = row();
+    const r2 = row();
+    return { name, a, b, r1, r2, doc: { baseRevision: 0, columns: [a, b], rows: [r1, r2], cells: [{ r: 0, c: 0, v: 'Item' }, { r: 0, c: 1, v: 'Qty' }, { r: 1, c: 0, v: 'Spare' }, { r: 1, c: 1, v: 6, f: '=2*3' }], styles: {}, config } };
+  };
+  const addAll = async (masterId: string, ...xs: ReturnType<typeof drop>[]) => {
+    const made = [];
+    for (const x of xs) {
+      const m = await ok(admin(`/api/admin/master-workbooks/${masterId}/shared-sheets`, 'POST', { name: x.name }), 201);
+      await ok(admin(`/api/admin/sheets/${m.sheetId}/document?import=1`, 'PUT', x.doc));
+      made.push(m as { sheetId: string; name: string });
+    }
+    return { made, result: await ok(admin(`/api/admin/master-workbooks/${masterId}/shared-sheets`, 'PUT', { sheetIds: made.map((m) => m.sheetId) })) };
+  };
+  const pickKeys = (from: any, like: object) => Object.fromEntries(Object.keys(like).map((k) => [k, from[k]]));
+  const sheetsOf = async (cookie: string, id: string) => (await as(cookie, '/api/vendor/workbooks')).body.workbooks.find((w: any) => w.id === id).sheets.map((x: any) => x.name) as string[];
+  const docOf = async (cookie: string, wb: string, sheet: string) => (await as(cookie, `/api/vendor/workbooks/${wb}/sheets/${sheet}/document`)).body.document;
+
+  it('reaches every vendor at the end of the workbook, numbers a taken name, locks the content and opens one comment column', async () => {
+    const f = await fixture();
+    const first = (await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}`))).sheets[0].name as string;
+    const x = drop(first);
+    const y = drop('Spares');
+    const half = await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}/shared-sheets`, 'POST', { name: 'Half' }), 201);
+    expect(await sheetsOf(vendorCookie, f.abbWb)).toEqual([first]); // not delivered yet: no vendor sees it
+    await ok(admin(`/api/admin/sheets/${half.sheetId}`, 'PATCH', { archived: true }));
+
+    const { made, result } = await addAll(f.masterWorkbookId, x, y);
+    expect(made.map((m) => m.name)).toEqual([`${first} (2)`, 'Spares']);
+    expect(result.vendors).toHaveLength(2);
+    expect(result).toMatchObject({ reopened: [], notReopened: [], frozen: [] });
+    expect(await sheetsOf(vendorCookie, f.abbWb)).toEqual([first, `${first} (2)`, 'Spares']);
+    expect(await sheetsOf(siemensCookie, f.siemensWb)).toEqual([first, `${first} (2)`, 'Spares']);
+    expect((await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}`))).sheets.filter((s: any) => !s.archived).map((s: any) => s.name)).toEqual([first, `${first} (2)`, 'Spares']);
+
+    const id = made[1]!.sheetId;
+    const doc = await docOf(vendorCookie, f.abbWb, id);
+    expect(doc.extra).toBeUndefined();
+    const own = doc.columns.filter((c: any) => c.vendorComment);
+    expect(own).toHaveLength(1); // its own comment column only, not the one of the other vendor
+    expect(doc.changed ?? []).toEqual([]); // a new worksheet is not marked cell by cell as changed
+    expect((await put(vendorCookie, f.abbWb, id, [edit(y.r2.id, y.b.id, 7)])).status).not.toBe(200);
+    expect((await put(vendorCookie, f.abbWb, id, [edit(y.r2.id, own[0].id, 'We offer 8')])).status).toBe(200);
+    const other = await docOf(siemensCookie, f.siemensWb, id);
+    expect(JSON.stringify(other)).not.toContain('We offer 8');
+
+    // Editing it in the master changes it for everyone, and that IS marked as a change.
+    const master = (await ok(admin(`/api/admin/sheets/${id}/document`))).document;
+    const cells = master.cells.map((c: any) => (c.v === 'Spare' ? { ...c, v: 'Spare part' } : c));
+    await ok(save(id, { baseRevision: master.revision, columns: master.columns.map((c: any) => pickKeys(c, col())), rows: master.rows.map((r: any) => pickKeys(r, row())), cells, styles: master.styles, config: master.config }));
+    const after = await docOf(siemensCookie, f.siemensWb, id);
+    expect(after.cells.some((c: any) => c.v === 'Spare part')).toBe(true);
+    expect(after.changed).toHaveLength(1);
+  });
+
+  it('copies the added columns of the other worksheets in the same order, so undo and delete hit the same column everywhere', async () => {
+    const f = await fixture();
+    for (const kind of ['vendor', 'admin', 'vendor'] as const) await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}/review-column`, 'POST', { kind, header: `${kind} note` }));
+    const { made } = await addAll(f.masterWorkbookId, drop('New'));
+    const added = async (sheetId: string) => (await ok(admin(`/api/admin/sheets/${sheetId}/document`))).document.columns.filter((c: any) => c.vendorComment || c.adminReview).map((c: any) => (c.vendorComment ? 'vendor' : 'admin'));
+    expect(await added(made[0]!.sheetId)).toEqual(['vendor', 'admin', 'vendor']);
+    await ok(admin(`/api/admin/master-workbooks/${f.masterWorkbookId}/review-column`, 'POST', { remove: 1 })); // the Admin column
+    expect(await added(made[0]!.sheetId)).toEqual(['vendor', 'vendor']);
+    expect(await added(f.sheetId)).toEqual(['vendor', 'vendor']);
+  });
+
+  it('reopens submitted and approved workbooks with the reason, leaves the others, and names frozen ones', async () => {
+    const f = await fixture();
+    const user = await db.select().from(s.users).where(eq(s.users.email, 'user@abb.example.test'));
+    await db.insert(s.submissions).values({ vendorWorkbookId: f.abbWb, roundNumber: 1, syncedVersion: 1, status: 'ACCEPTED', submittedBy: user[0]!.id } as never);
+    await db.update(s.vendorWorkbooks).set({ status: 'ACCEPTED' }).where(eq(s.vendorWorkbooks.id, f.abbWb));
+    const [sie] = await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.id, f.siemensWb));
+    await ok(admin(`/api/admin/assignments/${sie!.assignmentId}/freeze`, 'PUT', { frozen: true }));
+    const { made, result } = await addAll(f.masterWorkbookId, drop('Late'));
+    expect(result.reopened).toHaveLength(1);
+    expect(result.frozen).toHaveLength(1);
+    const status = async (id: string) => (await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.id, id)))[0]!.status;
+    expect(await status(f.abbWb)).toBe('REOPENED');
+    expect(await status(f.siemensWb)).toBe('NOT_STARTED');
+    const [round] = await db.select().from(s.submissions).where(eq(s.submissions.vendorWorkbookId, f.abbWb));
+    expect(round!.reopenReason).toBe('New worksheet added: Late');
+    expect((await docOf(vendorCookie, f.abbWb, made[0]!.sheetId)).canEdit).toBe(true);
+  });
+
+  it('is an ordinary master worksheet for a vendor allotted later; only an Admin may add one, and only to its own master', async () => {
+    const b = await ok(admin('/api/admin/master-workbooks', 'POST', { name: `Later ${randomUUID().slice(0, 6)}`, categoryId }), 201);
+    const { made, result } = await addAll(b.workbook.id, drop('Early bird'));
+    expect(result.vendors).toEqual([]);
+    await ok(admin(`/api/admin/master-workbooks/${b.workbook.id}/assignments`, 'POST', { vendorIds: [abbId] }));
+    const [wb] = await db.select().from(s.vendorWorkbooks).where(eq(s.vendorWorkbooks.masterWorkbookId, b.workbook.id));
+    const got = await db.select().from(s.vendorSheets).where(eq(s.vendorSheets.vendorWorkbookId, wb!.id));
+    expect(got.map((g) => g.masterSheetId)).toContain(made[0]!.sheetId);
+    const url = `/api/admin/master-workbooks/${b.workbook.id}/shared-sheets`;
+    expect((await as(vendorCookie, url, 'POST', { name: 'x' })).status).toBe(403);
+    const f = await fixture();
+    expect((await admin(url, 'PUT', { sheetIds: [f.sheetId] })).status).toBe(422);
+  });
+});
