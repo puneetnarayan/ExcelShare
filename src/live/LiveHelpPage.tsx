@@ -1,0 +1,125 @@
+import { Fragment, type ReactNode } from 'react';
+import { AppLink } from '@/components/ui/AppLink';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { FLOW_TONES, type FlowTone } from '@/components/ui/flow-tones';
+import { NavTile } from './AppShell';
+
+/** How a department, its packages, master workbooks and vendors are connected. Plain text: this page asks the server for nothing. */
+interface Step {
+  name: string;
+  short: string;
+  tone: FlowTone;
+  icon: string;
+  page: { to: string; label: string };
+  todo: ReactNode[];
+  result: string;
+}
+const B = ({ children }: { children: ReactNode }) => <strong className="font-semibold text-navy-900">{children}</strong>;
+
+const STEPS: Step[] = [
+  {
+    name: 'Department', short: 'for example BHQ', tone: 'peach', icon: '🏛️', page: { to: '/admin/departments', label: 'Departments' },
+    todo: [<>If the department is new, press <B>Add department</B>.</>, <>Choose it in the <B>DEPARTMENT</B> box at the top of the sidebar.</>],
+    result: 'Everything you add from now on goes into this department.',
+  },
+  {
+    name: 'Package', short: 'for example UPS', tone: 'amber', icon: '🗂️', page: { to: '/admin/categories', label: 'Packages' },
+    todo: [<>Press <B>Add package</B>.</>, <>Give a code and a name, for example UPS.</>],
+    result: 'The package belongs to the chosen department.',
+  },
+  {
+    name: 'Master workbook', short: 'your Excel file', tone: 'green', icon: '📊', page: { to: '/admin/workbooks', label: 'Master workbooks' },
+    todo: [<>Press <B>Upload .xlsx</B> and choose or drop your Excel file.</>, <>In the <B>Category</B> box choose the package, then import.</>, <>Open the workbook, check it, then press <B>Publish workbook</B>.</>],
+    result: 'The package has its master workbook.',
+  },
+  {
+    name: 'Vendor and login', short: 'company and person', tone: 'blue', icon: '🏢', page: { to: '/admin/vendors', label: 'Vendor/User' },
+    todo: [<>Press <B>Add vendor</B> if the company is not in the list yet.</>, <>Fill in <B>User name</B> and <B>User email</B> too: this is the login.</>, <>Note the password. It is shown only once.</>],
+    result: 'The company has a person who can sign in.',
+  },
+  {
+    name: 'Assign', short: 'joins vendor and master', tone: 'lav', icon: '🔗', page: { to: '/admin/categories', label: 'Packages' },
+    todo: [<>Press the <B>Assign vendors</B> icon beside the package.</>, <>Tick the people who get the workbook.</>, <>Press <B>Assign to … people</B>.</>],
+    result: 'Each vendor gets its own workbook, named package + vendor, for example UPS_ABB.',
+  },
+  {
+    name: 'Check', short: 'see the connection', tone: 'mint', icon: '🧭', page: { to: '/admin/flow', label: 'Flow' },
+    todo: [<>The package box should be joined to each of its vendors.</>, <>Send each vendor the app link, the sign-in e-mail and the password yourself.</>],
+    result: 'Finished. The vendors can start.',
+  },
+];
+
+const NOTES: [string, string][] = [
+  ['Check the department first', 'New packages, workbooks and vendors go into the department selected in the sidebar.'],
+  ['"Category" and "Package" are the same', 'The Master workbooks page calls the package a category.'],
+  ['A vendor belongs to one department', 'ABB of one department cannot be assigned to a package of another. Add ABB again in that department.'],
+  ['Add a vendor only once per department', 'Then assign it to as many packages as needed.'],
+  ['You tick people, not companies', 'A vendor without a login cannot be ticked. Open the vendor and press "Add user" first.'],
+  ['Publish before you assign', 'The app does not force this order, so check the master workbook first.'],
+  ['Vendors get no e-mail from the app', 'Send the link and the login yourself.'],
+  ['One master workbook per package is simplest', 'A package can have more, but each one is assigned separately.'],
+];
+const LATER: [string, ReactNode][] = [
+  ['Add one more vendor', <>Do step 4 if the company is new, then step 5.</>],
+  ['Remove a vendor from a package', <>On <B>Packages</B>, press the bin icon beside the vendor. The entries are kept.</>],
+  ['Stop a vendor from editing', <>On <B>Packages</B>, press the freeze icon beside the vendor. The vendor can still read.</>],
+  ['Add a worksheet for all vendors', <>On <B>Flow</B>, drop the Excel file on the package box.</>],
+  ['Add a worksheet for one vendor', <>On <B>Flow</B>, drop the Excel file on that vendor&apos;s box.</>],
+  ['See all connections in one table', <>Open <B>Package connections</B>.</>],
+];
+
+export function LiveHelpPage() {
+  return (
+    <>
+      <PageHeader title="Help" description="How to connect a department, its packages, master workbooks and vendors. Follow the steps from left to right." />
+      <div className="space-y-3">
+        <Card title="The order: each step needs the one before it">
+          <ol className="flex flex-wrap items-stretch gap-y-2 p-3" data-testid="help-chain">
+            {STEPS.map((s, i) => {
+              const c = FLOW_TONES[s.tone];
+              return (
+                <Fragment key={s.name}>
+                  {i > 0 && <li aria-hidden="true" className="self-center px-1.5 text-lg text-navy-400">→</li>}
+                  <li className="min-w-[7.5rem] flex-1 rounded-lg border px-2.5 py-2" style={{ background: c.fill, borderColor: c.stroke, color: c.text }}>
+                    <p className="text-sm font-bold">{i + 1}. {s.name}</p>
+                    <p className="text-xs">{s.short}</p>
+                  </li>
+                </Fragment>
+              );
+            })}
+          </ol>
+        </Card>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {STEPS.map((s, i) => (
+            <section key={s.name} data-testid={`help-step-${i + 1}`} className="flex flex-col rounded-lg border bg-white" style={{ borderColor: FLOW_TONES[s.tone].stroke }}>
+              <header className="flex items-center gap-2 rounded-t-lg border-b px-3 py-2" style={{ background: FLOW_TONES[s.tone].fill, borderColor: FLOW_TONES[s.tone].stroke }}>
+                <NavTile icon={s.icon} />
+                <h2 className="text-sm font-semibold text-navy-900">Step {i + 1}: {s.name}</h2>
+              </header>
+              <ol className="list-decimal space-y-1 py-2 pl-8 pr-3 text-sm text-navy-700">
+                {s.todo.map((t, n) => <li key={n}>{t}</li>)}
+              </ol>
+              <p className="px-3 pb-2 text-xs text-navy-600"><B>Result:</B> {s.result}</p>
+              <div className="mt-auto px-3 pb-3">
+                <AppLink to={s.page.to} data-plain className="btn btn-secondary h-7 px-2.5 text-xs" data-testid={`help-open-${i + 1}`}>Open {s.page.label}</AppLink>
+              </div>
+            </section>
+          ))}
+        </div>
+        <div className="grid items-start gap-3 xl:grid-cols-2">
+          <Card title="What usually causes confusion">
+            <dl className="divide-y divide-navy-100 text-sm" data-testid="help-notes">
+              {NOTES.map(([t, d]) => <div key={t} className="px-3 py-1.5"><dt className="font-semibold text-navy-900">{t}</dt><dd className="text-navy-600">{d}</dd></div>)}
+            </dl>
+          </Card>
+          <Card title="Later changes">
+            <dl className="divide-y divide-navy-100 text-sm" data-testid="help-later">
+              {LATER.map(([t, d]) => <div key={t} className="px-3 py-1.5"><dt className="font-semibold text-navy-900">{t}</dt><dd className="text-navy-600">{d}</dd></div>)}
+            </dl>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}
