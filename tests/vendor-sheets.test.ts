@@ -729,7 +729,17 @@ describe('worksheets dropped on a package (every vendor of it)', () => {
     const got = await db.select().from(s.vendorSheets).where(eq(s.vendorSheets.vendorWorkbookId, wb!.id));
     expect(got.map((g) => g.masterSheetId)).toContain(made[0]!.sheetId);
     const url = `/api/admin/master-workbooks/${b.workbook.id}/shared-sheets`;
-    expect((await as(vendorCookie, url, 'POST', { name: 'x' })).status).toBe(403);
+    // Adding files is for the Admin only: the server refuses a vendor and anyone who is not signed in, whatever the screen shows.
+    for (const [path, method, body] of [
+      [url, 'POST', { name: 'x' }],
+      [url, 'PUT', { sheetIds: [made[0]!.sheetId] }],
+      [`/api/admin/vendor-workbooks/${wb!.id}/extra-sheets`, 'POST', { name: 'x' }],
+      [`/api/admin/vendor-workbooks/${wb!.id}/returned-excel`, 'POST', {}],
+      ['/api/admin/master-workbooks', 'POST', { name: 'x', categoryId }],
+    ] as const) {
+      expect((await as(vendorCookie, path, method, body)).status, path).toBe(403);
+      expect((await call(path, { method, body })).status, path).toBe(401);
+    }
     const f = await fixture();
     expect((await admin(url, 'PUT', { sheetIds: [f.sheetId] })).status).toBe(422);
   });

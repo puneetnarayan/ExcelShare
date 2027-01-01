@@ -9,6 +9,7 @@ export function ConfirmDialog({
   confirmLabel,
   danger = false,
   busy = false,
+  words = false,
   onConfirm,
   onCancel,
 }: {
@@ -17,6 +18,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   danger?: boolean;
   busy?: boolean;
+  /** Buttons with their words (Cancel / Continue) instead of icons. */
+  words?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -35,10 +38,10 @@ export function ConfirmDialog({
         </h2>
         <div className="mt-2 text-sm text-navy-700">{children}</div>
         <div className="mt-5 flex justify-end gap-2">
-          <Button ref={cancelRef} variant="secondary" onClick={onCancel}>
+          <Button ref={cancelRef} variant="secondary" {...(words ? { icon: false as const } : {})} onClick={onCancel}>
             Cancel
           </Button>
-          <Button variant={danger ? 'danger' : 'primary'} icon={danger ? <TrashIcon /> : <CheckIcon />} onClick={onConfirm} disabled={busy} aria-label={confirmLabel}>
+          <Button variant={danger ? 'danger' : 'primary'} icon={words ? false : danger ? <TrashIcon /> : <CheckIcon />} onClick={onConfirm} disabled={busy} aria-label={confirmLabel}>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         </div>

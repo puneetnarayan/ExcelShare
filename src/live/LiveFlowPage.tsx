@@ -14,6 +14,8 @@ import { DropTip, stillInside, tipPlace, type TipPlace } from './DropTip';
 import { FlowTrain } from './FlowTrain';
 import { ExtraSheetsDialog, type DropTarget } from './ExtraSheetsDialog';
 import type { FlowPackage } from '@shared/schemas/reports';
+import { DropConfirm } from './DropConfirm';
+import { useAppSettings } from '@/lib/app-settings';
 import { ErrorNote } from './ui';
 
 const PKG_COLOUR: Record<string, { fill: string; stroke: string }> = {
@@ -60,6 +62,7 @@ function StatusBoard({ sel, onDropFile, onDropPackage }: { onDropPackage: (pkg: 
 }
 function Card2({ title, sub, since, fill, stroke, href, onFiles, all = false }: { /** A package: the file is for every vendor of it. */ all?: boolean; title: string; sub: string; since?: string; fill: string; stroke: string; href?: string; /** Vendor files: an Excel file dropped on the card (its worksheets can be added to that vendor's workbook). */ onFiles?: ((files: File[]) => void) | undefined }) {
   const [over, setOver] = useState<TipPlace | null>(null);
+  const { showDropTips } = useAppSettings();
   const isFiles = (e: DragEvent) => !!onFiles && [...e.dataTransfer.types].includes('Files');
   const dropProps = onFiles
     ? {
@@ -86,6 +89,7 @@ function Card2({ title, sub, since, fill, stroke, href, onFiles, all = false }: 
       <p className="break-words text-xs font-extrabold text-navy-900 [overflow-wrap:anywhere]">{title}</p>
       <p className="break-words text-[11px] text-navy-600 [overflow-wrap:anywhere]">{sub}</p>
       {since && <p className="break-words text-[11px] font-semibold text-navy-700 [overflow-wrap:anywhere]" data-testid="card-since">{since}</p>}
+      {onFiles && showDropTips && <p data-testid="card-drop-tip" className="mt-1 inline-block rounded border border-dashed border-navy-400 bg-white px-1 py-0.5 text-[10px] font-semibold text-navy-700 no-underline">⤓ Drop Excel: {all ? 'ALL vendors' : 'this vendor'}</p>}
     </>
   );
   const cls = 'block min-w-0 rounded-lg border-2 px-2 py-1.5';
@@ -130,6 +134,8 @@ export function LiveFlowPage() {
   }, [strayDrop]);
   // An Excel file dropped on a vendor's card: its worksheets can be added at the end of that vendor's workbook.
   // Dropped on a package: they are added to the master and reach every vendor of the package.
+  const { showDropTips } = useAppSettings();
+  const [asked, setAsked] = useState<{ target: DropTarget; file: File } | null>(null); // dropped, waiting for Continue / Cancel
   const [extra, setExtra] = useState<{ target: DropTarget; file: File } | null>(null);
   const [manyDropped, setManyDropped] = useState(0);
   useEffect(() => {
@@ -141,7 +147,7 @@ export function LiveFlowPage() {
     setStrayDrop(false);
     if (files.length > 1) return setManyDropped(files.length);
     setManyDropped(0);
-    if (files[0]) setExtra({ target, file: files[0] });
+    if (files[0]) setAsked({ target, file: files[0] });
   };
   const onVendor = (t: { vendorWorkbookId: string; label: string }, files: File[]) => dropped({ kind: 'vendor', ...t }, files);
   const onPackage = (p: FlowPackage, files: File[]) => dropped({ kind: 'package', masterWorkbookId: p.id, label: p.code, vendorCount: data?.files.filter((f) => f.packageId === p.id && f.vendorWorkbookId).length ?? 0 }, files);
@@ -182,7 +188,7 @@ export function LiveFlowPage() {
         <div className="space-y-2">
           <Card>
             <div className="flex flex-col gap-2 p-1 min-[1800px]:flex-row" data-testid="flow-train-section">
-              <div className="min-w-0 flex-1"><FlowTrain sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} onDropFile={onVendor} onDropPackage={onPackage} /></div>
+              <div className="min-w-0 flex-1"><FlowTrain tips={showDropTips} sel={sel} focus={focus} onFocus={(f) => { setFocus(f); if (f) setStatsOpen(true); }} onDropFile={onVendor} onDropPackage={onPackage} /></div>
               {statsOpen && <FlowStats scoped={focusSelection(sel, focus)} focus={focus} label={focusLabel} onClear={() => setFocus(null)} />}
             </div>
           </Card>
@@ -192,6 +198,15 @@ export function LiveFlowPage() {
             <div data-testid="flow-board"><StatusBoard sel={sel} onDropFile={onVendor} onDropPackage={onPackage} /></div>
           </Card>
         </div>
+      )}
+      {asked && (
+        <DropConfirm fileName={asked.file.name} onCancel={() => setAsked(null)} onContinue={() => { setExtra(asked); setAsked(null); }}>
+          {asked.target.kind === 'package' ? (
+            <p>For <strong>ALL {asked.target.vendorCount} vendor(s)</strong> of {asked.target.label}. You choose the worksheets next.</p>
+          ) : (
+            <p>For <strong>{asked.target.label} only</strong>. You choose the worksheets next.</p>
+          )}
+        </DropConfirm>
       )}
       {extra && <ExtraSheetsDialog target={extra.target} file={extra.file} onClose={() => setExtra(null)} onAdded={() => { if (extra.target.kind === 'package') reload(); }} />}
     </>

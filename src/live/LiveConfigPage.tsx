@@ -145,6 +145,15 @@ export function LiveConfigPage() {
             </label>
           </div>
         </Card>
+        <Card title="Tool tips">
+          <div className="space-y-2 p-3 text-sm">
+            <p className="text-xs text-navy-500">On the Flow page, every package and vendor box that takes an Excel file shows a small permanent tip. Untick to hide these tips; dropping files works the same.</p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" data-testid="show-drop-tips" checked={form.showDropTips} onChange={(e) => set('showDropTips', e.target.checked)} />
+              Show tool tips for drag and drop
+            </label>
+          </div>
+        </Card>
         <Card title="Pages (tabs)">
           <div className="space-y-2 p-3 text-sm">
             <p className="text-xs text-navy-500">Tick a page to show it in the sidebar (it opens in a new tab, as now). Untick it and it disappears from the sidebar and the menus, and the page does not open. The Dashboard and Config always stay.</p>

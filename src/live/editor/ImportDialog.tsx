@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage } from '@/lib/use-load';
+import { DropConfirm } from '../DropConfirm';
 import { ErrorNote, SelectField } from '../ui';
 import type { ImportResult } from '../sheet/xlsx-import';
 
@@ -21,6 +22,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
   const [categoryId, setCategoryId] = useState(defaultCategoryId);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [dragging, setDragging] = useState(false);
+  const [asked, setAsked] = useState<File | null>(null);
   const [partialId, setPartialId] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const options = categories.filter((c) => c.status === 'ACTIVE');
@@ -48,7 +50,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
     e.preventDefault();
     setDragging(false);
     const f = e.dataTransfer.files?.[0];
-    if (f) void read(f);
+    if (f) setAsked(f);
   };
 
   async function confirm(result: ImportResult) {
@@ -156,6 +158,11 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-navy-900/40 p-4" role="presentation">
       <div role="dialog" aria-modal="true" aria-label="Import Excel workbook" data-testid="import-dialog" className="my-8 w-full max-w-3xl space-y-2.5 rounded-lg bg-white p-3 shadow-xl">
         <h2 className="text-base font-semibold text-navy-900">Import an Excel workbook</h2>
+        {asked && (
+          <DropConfirm fileName={asked.name} onCancel={() => setAsked(null)} onContinue={() => { setAsked(null); void read(asked); }}>
+            <p>Read this file to make a new master workbook. Nothing is saved until you press Import.</p>
+          </DropConfirm>
+        )}
         <ErrorNote message={error} />
         {partialId && error && (
           <Button variant="secondary" onClick={() => onDone(partialId)}>
@@ -172,7 +179,7 @@ export function ImportDialog({ categories, defaultCategoryId, onCancel, onDone }
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
-            className={`rounded-lg border-2 border-dashed p-8 text-center ${dragging ? 'border-navy-600 bg-navy-50' : 'border-navy-200'}`}
+            className={`rounded-lg border-2 border-dashed p-8 text-center ${dragging ? 'border-navy-600 bg-navy-50' : 'border-navy-400'}`}
           >
             {step.kind === 'reading' ? (
               <p className="text-sm text-navy-700" role="status">

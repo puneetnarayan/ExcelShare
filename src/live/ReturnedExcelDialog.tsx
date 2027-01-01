@@ -1,3 +1,4 @@
+import { DropConfirm } from './DropConfirm';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { CopyIcon, IconButton, UploadIcon } from '@/components/ui/IconButton';
@@ -238,7 +239,14 @@ const isExcel = (f: File | undefined) => !!f && /\.xlsx$/i.test(f.name);
 /** A dashed area that takes a dropped .xlsx file (or opens the file chooser when clicked or used with the keyboard). */
 function DropArea({ label, busy, onFile, onClick, compact = false }: { label: string; busy?: boolean; onFile: (f: File) => void; onClick: () => void; compact?: boolean }) {
   const [over, setOver] = useState(false);
+  const [asked, setAsked] = useState<File | null>(null);
   return (
+    <>
+    {asked && (
+      <DropConfirm fileName={asked.name} onCancel={() => setAsked(null)} onContinue={() => { setAsked(null); onFile(asked); }}>
+        <p>Check this returned Excel file for this vendor&apos;s workbook. Nothing is saved until you press Import.</p>
+      </DropConfirm>
+    )}
     <div
       role="button"
       tabIndex={0}
@@ -255,15 +263,16 @@ function DropArea({ label, busy, onFile, onClick, compact = false }: { label: st
         e.preventDefault();
         setOver(false);
         const f = e.dataTransfer.files[0];
-        if (isExcel(f)) onFile(f!);
+        if (isExcel(f)) setAsked(f!);
       }}
-      className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-dashed text-center text-xs ${compact ? 'h-8 px-3' : 'px-3 py-5'} ${busy ? 'opacity-60' : ''} ${over || busy ? 'border-orange-400 bg-orange-100 text-orange-900' : 'border-navy-300 bg-white text-navy-600 hover:border-navy-500'}`}
+      className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-dashed text-center text-xs ${compact ? 'h-8 px-3' : 'px-3 py-5'} ${busy ? 'opacity-60' : ''} ${over || busy ? 'border-orange-400 bg-orange-100 text-orange-900' : 'border-navy-400 bg-white text-navy-600 hover:border-navy-600'}`}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <UploadIcon />
       </svg>
       <span>{label}</span>
     </div>
+    </>
   );
 }
 

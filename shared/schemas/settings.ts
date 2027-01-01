@@ -24,6 +24,8 @@ export interface AppSettings {
   hideAdminTints: boolean;
   /** Tables can be grouped by dragging a column heading into the bar above them. On by default. */
   allowGrouping: boolean;
+  /** Flow: a permanent tip on every package and vendor box that takes a dropped Excel file. On by default. */
+  showDropTips: boolean;
   /** Admin sidebar pages (their paths, e.g. "/admin/idle") that are switched off in Config: they do not open and a short message shows instead. */
   blockedTabs: string[];
 }
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hideAdminColumnTint: true,
   hideAdminTints: false,
   allowGrouping: true,
+  showDropTips: true,
   blockedTabs: [],
 };
 
@@ -81,6 +84,7 @@ export const appSettingsSchema = z.object({
   hideAdminColumnTint: z.boolean().default(true),
   hideAdminTints: z.boolean().default(false),
   allowGrouping: z.boolean().default(true),
+  showDropTips: z.boolean().default(true),
   blockedTabs: z.array(z.string().regex(/^\/admin(\/[a-z-]+)?$/).max(60)).max(40).default([]),
 });
 
@@ -100,6 +104,7 @@ export function withDefaults(stored: unknown): AppSettings {
     hideAdminColumnTint: typeof o.hideAdminColumnTint === 'boolean' ? o.hideAdminColumnTint : DEFAULT_SETTINGS.hideAdminColumnTint,
     hideAdminTints: typeof o.hideAdminTints === 'boolean' ? o.hideAdminTints : DEFAULT_SETTINGS.hideAdminTints,
     allowGrouping: typeof o.allowGrouping === 'boolean' ? o.allowGrouping : DEFAULT_SETTINGS.allowGrouping,
+    showDropTips: typeof o.showDropTips === 'boolean' ? o.showDropTips : DEFAULT_SETTINGS.showDropTips,
     blockedTabs: Array.isArray(o.blockedTabs) ? [...new Set(o.blockedTabs.filter((t): t is string => typeof t === 'string' && /^\/admin(\/[a-z-]+)?$/.test(t) && !ALWAYS_OPEN_TABS.includes(t)))] : [],
   };
 }

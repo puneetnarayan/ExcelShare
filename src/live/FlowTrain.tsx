@@ -52,6 +52,19 @@ function wrapText(text: string, max: number): string[] {
   if (rest) lines.push(rest);
   return lines;
 }
+/** Boxes that take a dropped Excel file have a slightly darker border than the others. */
+const DROP_STROKE: Record<string, string> = { PUBLISHED: '#8674c4', DRAFT: '#c4983a', VENDOR: '#5c9fbb' };
+const TIP_H = 18;
+/** The permanent tip at the bottom of a box that takes a dropped Excel file. */
+function DropLabel({ x, y, w, text, colour, testId }: { x: number; y: number; w: number; text: string; colour: string; testId: string }) {
+  return (
+    <g data-testid={testId}>
+      <rect x={x} y={y} width={w} height={TIP_H - 2} rx={5} fill="#ffffff" stroke={colour} strokeWidth={1} strokeDasharray="3 2" />
+      <path d={`M${x + 10},${y + 3.5} v6 m-2.6,-2.6 l2.6,2.6 l2.6,-2.6 M${x + 6.5},${y + 12} h7`} fill="none" stroke="#334155" strokeWidth={1.3} strokeLinecap="round" />
+      <text x={x + 19} y={y + 11.5} fontSize={9.5} fontWeight={700} fill="#334155">{text}</text>
+    </g>
+  );
+}
 const PKG_CHARS = 19;
 const VENDOR_NAME_CHARS = 19;
 const MAIL_CHARS = 36;
@@ -106,9 +119,10 @@ function StepNode({ x, w, cy, step, vendor, children }: { x: number; w: number; 
 }
 
 /** Horizontal "train" diagram: package -> allotted vendors -> working -> submitted -> Admin approval -> final closure, one line per vendor. */
-export function FlowTrain({ sel, focus = null, onFocus, onDropFile, onDropPackage }: { /** Excel files dropped on a package box: for every vendor of that package. */ onDropPackage?: (pkg: FlowPackage, files: File[]) => void; sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void; /** An Excel file dropped on a vendor's row: its worksheets can be added to that vendor's workbook. */ onDropFile?: (target: { vendorWorkbookId: string; label: string }, files: File[]) => void }) {
+export function FlowTrain({ sel, focus = null, onFocus, onDropFile, onDropPackage, tips = false }: { /** The permanent "Drop Excel here" tips (Config). */ tips?: boolean; /** Excel files dropped on a package box: for every vendor of that package. */ onDropPackage?: (pkg: FlowPackage, files: File[]) => void; sel: FlowSelection; focus?: Focus | null; onFocus?: (f: Focus | null) => void; /** An Excel file dropped on a vendor's row: its worksheets can be added to that vendor's workbook. */ onDropFile?: (target: { vendorWorkbookId: string; label: string }, files: File[]) => void }) {
   const [drop, setDrop] = useState<{ id: string; all?: boolean; vendor: string; at: TipPlace } | null>(null);
   const dropOver = drop?.id ?? null;
+  const tipH = tips ? TIP_H : 0;
   const pick = (kind: Focus['kind'], id: string) => onFocus?.(focus?.kind === kind && focus.id === id ? null : { kind, id });
   // Every button of the diagram opens in a new browser tab, so the Flow page stays where it is.
   const navigate = (path: string) => void window.open(path, '_blank', 'noopener');
@@ -118,10 +132,10 @@ export function FlowTrain({ sel, focus = null, onFocus, onDropFile, onDropPackag
   for (const pkg of sel.packages) {
     const files = sel.files.filter((f) => f.packageId === pkg.id);
     const lines = wrapText(pkg.code, PKG_CHARS);
-    const boxH = 14 + lines.length * 15 + 43;
+    const boxH = 14 + lines.length * 15 + 43 + tipH;
     const items = files.map((f) => {
       const v = vendorLines(f);
-      return { f, ...v, h: Math.max(ROW_H, 14 + v.name.length * 15 + (v.date ? 26 : 0) + (v.mails.length ? 4 + v.mails.length * 12 : 0)) };
+      return { f, ...v, h: Math.max(ROW_H, 14 + v.name.length * 15 + (v.date ? 26 : 0) + (v.mails.length ? 4 + v.mails.length * 12 : 0)) + tipH };
     });
     const rowsH = files.length ? items.reduce((t, i) => t + i.h, 0) + (items.length - 1) * ROW_GAP : ROW_H;
     const h = Math.max(boxH, rowsH);
@@ -181,13 +195,14 @@ export function FlowTrain({ sel, focus = null, onFocus, onDropFile, onDropPackag
                       }
                     : {})}
                 >
-                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 43) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 43} rx={10} fill={pt.fill} stroke={dropOver === pkg.id ? '#1d4ed8' : pt.stroke} strokeWidth={dropOver === pkg.id ? 4 : focus?.kind === 'package' && focus.id === pkg.id ? 3.5 : 1.8} />
+                  <rect x={xOf(0)} y={pcy - (14 + lines.length * 15 + 43 + tipH) / 2} width={COLS[0].w} height={14 + lines.length * 15 + 43 + tipH} rx={10} fill={pt.fill} stroke={dropOver === pkg.id ? '#1d4ed8' : onDropPackage ? (DROP_STROKE[pkg.status] ?? pt.stroke) : pt.stroke} strokeWidth={dropOver === pkg.id ? 4 : focus?.kind === 'package' && focus.id === pkg.id ? 3.5 : 2.2} />
                   {lines.map((l, i) => (
-                    <text key={i} x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + i * 15} fontSize={12} fontWeight={800} fill={pt.text}>{l}</text>
+                    <text key={i} x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43 + tipH) / 2 + 20 + i * 15} fontSize={12} fontWeight={800} fill={pt.text}>{l}</text>
                   ))}
-                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + lines.length * 15 + 2} fontSize={10} fill={pt.text}>{pkg.status}{pkg.version ? ` · v${pkg.version}` : ''}</text>
-                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + lines.length * 15 + 14} fontSize={9.5} fill={pt.text} opacity={0.85}>Category: {clip(pkg.categoryCode, 18)}</text>
-                  {pkg.stateSince && <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43) / 2 + 20 + lines.length * 15 + 27} fontSize={9.5} fontWeight={600} fill={pt.text} data-testid={`train-package-since-${pkg.code}`}>{inState(pkg.stateSince)}</text>}
+                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43 + tipH) / 2 + 20 + lines.length * 15 + 2} fontSize={10} fill={pt.text}>{pkg.status}{pkg.version ? ` · v${pkg.version}` : ''}</text>
+                  <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43 + tipH) / 2 + 20 + lines.length * 15 + 14} fontSize={9.5} fill={pt.text} opacity={0.85}>Category: {clip(pkg.categoryCode, 18)}</text>
+                  {pkg.stateSince && <text x={xOf(0) + 10} y={pcy - (14 + lines.length * 15 + 43 + tipH) / 2 + 20 + lines.length * 15 + 27} fontSize={9.5} fontWeight={600} fill={pt.text} data-testid={`train-package-since-${pkg.code}`}>{inState(pkg.stateSince)}</text>}
+                  {tips && onDropPackage && pkg.status !== 'ARCHIVED' && <DropLabel x={xOf(0) + 7} y={pcy + (14 + lines.length * 15 + 43 + tipH) / 2 - TIP_H - 3} w={COLS[0].w - 14} text="Drop Excel: ALL vendors" colour={DROP_STROKE[pkg.status] ?? pt.text} testId={`drop-label-${pkg.code}`} />}
                 </g>
                 {g.map((r) => {
                   const cy = cyOf(r);
@@ -235,7 +250,7 @@ export function FlowTrain({ sel, focus = null, onFocus, onDropFile, onDropPackag
                       <path d={`M${xOf(0) + COLS[0].w},${pcy} C${xOf(0) + COLS[0].w + GAP / 2},${pcy} ${xOf(1) - GAP / 2},${cy} ${xOf(1)},${cy}`} fill="none" stroke={pt.stroke} strokeWidth={2} />
                       {/* vendor node */}
                       <g role="button" tabIndex={0} aria-label={`Show statistics for vendor ${f.vendorName}`} aria-pressed={focus?.kind === 'vendor' && focus.id === f.vendorId} data-testid={`train-pick-vendor-${f.vendorCode}-${pkg.code}`} style={{ cursor: 'pointer' }} onClick={() => pick('vendor', f.vendorId)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && pick('vendor', f.vendorId)}>
-                        <rect x={xOf(1)} y={r.y} width={COLS[1].w} height={r.h} rx={9} fill={VENDOR.fill} stroke={dropOver === f.assignmentId ? '#1d4ed8' : VENDOR.stroke} strokeWidth={dropOver === f.assignmentId ? 4 : focus?.kind === 'vendor' && focus.id === f.vendorId ? 3.5 : 1.6} />
+                        <rect x={xOf(1)} y={r.y} width={COLS[1].w} height={r.h} rx={9} fill={VENDOR.fill} stroke={dropOver === f.assignmentId ? '#1d4ed8' : onDropFile && f.vendorWorkbookId ? DROP_STROKE.VENDOR : VENDOR.stroke} strokeWidth={dropOver === f.assignmentId ? 4 : focus?.kind === 'vendor' && focus.id === f.vendorId ? 3.5 : 2.2} />
                         {r.name.map((l, i) => (
                           <text key={i} x={xOf(1) + 10} y={r.y + 18 + i * 15} fontSize={13} fontWeight={800} fill={VENDOR.text}>{l}</text>
                         ))}
@@ -244,6 +259,7 @@ export function FlowTrain({ sel, focus = null, onFocus, onDropFile, onDropPackag
                         {r.mails.map((l, i) => (
                           <text key={i} x={xOf(1) + 10} y={r.y + 18 + r.name.length * 15 + (r.date ? 26 : 0) + 1 + i * 12} fontSize={10} fill={VENDOR.text} opacity={0.9}>{l}</text>
                         ))}
+                        {tips && onDropFile && f.vendorWorkbookId && <DropLabel x={xOf(1) + 7} y={r.y + r.h - TIP_H - 2} w={COLS[1].w - 14} text="Drop Excel: this vendor only" colour={DROP_STROKE.VENDOR!} testId={`drop-label-${f.vendorCode}-${pkg.code}`} />}
                       </g>
                       {/* the chain of steps */}
                       <path d={`M${xOf(1) + COLS[1].w},${cy} L${xOf(2)},${cy}`} stroke={TONE[st.working.tone].stroke} strokeWidth={2} fill="none" />

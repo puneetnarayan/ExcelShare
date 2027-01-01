@@ -39,6 +39,13 @@ describe('levels', () => {
   });
 });
 
+describe('showDropTips setting', () => {
+  it('is on unless it was switched off in Config', () => {
+    expect(withDefaults({} as never).showDropTips).toBe(true);
+    expect(withDefaults({ showDropTips: false } as never).showDropTips).toBe(false);
+  });
+});
+
 describe('allowGrouping setting', () => {
   it('is on by default', () => {
     expect(DEFAULT_SETTINGS.allowGrouping).toBe(true);
