@@ -15,6 +15,7 @@ import type {
 import type { MasterCell, MasterColumn, MasterSheetSummary, SheetGrid } from '@shared/schemas/master-workbook';
 import type { SaveSheetDocumentInput, SheetDocument } from '@shared/sheet-document';
 import type { SearchResponse } from '@shared/search-query';
+import type { DeleteDepartmentInput, DeleteDepartmentResult, MoveOrphansInput, MoveOrphansResult, Orphans } from '@shared/schemas/department-delete';
 import type { CreateDepartmentAdminInput, CreateDepartmentInput, DepartmentAdminRow, DepartmentRow, UpdateDepartmentAdminInput, UpdateDepartmentInput } from '@shared/schemas/department';
 import type { VendorDirectoryRow, VendorImportResult, VendorImportRow } from '@shared/schemas/vendor-import';
 import type { PackageImportResult, PackageImportRow } from '@shared/schemas/package-import';
@@ -56,6 +57,10 @@ export const adminApi = {
   listDepartments: () => api.get<{ departments: DepartmentRow[] }>('/api/admin/departments'),
   createDepartment: (body: CreateDepartmentInput) => api.post<{ department: DepartmentRow; admin?: { user: DepartmentAdminRow; temporaryPassword: string } }>('/api/admin/departments', body),
   updateDepartment: (id: string, body: UpdateDepartmentInput) => api.patch<{ department: DepartmentRow }>(`/api/admin/departments/${id}`, body),
+  deleteDepartment: (id: string, body: DeleteDepartmentInput) => api.post<DeleteDepartmentResult>(`/api/admin/departments/${id}/delete`, body),
+  purgeDepartment: (id: string, confirm: string) => api.delete<{ done: boolean; left: number; code: string; name: string }>(`/api/admin/departments/${id}`, { confirm }),
+  listOrphans: () => api.get<Orphans>('/api/admin/departments/orphans'),
+  moveOrphans: (body: MoveOrphansInput) => api.post<MoveOrphansResult>('/api/admin/departments/orphans', body),
   listDepartmentAdmins: (id: string) => api.get<{ admins: DepartmentAdminRow[] }>(`/api/admin/departments/${id}/admins`),
   createDepartmentAdmin: (id: string, body: CreateDepartmentAdminInput) => api.post<{ user: DepartmentAdminRow; temporaryPassword: string }>(`/api/admin/departments/${id}/admins`, body),
   updateDepartmentAdmin: (id: string, body: UpdateDepartmentAdminInput) => api.patch<{ admin: DepartmentAdminRow }>(`/api/admin/department-admins/${id}`, body),

@@ -1,5 +1,5 @@
 import { blurSave } from '@/lib/blur-save';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import type { DepartmentAdminRow, DepartmentRow } from '@shared/schemas/department';
 import { Badge, statusTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -14,8 +14,10 @@ import type { FlowLayout, FlowNode } from '@/components/ui/FlowTable';
 import { useDepartment } from '@/live/department';
 import { Link } from '@/components/ui/AppLink';
 import { useSearchParams } from 'react-router-dom';
-import { ArchiveIcon, CheckIcon, IconButton, OpenIcon, RestoreIcon, UsersIcon } from '@/components/ui/IconButton';
+import { ArchiveIcon, CheckIcon, IconButton, OpenIcon, RestoreIcon, TrashIcon, UsersIcon } from '@/components/ui/IconButton';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { NO_DEPARTMENT_CODE } from '@shared/schemas/department-delete';
+import { DeleteDepartmentDialog, NoDepartmentCard } from './DepartmentDelete';
 import { ErrorNote, TemporaryPasswordNotice, formatDate } from './ui';
 
 /** Department -> its counts (each opens the list) -> status and actions. */
@@ -64,6 +66,9 @@ export function LiveDepartmentsPage() {
   const [managing, setManaging] = useState<string | null>(() => (params.get('admins') ? (dept.current?.id ?? null) : null));
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<Secret | null>(null);
+  const [deleting, setDeleting] = useState<DepartmentRow | null>(null);
+  const closeDelete = useCallback(() => setDeleting(null), []);
+  const hasOrphans = dept.departments.some((d) => d.code === NO_DEPARTMENT_CODE);
   const target = dept.isSuper ? managing : (dept.current?.id ?? null);
 
   async function run(fn: () => Promise<unknown>) {
@@ -99,6 +104,8 @@ export function LiveDepartmentsPage() {
           }}
         />
       )}
+      {deleting && <DeleteDepartmentDialog d={deleting} onClose={closeDelete} onDone={dept.reload} />}
+      {dept.isSuper && hasOrphans && <NoDepartmentCard departments={dept.departments.filter((d) => d.status === 'ACTIVE' && d.code !== NO_DEPARTMENT_CODE)} onMoved={dept.reload} />}
       {dept.isSuper && (
         <Card>
           <DataTable
@@ -108,7 +115,7 @@ export function LiveDepartmentsPage() {
             empty="No departments yet."
             columns={[
               { header: 'Code', sort: (d) => d.code, cell: (d) => <span className="font-mono text-xs">{d.code}</span> },
-              { header: 'Department', sort: (d) => d.name, cell: (d) => <RenameCell d={d} onSave={(name) => run(() => adminApi.updateDepartment(d.id, { name }))} /> },
+              { header: 'Department', sort: (d) => d.name, cell: (d) => d.code === NO_DEPARTMENT_CODE ? <span className="font-medium">{d.name}</span> : <RenameCell d={d} onSave={(name) => run(() => adminApi.updateDepartment(d.id, { name }))} /> },
               { header: 'Vendors', sort: (d) => d.vendorCount, cell: (d) => <Link to={`/admin/vendors?dept=${d.id}`} data-testid={`count-vendors-${d.code}`} title={`Show the vendors of ${d.name}`}>{d.vendorCount}</Link> },
               { header: 'Packages', sort: (d) => d.categoryCount, cell: (d) => <Link to={`/admin/categories?dept=${d.id}`} data-testid={`count-packages-${d.code}`} title={`Show the packages of ${d.name}`}>{d.categoryCount}</Link> },
               { header: 'Workbooks', sort: (d) => d.workbookCount, cell: (d) => <Link to={`/admin/workbooks?dept=${d.id}`} data-testid={`count-workbooks-${d.code}`} title={`Show the master workbooks of ${d.name}`}>{d.workbookCount}</Link> },
@@ -123,6 +130,7 @@ export function LiveDepartmentsPage() {
                         {dept.current?.id === d.id ? <CheckIcon /> : <OpenIcon />}
                       </IconButton>
                     )}
+                    {d.code !== NO_DEPARTMENT_CODE && <>
                     <IconButton label="Administrators" testId={`admins-${d.code}`} onClick={() => setManaging(managing === d.id ? null : d.id)}>
                       <UsersIcon />
                     </IconButton>
@@ -136,6 +144,10 @@ export function LiveDepartmentsPage() {
                     >
                       {d.status === 'ACTIVE' ? <ArchiveIcon /> : <RestoreIcon />}
                     </IconButton>
+                    <IconButton label="Delete department" testId={`delete-${d.code}`} onClick={() => setDeleting(d)}>
+                      <TrashIcon />
+                    </IconButton>
+                    </>}
                   </div>
                 ),
               },

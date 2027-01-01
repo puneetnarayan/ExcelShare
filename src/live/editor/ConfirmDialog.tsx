@@ -10,6 +10,7 @@ export function ConfirmDialog({
   danger = false,
   busy = false,
   words = false,
+  busyLabel = 'Working…',
   onConfirm,
   onCancel,
 }: {
@@ -20,6 +21,7 @@ export function ConfirmDialog({
   busy?: boolean;
   /** Buttons with their words (Cancel / Continue) instead of icons. */
   words?: boolean;
+  busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -42,7 +44,7 @@ export function ConfirmDialog({
             Cancel
           </Button>
           <Button variant={danger ? 'danger' : 'primary'} icon={words ? false : danger ? <TrashIcon /> : <CheckIcon />} onClick={onConfirm} disabled={busy} aria-label={confirmLabel}>
-            {busy ? 'Working…' : confirmLabel}
+            {busy ? busyLabel : confirmLabel}
           </Button>
         </div>
       </div>

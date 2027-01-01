@@ -8,10 +8,11 @@ import { DataTable } from '@/components/ui/DataTable';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { adminApi } from '@/lib/admin-api';
 import { errorMessage, useLoad } from '@/lib/use-load';
+import { useDepartment } from './department';
 import { ToastRegion, useToasts } from './editor/toasts';
 import { ErrorNote } from './ui';
 
-type Kind = 'workbook' | 'vendor' | 'category' | 'user';
+type Kind = 'workbook' | 'vendor' | 'category' | 'user' | 'department';
 interface Item {
   kind: Kind;
   id: string;
@@ -19,11 +20,12 @@ interface Item {
   name: string;
   detail: string;
 }
-const KIND_LABEL: Record<Kind, string> = { workbook: 'master workbook', vendor: 'vendor', category: 'package', user: 'user' };
+const KIND_LABEL: Record<Kind, string> = { workbook: 'master workbook', vendor: 'vendor', category: 'package', user: 'user', department: 'department' };
 const WARNING: Record<Kind, string> = {
   workbook: 'This removes the master workbook, every vendor copy of it, everything the vendors entered, the assignments, the access list and the change history.',
   vendor: 'This removes the vendor, its workbooks and everything it entered, its assignments and its user accounts.',
   category: 'This removes the package, every master workbook in it, all vendor copies and everything the vendors entered, and the change history.',
+  department: 'This removes the department with all its packages, master workbooks, vendors, their user accounts and everything they entered, its administrators and the change history.',
   user: 'This removes only this user account (the vendor and its workbooks stay). Nothing else is deleted.',
 };
 
@@ -33,6 +35,7 @@ export function LiveArchivedPage() {
   const vendors = useLoad(() => adminApi.listVendors(undefined, 'ARCHIVED'), []);
   const categories = useLoad(() => adminApi.listCategories(), []);
   const users = useLoad(() => adminApi.archivedUsers(), []);
+  const dept = useDepartment();
   const [params] = useSearchParams();
   const type = params.get('type') ?? 'all';
   const [query, setQuery] = useState('');
@@ -45,6 +48,7 @@ export function LiveArchivedPage() {
     vendors.reload();
     categories.reload();
     users.reload();
+    void dept.reload();
   };
 
   const wb: Item[] = (workbooks.data?.workbooks ?? []).filter((w) => w.status === 'ARCHIVED').map((w) => ({ kind: 'workbook', id: w.id, code: w.code, name: w.name, detail: `${w.categoryName} · ${w.sheetCount} sheet${w.sheetCount === 1 ? '' : 's'}` }));
@@ -52,6 +56,7 @@ export function LiveArchivedPage() {
   const pk: Item[] = (categories.data?.categories ?? []).filter((c) => c.status === 'ARCHIVED').map((c) => ({ kind: 'category', id: c.id, code: c.code, name: c.name, detail: `${c.workbookCount} workbook${c.workbookCount === 1 ? '' : 's'}` }));
 
   const us: Item[] = (users.data?.users ?? []).map((u) => ({ kind: 'user', id: u.id, code: u.email, name: u.displayName, detail: u.vendorName ? `${u.vendorName} (${u.vendorCode})` : '' }));
+  const dp: Item[] = (dept.isSuper ? dept.departments : []).filter((d) => d.status === 'ARCHIVED').map((d) => ({ kind: 'department', id: d.id, code: d.code, name: d.name, detail: `${d.categoryCount} packages · ${d.workbookCount} master workbooks · ${d.vendorCount} vendors` }));
   const q = query.trim().toLowerCase();
   const pick = (items: Item[]) => (q ? items.filter((i) => `${i.name} ${i.code} ${i.detail}`.toLowerCase().includes(q)) : items);
   const show = (k: string) => type === 'all' || type === k;
@@ -61,6 +66,7 @@ export function LiveArchivedPage() {
     try {
       if (i.kind === 'workbook') await adminApi.updateWorkbook(i.id, { archived: false });
       else if (i.kind === 'vendor') await adminApi.updateVendor(i.id, { status: 'ACTIVE' });
+      else if (i.kind === 'department') await adminApi.updateDepartment(i.id, { status: 'ACTIVE' });
       else if (i.kind === 'user') await adminApi.updateUser(i.id, { isActive: true });
       else await adminApi.updateCategory(i.id, { status: 'ACTIVE' });
       push('success', `“${i.name}” restored.`);
@@ -76,12 +82,13 @@ export function LiveArchivedPage() {
       <ErrorNote message={error ?? workbooks.error ?? vendors.error ?? categories.error} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search archived items" aria-label="Search archived items" data-testid="archived-search" className="h-8 w-64 rounded-md border border-navy-200 px-2 text-sm" />
-        <span className="text-xs text-navy-500">Choose Packages, Vendors, Master workbooks or Users under Archived in the left menu.</span>
+        <span className="text-xs text-navy-500">Choose Packages, Vendors, Master workbooks, Users or Departments under Archived in the left menu.</span>
       </div>
       {show('package') && <Section title="Packages" items={pick(pk)} loading={categories.loading} onRestore={restore} onPurge={setPurging} />}
       {show('vendor') && <Section title="Vendors" items={pick(vn)} loading={vendors.loading} onRestore={restore} onPurge={setPurging} />}
       {show('workbook') && <Section title="Master workbooks" items={pick(wb)} loading={workbooks.loading} onRestore={restore} onPurge={setPurging} />}
       {show('user') && <Section title="Users" items={pick(us)} loading={users.loading} onRestore={restore} onPurge={setPurging} />}
+      {show('department') && dept.isSuper && <Section title="Departments" items={pick(dp)} loading={false} onRestore={restore} onPurge={setPurging} />}
       {purging && (
         <PurgeDialog
           item={purging}
@@ -152,6 +159,7 @@ function Section({ title, items, loading, onRestore, onPurge }: { title: string;
 /** Permanent delete: the Admin has to type the item's code, because this cannot be undone. */
 function PurgeDialog({ item, onCancel, onDone }: { item: Item; onCancel: () => void; onDone: () => void }) {
   const [typed, setTyped] = useState('');
+  const [left, setLeft] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -169,6 +177,14 @@ function PurgeDialog({ item, onCancel, onDone }: { item: Item; onCancel: () => v
       if (item.kind === 'workbook') await adminApi.purgeWorkbook(item.id, typed);
       else if (item.kind === 'vendor') await adminApi.purgeVendor(item.id, typed);
       else if (item.kind === 'user') await adminApi.purgeUser(item.id, typed);
+      else if (item.kind === 'department') {
+        // A large department is deleted in several steps.
+        for (;;) {
+          const r = await adminApi.purgeDepartment(item.id, typed);
+          if (r.done) break;
+          setLeft(r.left);
+        }
+      }
       else await adminApi.purgeCategory(item.id, typed);
       onDone();
     } catch (e) {
@@ -193,7 +209,7 @@ function PurgeDialog({ item, onCancel, onDone }: { item: Item; onCancel: () => v
             Cancel
           </Button>
           <Button variant="danger" data-testid="purge-submit" disabled={!ok || busy} onClick={() => void go()}>
-            {busy ? 'Deleting…' : 'Delete permanently'}
+            {busy ? (left === null ? 'Deleting…' : `Deleting… ${left} left`) : 'Delete permanently'}
           </Button>
         </div>
       </div>

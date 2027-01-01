@@ -55,6 +55,7 @@ const ARCHIVED_SUB = [
   { type: 'vendor', label: 'Vendors' },
   { type: 'workbook', label: 'Master workbooks' },
   { type: 'user', label: 'Users' },
+  { type: 'department', label: 'Departments' },
 ];
 
 /** Line icons for the sidebar (replace the emoji in `NavItem.icon`, which other components still read). */

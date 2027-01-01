@@ -66,6 +66,7 @@ const LATER: [string, ReactNode][] = [
   ['Stop a vendor from editing', <>On <B>Packages</B>, press the freeze icon beside the vendor. The vendor can still read.</>],
   ['Add a worksheet for all vendors', <>On <B>Flow</B>, drop the Excel file on the package box.</>],
   ['Add a worksheet for one vendor', <>On <B>Flow</B>, drop the Excel file on that vendor&apos;s box.</>],
+  ['Delete a department', <>On <B>Departments</B>, press the bin icon. The app asks whether to keep its packages and vendors under &quot;No department&quot; or to delete everything.</>],
   ['See all connections in one table', <>Open <B>Package connections</B>.</>],
 ];
 

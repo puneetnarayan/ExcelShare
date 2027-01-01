@@ -58,6 +58,26 @@ export async function listArchivedUsers(db: Database) {
     .orderBy(users.email);
 }
 
+/** Removes one user account: every column that points at it is cleared (set empty where allowed, otherwise that row is removed). */
+export async function eraseUser(tx: Parameters<Parameters<Database['transaction']>[0]>[0], id: string): Promise<void> {
+  await tx.execute(sql`select set_config('app.audit_purge', 'on', true)`);
+  const refs = (await tx.execute(sql`
+    select c.conrelid::regclass::text as tbl, a.attname as col, a.attnotnull as notnull
+    from pg_constraint c
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+    where c.contype = 'f' and c.confrelid = 'users'::regclass and array_length(c.conkey, 1) = 1`)) as unknown as { rows: { tbl: string; col: string; notnull: boolean }[] };
+  for (const r of refs.rows) {
+    const t = sql.raw(r.tbl);
+    const col = sql.raw(`"${r.col}"`);
+    // The audit tables cannot be updated, only purged, so their rows about this user are removed.
+    if (r.notnull || r.tbl === 'activity_logs' || r.tbl === 'cell_change_history') await tx.execute(sql`delete from ${t} where ${col} = ${id}::uuid`);
+    else await tx.execute(sql`update ${t} set ${col} = null where ${col} = ${id}::uuid`);
+  }
+  await tx.execute(sql`delete from vendor_members where user_id = ${id}::uuid`);
+  await tx.execute(sql`delete from users where id = ${id}::uuid`);
+  await tx.execute(sql`select set_config('app.audit_purge', 'off', true)`);
+}
+
 /**
  * Permanently deletes one archived (deactivated) vendor user and nothing else: the vendor and its workbooks stay.
  * Every column that points at the user is cleared (set empty where allowed, otherwise that row is removed),
@@ -77,24 +97,7 @@ export async function purgeVendorUser(db: Database, id: string, confirm: string,
   if (confirm.trim().toLowerCase() !== row.email.toLowerCase()) {
     throw validationFailed([{ path: 'confirm', message: `Type the e-mail ${row.email} to confirm.` }]);
   }
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('app.audit_purge', 'on', true)`);
-    const refs = (await tx.execute(sql`
-      select c.conrelid::regclass::text as tbl, a.attname as col, a.attnotnull as notnull
-      from pg_constraint c
-      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
-      where c.contype = 'f' and c.confrelid = 'users'::regclass and array_length(c.conkey, 1) = 1`)) as unknown as { rows: { tbl: string; col: string; notnull: boolean }[] };
-    for (const r of refs.rows) {
-      const t = sql.raw(r.tbl);
-      const col = sql.raw(`"${r.col}"`);
-      // The audit tables cannot be updated, only purged, so their rows about this user are removed.
-      if (r.notnull || r.tbl === 'activity_logs' || r.tbl === 'cell_change_history') await tx.execute(sql`delete from ${t} where ${col} = ${id}::uuid`);
-      else await tx.execute(sql`update ${t} set ${col} = null where ${col} = ${id}::uuid`);
-    }
-    await tx.execute(sql`delete from vendor_members where user_id = ${id}::uuid`);
-    await tx.execute(sql`delete from users where id = ${id}::uuid`);
-    await tx.execute(sql`select set_config('app.audit_purge', 'off', true)`);
-  });
+  await db.transaction((tx) => eraseUser(tx, id));
   await recordActivity(db, {
     actorUserId: actor.id,
     actorRole: actor.role,

@@ -13,9 +13,7 @@ import {
   createDepartment,
   createDepartmentAdmin,
   listDepartmentAdmins,
-  listDepartments,
   resetDepartmentAdminPassword,
-  updateDepartment,
   updateDepartmentAdmin,
 } from '../services/departments.js';
 import { eq } from 'drizzle-orm';
@@ -32,6 +30,8 @@ import { emailExcelSchema } from '../../shared/schemas/email-excel.js';
 import { emailAdminExcel } from '../services/submission-copy.js';
 import { activityQuerySchema, reminderSchema, workbookLoadSchema } from '../../shared/schemas/activity.js';
 import { notificationLog } from '../db/schema/index.js';
+import { deleteDepartmentSchema, moveOrphansSchema } from '../../shared/schemas/department-delete.js';
+import { assertAdminHasDepartment, assertAssignmentHasDepartment, assertCanCreateIn, assertFreeDepartmentCode, assertHasDepartment, assertRealDepartment, changeDepartment, deleteDepartment, listDepartmentsShown, listOrphans, moveOrphans, purgeDepartment } from '../services/department-delete.js';
 import { purgeSchema } from '../../shared/schemas/purge.js';
 import { listArchivedUsers, purgeCategory, purgeVendor, purgeVendorUser, purgeWorkbook } from '../services/purge.js';
 import { vendorImportRequestSchema } from '../../shared/schemas/vendor-import.js';
@@ -193,6 +193,7 @@ const vendorsCollection = defineRoute({
     policy: { permission: 'vendors:write' },
     body: createVendorWithLoginSchema,
     handler: async (c) => {
+      await assertCanCreateIn(c.db, c.departmentId);
       const created = await createAdminVendor(c.db, c.body, c.auth.user, meta(c), c.departmentId);
       return json(201, { vendor: created.vendor, ...(created.login ? { login: created.login } : {}) });
     },
@@ -210,7 +211,10 @@ const vendorDirectoryImport = defineRoute({
   POST: endpoint({
     policy: { permission: 'users:manage' },
     body: vendorImportRequestSchema,
-    handler: async (c) => secretResponse(200, await importVendors(c.db, c.body, c.auth.user, meta(c), c.departmentId)),
+    handler: async (c) => {
+      await assertCanCreateIn(c.db, c.departmentId);
+      return secretResponse(200, await importVendors(c.db, c.body, c.auth.user, meta(c), c.departmentId));
+    },
   }),
 });
 
@@ -218,7 +222,10 @@ const packageDirectoryImport = defineRoute({
   POST: endpoint({
     policy: { permission: 'categories:write' },
     body: packageImportRequestSchema,
-    handler: async (c) => ({ ...(await importPackages(c.db, c.body, c.auth.user, meta(c), c.departmentId)) }),
+    handler: async (c) => {
+      await assertCanCreateIn(c.db, c.departmentId);
+      return { ...(await importPackages(c.db, c.body, c.auth.user, meta(c), c.departmentId)) };
+    },
   }),
 });
 
@@ -295,7 +302,10 @@ const categoriesCollection = defineRoute({
   POST: endpoint({
     policy: { permission: 'categories:write' },
     body: createCategorySchema,
-    handler: async (c) => json(201, { category: await createCategory(c.db, c.body, c.auth.user, meta(c), c.departmentId) }),
+    handler: async (c) => {
+      await assertCanCreateIn(c.db, c.departmentId);
+      return json(201, { category: await createCategory(c.db, c.body, c.auth.user, meta(c), c.departmentId) });
+    },
   }),
 });
 
@@ -478,7 +488,10 @@ const workbookAssignments = defineRoute({
   POST: endpoint({
     policy: { permission: 'assignments:write' },
     body: assignVendorsSchema,
-    handler: async (c) => ({ ...(await assignVendors(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
+    handler: async (c) => {
+      await assertHasDepartment(c.db, idParam(c.params));
+      return { ...(await assignVendors(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) };
+    },
   }),
 }, { resources: { id: 'workbook' } });
 
@@ -587,7 +600,10 @@ const assignmentFreezeRoute = defineRoute({
   PUT: endpoint({
     policy: { permission: 'assignments:write' },
     body: z.object({ frozen: z.boolean() }),
-    handler: async (c) => ({ ...(await setAssignmentFrozen(c.db, idParam(c.params), c.body.frozen, c.auth.user, meta(c))) }),
+    handler: async (c) => {
+      await assertAssignmentHasDepartment(c.db, idParam(c.params));
+      return { ...(await setAssignmentFrozen(c.db, idParam(c.params), c.body.frozen, c.auth.user, meta(c))) };
+    },
   }),
 }, { resources: { id: 'assignment' } });
 
@@ -861,12 +877,13 @@ const cellItem = defineRoute({
 }, { resources: { rowId: 'row', columnId: 'column' } });
 
 const departmentsCollection = defineRoute({
-  GET: endpoint({ policy: { permission: 'departments:manage' }, handler: async ({ db, auth }) => ({ departments: await listDepartments(db, auth.user) }) }),
+  GET: endpoint({ policy: { permission: 'departments:manage' }, handler: async ({ db, auth }) => ({ departments: await listDepartmentsShown(db, auth.user) }) }),
   POST: endpoint({
     policy: { permission: 'departments:manage' },
     body: createDepartmentSchema,
     handler: async (c) => {
       requireSuperAdmin(c.auth.user);
+      assertFreeDepartmentCode(c.body.code);
       const created = await createDepartment(c.db, c.body, c.auth.user, meta(c));
       return secretResponse(201, created); // may carry the first administrator's temporary password (shown once)
     },
@@ -878,7 +895,42 @@ const departmentItem = defineRoute({
     body: updateDepartmentSchema,
     handler: async (c) => {
       requireSuperAdmin(c.auth.user);
-      return { department: await updateDepartment(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) };
+      return { department: await changeDepartment(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) };
+    },
+  }),
+  DELETE: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: purgeSchema,
+    handler: async (c) => {
+      requireSuperAdmin(c.auth.user);
+      return { ...(await purgeDepartment(c.db, idParam(c.params), c.body.confirm, c.auth.user, meta(c))) };
+    },
+  }),
+});
+const departmentDelete = defineRoute({
+  POST: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: deleteDepartmentSchema,
+    handler: async (c) => {
+      requireSuperAdmin(c.auth.user);
+      return { ...(await deleteDepartment(c.db, idParam(c.params), c.body.mode, c.auth.user, meta(c))) };
+    },
+  }),
+});
+const departmentOrphans = defineRoute({
+  GET: endpoint({
+    policy: { permission: 'departments:manage' },
+    handler: async (c) => {
+      requireSuperAdmin(c.auth.user);
+      return { ...(await listOrphans(c.db)) };
+    },
+  }),
+  POST: endpoint({
+    policy: { permission: 'departments:manage' },
+    body: moveOrphansSchema,
+    handler: async (c) => {
+      requireSuperAdmin(c.auth.user);
+      return { ...(await moveOrphans(c.db, c.body, c.auth.user, meta(c))) };
     },
   }),
 });
@@ -893,14 +945,20 @@ const departmentAdmins = defineRoute({
   POST: endpoint({
     policy: { permission: 'departments:manage' },
     body: createDepartmentAdminSchema,
-    handler: async (c) => secretResponse(201, await createDepartmentAdmin(c.db, idParam(c.params), c.body, c.auth.user, meta(c))),
+    handler: async (c) => {
+      await assertRealDepartment(c.db, idParam(c.params));
+      return secretResponse(201, await createDepartmentAdmin(c.db, idParam(c.params), c.body, c.auth.user, meta(c)));
+    },
   }),
 });
 const departmentAdminItem = defineRoute({
   PATCH: endpoint({
     policy: { permission: 'departments:manage' },
     body: updateDepartmentAdminSchema,
-    handler: async (c) => ({ admin: await updateDepartmentAdmin(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) }),
+    handler: async (c) => {
+      if (c.body.isActive) await assertAdminHasDepartment(c.db, idParam(c.params));
+      return { admin: await updateDepartmentAdmin(c.db, idParam(c.params), c.body, c.auth.user, meta(c)) };
+    },
   }),
 });
 const departmentAdminSetPassword = defineRoute({
@@ -925,7 +983,9 @@ const departmentAdminReset = defineRoute({
 export const adminRouter = createRouter([
   { pattern: '/api/admin/dashboard', route: dashboard },
   { pattern: '/api/admin/departments', route: departmentsCollection },
+  { pattern: '/api/admin/departments/orphans', route: departmentOrphans },
   { pattern: '/api/admin/departments/:id', route: departmentItem },
+  { pattern: '/api/admin/departments/:id/delete', route: departmentDelete },
   { pattern: '/api/admin/departments/:id/admins', route: departmentAdmins },
   { pattern: '/api/admin/department-admins/:id', route: departmentAdminItem },
   { pattern: '/api/admin/department-admins/:id/reset-password', route: departmentAdminReset },
