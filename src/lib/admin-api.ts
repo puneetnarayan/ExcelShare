@@ -1,6 +1,7 @@
 import type { DeliverSharedSheetsResult } from '@shared/schemas/master-workbook';
 import type { AppSettings } from '@shared/schemas/settings';
 import type { MoveSheetImageInput, UploadSheetImageInput } from '@shared/sheet-images';
+import type { DailyUsageReport } from '@shared/usage-periods';
 import type { ConnectionsReport, FlowReport, NeonCapacity, NetworkEventsReport, IdleReport, StorageReport, TransferReport, UsageReport } from '@shared/schemas/reports';
 import type { Comparison, ComparisonOverviewRow } from '@shared/schemas/comparison';
 import type { AssignableUser, AssignmentOverview, AssignVendorsResult, VendorWorkbookRow } from '@shared/schemas/assignment';
@@ -136,6 +137,7 @@ export const adminApi = {
   setDepartmentAdminPassword: (id: string, body: { password?: string; sendEmail?: boolean }) => api.post<{ user: DepartmentAdminRow; password: string; email: { result: 'sent' | 'skipped' | 'failed'; note?: string } | null }>(`/api/admin/department-admins/${id}/password`, body),
   saveSettings: (v: AppSettings) => api.put<{ settings: AppSettings }>('/api/admin/settings', v),
   usageReport: (days: number | 'all') => api.get<UsageReport>(`/api/admin/reports/network-usage?days=${days}`),
+  dailyUsage: () => api.get<DailyUsageReport>('/api/admin/reports/network-events?daily=1'),
   networkEvents: (days: number | 'all') => api.get<NetworkEventsReport>(`/api/admin/reports/network-events?days=${days}`),
   transferReport: () => api.get<TransferReport>('/api/admin/reports/transfer'),
   downloadBackup: () => api.download('/api/admin/backup'),

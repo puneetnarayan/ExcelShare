@@ -9,10 +9,9 @@ import type { NetworkView } from '@shared/schemas/reports';
 import { useTable } from '@/components/ui/use-table';
 import { pageLabel } from '@shared/usage-labels';
 import { ErrorNote } from './ui';
-import { PERIODS, kbText, mbText, sizeText, tabName, tabNumbers } from './network-events';
+import { UsagePeriodCard } from './UsagePeriodCard';
+import { ADMIN_COLOUR as ADMIN, PERIODS, VENDOR_COLOUR as VENDOR, kbText, niceMax, mbText, sizeText, tabName, tabNumbers } from './network-events';
 
-const ADMIN = '#1E3A5F';
-const VENDOR = '#F97316';
 const th = 'px-3 py-1.5';
 const td = 'px-3 py-1.5';
 /** Pastel yellow: the cell with the name of the file that was open. */
@@ -21,14 +20,6 @@ const FILE_BG = '#fef9c3';
 const BARS_SHOWN = 100;
 const ROWS_SHOWN = 50;
 const who = (v: NetworkView) => (v.actor === 'vendor' ? 'Vendor' : v.actor === 'admin' ? 'Admin' : 'Not signed in');
-
-/** A round number at or above `v`, for the top of the vertical axis. */
-function niceMax(v: number): number {
-  if (v <= 0) return 1;
-  const p = 10 ** Math.floor(Math.log10(v));
-  const f = v / p;
-  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
-}
 
 /** One bar per page opened in the app (every time the page address changes, in any browser tab), oldest on the left, showing what that page's requests read from Neon. */
 export function LiveNetworkGraphPage() {
@@ -67,6 +58,7 @@ export function LiveNetworkGraphPage() {
   return (
     <>
       <PageHeader title="Network graph (per page opened)" description="How much each page you open in the app makes the database send to the app, one bar for every page opened (the last 100), oldest on the left." />
+      <div className="mb-3"><UsagePeriodCard /></div>
       <ErrorNote message={error} />
       {loading && !data && <Spinner label="Loading network graph" />}
       {data && (

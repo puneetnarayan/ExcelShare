@@ -1,5 +1,17 @@
 import type { NetworkTab } from '../../shared/schemas/reports';
 
+/** Who made the requests, in every graph of the usage pages. */
+export const ADMIN_COLOUR = '#1E3A5F';
+export const VENDOR_COLOUR = '#F97316';
+
+/** A round number at or above `v`, for the top of the vertical axis. */
+export function niceMax(v: number): number {
+  if (v <= 0) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  const f = v / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+
 export const PERIODS: ReadonlyArray<readonly [number | 'all', string]> = [[1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days (kept)']];
 export const kbText = (b: number) => `${(b / 1024).toFixed(1)} KB`;
 export const mbText = (b: number) => `${(b / (1024 * 1024)).toFixed(3)} MB`;

@@ -108,6 +108,7 @@ import {
 import { getSheetDocument, saveSheetDocument } from '../services/sheet-document.js';
 import { listLogs, pruneActivityLogs, recordWorkbookLoad } from '../services/audit-log.js';
 import { docEtag, etagMatches, jsonWithEtag, masterDocFingerprint, masterKeyOf, notModified, vendorDocFingerprint } from '../services/doc-etag.js';
+import { dailyUsageReport } from '../services/daily-usage.js';
 import { networkEventsReport, usageReport } from '../services/usage.js';
 import { recordTransfer, transferReport } from '../services/transfers.js';
 import { recordActivity } from '../services/audit.js';
@@ -555,6 +556,7 @@ const usageRoute = defineRoute({
 const networkEventsRoute = defineRoute({
   GET: endpoint({ policy: { permission: 'reports:read' }, handler: async ({ db, auth, url }) => {
       requireSuperAdmin(auth.user); // the Neon meter is shared by every department
+      if (url.searchParams.has('daily')) return { ...(await dailyUsageReport(db)) }; // MB per day, for the same page
       const d = url.searchParams.get('days');
       const days = d === 'all' ? null : Math.min(30, Math.max(1, Number(d) || 7));
       return { ...(await networkEventsReport(db, days)) };
