@@ -53,7 +53,6 @@ import {
   createColumnSchema,
   createRowsSchema,
   createSheetSchema,
-  deliverSharedSheetsSchema,
   createWorkbookSchema,
   reorderSchema,
   setCellSchema,
@@ -63,6 +62,7 @@ import {
   updateWorkbookSchema,
   workbookListQuerySchema,
 } from '../../shared/schemas/master-workbook.js';
+import { dropSheetsSchema } from '../../shared/schemas/shared-sheets.js';
 import { comparisonOverviewQuerySchema, comparisonQuerySchema, exportLogSchema } from '../../shared/schemas/comparison.js';
 import { assignVendorsSchema, assignmentCcSchema, assignmentUsersSchema } from '../../shared/schemas/assignment.js';
 import { reviewSchema } from '../../shared/schemas/review.js';
@@ -752,8 +752,9 @@ const workbookSharedSheets = defineRoute({
   }),
   PUT: endpoint({
     policy: { permission: 'masterWorkbooks:write' },
-    body: deliverSharedSheetsSchema,
-    handler: async (c) => ({ ...(await deliverSharedSheets(c.db, idParam(c.params), c.body.sheetIds, c.auth.user, meta(c))) }),
+    body: dropSheetsSchema,
+    maxBodyBytes: 3_800_000,
+    handler: async (c) => ({ ...(await deliverSharedSheets(c.db, idParam(c.params), c.body, c.auth.user, meta(c))) }),
   }),
 }, { resources: { id: 'workbook' } });
 const workbookSheetsReorder = defineRoute({

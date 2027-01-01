@@ -26,6 +26,10 @@ describe('Help page', () => {
     ['Setup guide', 'LiveSetupPage.tsx'],
     ['Vendors can edit this column', 'sheet/ConfigPanel.tsx'],
     ['Settings', 'sheet/SheetEngine.tsx'],
+    ['Continue with', 'ExtraSheetsDialog.tsx'],
+    ['Replace', 'ExtraSheetsDialog.tsx'],
+    ['Replace is possible only on the package box', 'ExtraSheetsDialog.tsx'],
+    ['Accept', 'RowsChangedWarning.tsx'],
     ['Vendor comment', '../../server/services/review-columns.ts'],
   ])('"%s" is still on the page it describes', (text, file) => {
     expect(help).toContain(text);

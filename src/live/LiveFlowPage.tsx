@@ -194,7 +194,7 @@ export function LiveFlowPage() {
           </Card>
           <Card>
             <h2 className="border-b border-navy-100 px-4 py-2 text-sm font-bold text-navy-900">Status board</h2>
-            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint"><strong>For all vendors of a package:</strong> drag an Excel file onto the package box in the diagram above, or onto the package&apos;s card below. <strong>For one vendor only:</strong> drag the Excel file onto that vendor&apos;s name in the diagram above, or onto its card below, then tick the new worksheets (those that workbook does not have yet) to add at the end of that vendor&apos;s workbook.</p>
+            <p className="px-4 pt-1 text-[11px] text-navy-500" data-testid="flow-drop-hint"><strong>For all vendors of a package:</strong> drag an Excel file onto the package box in the diagram above, or onto the package&apos;s card below. A worksheet that exists already can be replaced (all comments stay) or added separately. <strong>For one vendor only:</strong> drag the Excel file onto that vendor&apos;s name in the diagram above, or onto its card below, then tick the worksheets to add at the end of that vendor&apos;s workbook.</p>
             <div data-testid="flow-board"><StatusBoard sel={sel} onDropFile={onVendor} onDropPackage={onPackage} /></div>
           </Card>
         </div>

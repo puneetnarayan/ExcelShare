@@ -28,11 +28,11 @@ export function asSharedSheetDocument(s: ImportedSheet) {
 
 /**
  * Which worksheets of a dropped file are new for a vendor workbook: their places in the file. Names are compared without letter case or
- * spaces around them; the Index made by the app is never offered.
+ * spaces around them; the Index and the hidden list of ids made by the app are never offered.
  */
 export function newSheetIndexes(inFile: { name: string }[], inWorkbook: { name: string }[]): number[] {
   const key = (n: string) => n.trim().toLowerCase();
-  const have = new Set([...inWorkbook.map((s) => key(s.name)), 'index']);
+  const have = new Set([...inWorkbook.map((s) => key(s.name)), 'index', '__bhq']);
   return inFile.flatMap((s, i) => (have.has(key(s.name)) ? [] : [i]));
 }
 

@@ -1,4 +1,5 @@
 import type { DeliverSharedSheetsResult } from '@shared/schemas/master-workbook';
+import type { CopiedComments, DropSheetsInput } from '@shared/schemas/shared-sheets';
 import type { AppSettings } from '@shared/schemas/settings';
 import type { MoveSheetImageInput, UploadSheetImageInput } from '@shared/sheet-images';
 import type { DailyUsageReport } from '@shared/usage-periods';
@@ -168,9 +169,9 @@ export const adminApi = {
   /** Adds an empty extra worksheet at the end of ONE vendor's workbook (Flow). The name gets a number when it is already taken. */
   createExtraSheet: (vendorWorkbookId: string, name: string) => api.post<{ sheetId: string; name: string }>(`/api/admin/vendor-workbooks/${vendorWorkbookId}/extra-sheets`, { name }),
 
-  /** Flow, a file dropped on a package: an empty master worksheet with a free name; then, once filled, the worksheets for every vendor. */
+  /** Flow, a file dropped on a package: an empty master worksheet with a free name; then, once filled, the worksheets for every vendor (with the comments of rows that did not change), and the reopening after a replaced one. */
   createSharedSheet: (masterId: string, name: string) => api.post<{ sheetId: string; name: string }>(`/api/admin/master-workbooks/${masterId}/shared-sheets`, { name }),
-  deliverSharedSheets: (masterId: string, sheetIds: string[]) => api.put<DeliverSharedSheetsResult>(`/api/admin/master-workbooks/${masterId}/shared-sheets`, { sheetIds }),
+  deliverSharedSheets: (masterId: string, body: DropSheetsInput) => api.put<DeliverSharedSheetsResult & { copies: CopiedComments[] }>(`/api/admin/master-workbooks/${masterId}/shared-sheets`, body),
 
   /** Places one (already shrunk) picture in a master worksheet. */
   addSheetImage: (sheetId: string, body: UploadSheetImageInput) => api.post<{ placementId: string; imageId: string }>(`/api/admin/sheets/${sheetId}/images`, body),
