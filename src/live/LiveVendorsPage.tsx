@@ -209,7 +209,8 @@ export function LiveVendorsPage() {
   );
 }
 
-function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; password: string } | null) => void }) {
+/** Also used by the Setup guide. */
+export function CreateVendorForm({ onCreated }: { onCreated: (login: { email: string; password: string } | null) => void }) {
   const [form, setForm] = useState({ code: '', name: '', contactEmail: '', phone: '', notes: '', userName: '', userEmail: '', userPassword: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

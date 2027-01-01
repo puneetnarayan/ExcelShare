@@ -6,6 +6,11 @@ const help = read('LiveHelpPage.tsx');
 
 /** The Help page names buttons of other pages: if one is renamed, this test says that the help text must follow. */
 describe('Help page', () => {
+  it('explains every page of the Admin sidebar, and no page that is gone', () => {
+    const nav = read('AppShell.tsx').match(/ADMIN_NAV: NavItem\[\] = \[([\s\S]*?)\n\];/)![1]!;
+    const pages = help.match(/const PAGES[^=]*= \[([\s\S]*?)\n\];/)![1]!;
+    expect([...pages.matchAll(/^ {2}\['([^']+)'/gm)].map((m) => m[1])).toEqual([...nav.matchAll(/label: '([^']+)'/g)].map((m) => m[1]));
+  });
   it.each([
     ['Add department', 'LiveDepartmentsPage.tsx'],
     ['Add package', 'LiveCategoriesPage.tsx'],
@@ -17,6 +22,8 @@ describe('Help page', () => {
     ['User email', 'LiveVendorsPage.tsx'],
     ['Assign vendors', 'LiveCategoriesPage.tsx'],
     ['Add user', 'LiveVendorDetailPage.tsx'],
+    ['No department', 'DepartmentDelete.tsx'],
+    ['Setup guide', 'LiveSetupPage.tsx'],
   ])('"%s" is still on the page it describes', (text, file) => {
     expect(help).toContain(text);
     expect(read(file)).toContain(text);

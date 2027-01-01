@@ -23,6 +23,7 @@ export interface NavItem {
 }
 
 export const ADMIN_NAV: NavItem[] = [
+  { to: '/admin/setup', label: 'Setup guide', icon: '✅' },
   { to: '/admin/flow', label: 'Flow', icon: '🧭' },
   { to: '/admin', label: 'Dashboard', end: true, icon: '🏠' },
   { to: '/admin/search', label: 'Search', icon: '🔍' },
@@ -73,6 +74,7 @@ const ICON_PATHS: Record<string, string> = {
   '🕒': 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',
   '🔗': 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1',
   '⚙️': 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
+  '✅': 'M4 6l1.5 1.5L8.5 4.5M12 6h8M4 12.5L5.5 14l3-3M12 12.5h8M4 19l1.5 1.5 3-3M12 19h8',
   '❓': 'M12 3a9 9 0 100 18 9 9 0 000-18zM9.3 9.2a2.8 2.8 0 015.4 1c0 1.9-2.7 2.3-2.7 4M12 17.2v.1',
   '📡': 'M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 12v8M9 20h6',
   '🧾': 'M7 3h10v18l-2-1.5-2 1.5-2-1.5L9 21l-2-1.5zM9.5 8h5M9.5 12h5',
@@ -82,7 +84,7 @@ const ICON_PATHS: Record<string, string> = {
   '💾': 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
 };
 /** The pastel tile behind each icon. */
-const ICON_TONES: Record<string, FlowTone> = { '❓': 'lav', '🧭': 'lav', '🏠': 'sky', '🔍': 'mint', '🏛️': 'peach', '🏢': 'blue', '🗂️': 'amber', '📊': 'green', '🗄️': 'grey', '⚖️': 'lav', '⏱️': 'sky', '🕒': 'mint', '🔗': 'peach', '💾': 'blue', '📡': 'sky', '🧾': 'amber', '📈': 'mint', '🗔': 'peach', '⏳': 'green', '⚙️': 'grey' };
+const ICON_TONES: Record<string, FlowTone> = { '✅': 'amber', '❓': 'lav', '🧭': 'lav', '🏠': 'sky', '🔍': 'mint', '🏛️': 'peach', '🏢': 'blue', '🗂️': 'amber', '📊': 'green', '🗄️': 'grey', '⚖️': 'lav', '⏱️': 'sky', '🕒': 'mint', '🔗': 'peach', '💾': 'blue', '📡': 'sky', '🧾': 'amber', '📈': 'mint', '🗔': 'peach', '⏳': 'green', '⚙️': 'grey' };
 export function NavTile({ icon }: { icon: string }) {
   const c = FLOW_TONES[ICON_TONES[icon] ?? 'grey'];
   return (

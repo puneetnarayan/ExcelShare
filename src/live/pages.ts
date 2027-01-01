@@ -24,6 +24,7 @@ const LiveNetworkTabsPage = pageCode(() => import('./LiveNetworkTabsPage').then(
 const LiveOpeningTimesPage = pageCode(() => import('./LiveOpeningTimesPage').then((m) => m.LiveOpeningTimesPage));
 const LiveConfigPage = pageCode(() => import('./LiveConfigPage').then((m) => m.LiveConfigPage));
 const LiveHelpPage = pageCode(() => import('./LiveHelpPage').then((m) => m.LiveHelpPage));
+const LiveSetupPage = pageCode(() => import('./LiveSetupPage').then((m) => m.LiveSetupPage));
 const LiveIdlePage = pageCode(() => import('./LiveIdlePage').then((m) => m.LiveIdlePage));
 const LiveCategoriesPage = pageCode(() => import('./LiveCategoriesPage').then((m) => m.LiveCategoriesPage));
 const LiveMasterWorkbooksPage = pageCode(() => import('./LiveMasterWorkbooksPage').then((m) => m.LiveMasterWorkbooksPage));
@@ -57,6 +58,7 @@ export const ADMIN_PAGES: PageRoute[] = [
   { path: '/admin/network-tabs', Page: LiveNetworkTabsPage },
   { path: '/admin/opening-times', Page: LiveOpeningTimesPage },
   { path: '/admin/config', Page: LiveConfigPage },
+  { path: '/admin/setup', Page: LiveSetupPage },
   { path: '/admin/help', Page: LiveHelpPage },
   { path: '/admin/idle', Page: LiveIdlePage },
   { path: '/admin/categories', Page: LiveCategoriesPage },

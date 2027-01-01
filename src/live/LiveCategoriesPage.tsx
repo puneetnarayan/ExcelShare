@@ -350,7 +350,8 @@ export function LiveCategoriesPage() {
   );
 }
 
-function CategoryForm({
+/** Also used by the Setup guide. */
+export function CategoryForm({
   initial,
   submitLabel,
   codeEditable = false,

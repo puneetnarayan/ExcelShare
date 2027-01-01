@@ -324,7 +324,8 @@ function EditVendorCard({ vendor, onSaved }: { vendor: { id: string; code: strin
   );
 }
 
-function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (email: string, password: string) => void }) {
+/** Also used by the Setup guide. */
+export function AddUserForm({ vendorId, onCreated }: { vendorId: string; onCreated: (email: string, password: string) => void }) {
   const [form, setForm] = useState({ displayName: '', email: '', role: 'VENDOR_MEMBER', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

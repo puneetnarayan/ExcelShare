@@ -60,6 +60,30 @@ const NOTES: [string, string][] = [
   ['Vendors get no e-mail from the app', 'Send the link and the login yourself.'],
   ['One master workbook per package is simplest', 'A package can have more, but each one is assigned separately.'],
 ];
+/** One line for every page in the sidebar (tests/help-page.test.ts fails when a page is missing here). */
+const PAGES: [string, string][] = [
+  ['Setup guide', 'Shows what each package still needs and takes you through the steps.'],
+  ['Flow', 'All packages and their vendors as a diagram. Excel files can be dropped here.'],
+  ['Dashboard', 'Figures of the department and the latest activity.'],
+  ['Search', 'Finds vendors, users, packages and workbooks.'],
+  ['Departments', 'Add, rename, archive or delete departments, and their administrators.'],
+  ['Vendor/User', 'Vendor companies and the people who sign in for them.'],
+  ['Packages', 'Packages, their master workbooks and the vendors who have them.'],
+  ['Master workbooks', 'Upload, open, publish and rename master workbooks.'],
+  ['Archived', 'Deleted items: restore them or delete them permanently.'],
+  ['Compare vendors', 'The answers of the vendors side by side.'],
+  ['Vendor activity', 'When vendors opened, worked in and submitted their workbooks, and reminders.'],
+  ['Time untouched', 'How long nobody has worked in each vendor workbook.'],
+  ['Package connections', 'Which package is connected to which vendor and e-mail address.'],
+  ['Storage usage (MB)', 'Space used, and the full backup.'],
+  ['Network transfer (MB)', 'Size of each workbook when it is opened.'],
+  ['Network usage by action', 'What each action sends from the database.'],
+  ['Network graph', 'Transfer per page, and per day, week and month.'],
+  ['Network usage by browser tab', 'Transfer of every browser tab.'],
+  ['Workbook opening times', 'How long workbooks took to open on this device.'],
+  ['Config', 'Settings for the whole app, and which pages are shown.'],
+  ['Help', 'This page.'],
+];
 const LATER: [string, ReactNode][] = [
   ['Add one more vendor', <>Do step 4 if the company is new, then step 5.</>],
   ['Remove a vendor from a package', <>On <B>Packages</B>, press the bin icon beside the vendor. The entries are kept.</>],
@@ -75,6 +99,9 @@ export function LiveHelpPage() {
     <>
       <PageHeader title="Help" description="How to connect a department, its packages, master workbooks and vendors. Follow the steps from left to right." />
       <div className="space-y-3">
+        <p className="rounded-lg border border-lav-200 bg-lav-50 px-3 py-2 text-sm text-navy-800">
+          <B>Quickest way:</B> the <AppLink to="/admin/setup">Setup guide</AppLink> shows what every package still needs and takes you through steps 2 to 6 on one page.
+        </p>
         <Card title="The order: each step needs the one before it">
           <ol className="flex flex-wrap items-stretch gap-y-2 p-3" data-testid="help-chain">
             {STEPS.map((s, i) => {
@@ -120,6 +147,11 @@ export function LiveHelpPage() {
             </dl>
           </Card>
         </div>
+        <Card title="What each page is for">
+          <dl className="grid gap-x-4 px-3 py-1.5 text-sm md:grid-cols-2 xl:grid-cols-3" data-testid="help-pages">
+            {PAGES.map(([t, d]) => <div key={t} className="py-1"><dt className="font-semibold text-navy-900">{t}</dt><dd className="text-navy-600">{d}</dd></div>)}
+          </dl>
+        </Card>
       </div>
     </>
   );
