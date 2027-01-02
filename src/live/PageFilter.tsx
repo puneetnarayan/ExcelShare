@@ -4,10 +4,13 @@ import { setPageFilterText } from './page-filter-store';
 
 const HIDDEN = 'data-page-filtered';
 
-/** Rows of the tables shown on the page (not the "nothing here" rows, which span all columns). */
+/** Windows that open over the page: everything in them is always shown. What they ask to confirm must never be hidden by a filter typed before. */
+const WINDOWS = '[role="dialog"], [role="alertdialog"]';
+
+/** Rows of the tables shown on the page (not the "nothing here" rows, which span all columns, and not the rows in windows over the page). */
 function rowsOf(root: ParentNode): HTMLElement[] {
   // A diagram band that holds several rows (the entries of one day) is filtered row by row, through its [data-filter-row] parts.
-  return [...root.querySelectorAll<HTMLElement>('table > tbody > tr, [data-filter-row]')].filter((tr) => !tr.querySelector(':scope > td[colspan], [data-filter-row]'));
+  return [...root.querySelectorAll<HTMLElement>('table > tbody > tr, [data-filter-row]')].filter((tr) => !tr.closest(WINDOWS) && !tr.querySelector(':scope > td[colspan], [data-filter-row]'));
 }
 
 /**

@@ -1,6 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { namesAfterAdding, uniqueSheetName } from '../shared/sheet-names.js';
 import { asExtraSheetDocument, blankSheetDocument, newSheetIndexes } from '../src/live/extra-sheet-document.js';
+
+describe('windows over the page', () => {
+  it('are never filtered by "Filter this page": a dropped file showed "4 of 4 ticked" with an empty list', () => {
+    const src = readFileSync('src/live/PageFilter.tsx', 'utf8');
+    expect(src).toContain(`[role="dialog"], [role="alertdialog"]`);
+    expect(src).toContain('!tr.closest(WINDOWS)');
+    for (const f of ['ExtraSheetsDialog.tsx', 'editor/ConfirmDialog.tsx']) expect(readFileSync(`src/live/${f}`, 'utf8')).toMatch(/role="(alert)?dialog"/);
+  });
+});
 
 describe('extra worksheet helpers', () => {
   it('numbers a name that is already taken, ignoring letter case', () => {
